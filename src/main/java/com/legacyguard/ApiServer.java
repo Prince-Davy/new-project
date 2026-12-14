@@ -1,0 +1,139 @@
+package com.legacyguard;
+
+import com.legacyguard.ScanModel.Scan;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.Executors;
+
+/** Loopback-only HTTP service: deliberately unsuitable for public internet exposure. */
+public final class ApiServer implements AutoCloseable {
+    private static final int MAX_SBOM_BYTES = 2 * 1024 * 1024;
+    private final HttpServer server;
+    private final ScanStore store;
+    private final ScanEngine engine;
+    private final Path root;
+
+    public ApiServer(int port, Path root, Path data, ScanEngine engine) throws IOException {
+        this.root = root.toAbsolutePath().normalize();
+        this.engine = engine;
+        this.store = new ScanStore(data);
+        this.server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 32);
+        server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
+        server.createContext("/", this::route);
+    }
+    public int port() { return server.getAddress().getPort(); }
+    public void start() { server.start(); }
+    @Override public void close() { server.stop(0); }
+
+    private void route(HttpExchange exchange) throws IOException {
+        try {
+            String path = exchange.getRequestURI().getPath();
+            String method = exchange.getRequestMethod();
+            if (path.equals("/api/v1/health") && method.equals("GET")) { json(exchange, 200, Map.of("status", "UP", "mode", "localhost-only")); return; }
+            if (path.equals("/api/v1/scans")) {
+                if (method.equals("GET")) {
+                    json(exchange, 200, store.list().stream().map(s -> s.toMap(false)).toList()); return;
+                }
+                if (method.equals("POST")) {
+                    if (!String.valueOf(exchange.getRequestHeaders().getFirst("Content-Type")).toLowerCase().startsWith("application/json")) {
+                        error(exchange, 415, "Content-Type must be application/json"); return;
+                    }
+                    byte[] content;
+                    try (InputStream input = exchange.getRequestBody()) { content = input.readNBytes(MAX_SBOM_BYTES + 1); }
+                    if (content.length > MAX_SBOM_BYTES) { error(exchange, 413, "SBOM exceeds 2 MiB limit"); return; }
+                    if (content.length == 0) { error(exchange, 400, "Empty SBOM"); return; }
+                    boolean online = "true".equalsIgnoreCase(queryValue(exchange.getRequestURI(), "online"));
+                    Scan scan = engine.scan(new String(content, StandardCharsets.UTF_8), online);
+                    store.save(scan);
+                    json(exchange, 201, scan.toMap(true)); return;
+                }
+                error(exchange, 405, "Method not allowed"); return;
+            }
+            if (path.startsWith("/api/v1/scans/")) {
+                String[] parts = path.split("/");
+                if (parts.length < 5 || parts.length > 6) { error(exchange, 404, "Not found"); return; }
+                String id = parts[4];
+                try { UUID.fromString(id); } catch (IllegalArgumentException ex) { error(exchange, 400, "Invalid scan ID"); return; }
+                if (parts.length == 6 && "report".equals(parts[5]) && method.equals("GET")) {
+                    var found = store.find(id);
+                    if (found.isEmpty()) { error(exchange, 404, "Scan not found"); return; }
+                    exchange.getResponseHeaders().set("Content-Disposition", "attachment; filename=legacyguard-" + id + ".html");
+                    send(exchange, 200, "text/html; charset=utf-8", HtmlReport.render(found.get()).getBytes(StandardCharsets.UTF_8)); return;
+                }
+                if (parts.length == 5 && method.equals("GET")) {
+                    var found = store.find(id);
+                    if (found.isEmpty()) { error(exchange, 404, "Scan not found"); return; }
+                    json(exchange, 200, found.get().toMap(true)); return;
+                }
+                if (parts.length == 5 && method.equals("DELETE")) {
+                    if (!store.delete(id)) { error(exchange, 404, "Scan not found"); return; }
+                    json(exchange, 200, Map.of("deleted", true)); return;
+                }
+                error(exchange, 405, "Method not allowed"); return;
+            }
+            if (!method.equals("GET")) { error(exchange, 405, "Method not allowed"); return; }
+            String resource = switch (path) {
+                case "/", "/index.html" -> "web/index.html";
+                case "/app.js" -> "web/app.js";
+                case "/styles.css" -> "web/styles.css";
+                case "/sample" -> "samples/demo-sbom.json";
+                default -> "";
+            };
+            if (resource.isEmpty()) { error(exchange, 404, "Not found"); return; }
+            Path file = root.resolve(resource).normalize();
+            if (!file.startsWith(root) || !Files.isRegularFile(file)) { error(exchange, 404, "Asset missing"); return; }
+            String type = resource.endsWith(".js") ? "application/javascript; charset=utf-8" :
+                    resource.endsWith(".css") ? "text/css; charset=utf-8" :
+                    resource.endsWith(".json") ? "application/json; charset=utf-8" : "text/html; charset=utf-8";
+            send(exchange, 200, type, Files.readAllBytes(file));
+        } catch (IllegalArgumentException ex) {
+            error(exchange, 400, safeMessage(ex));
+        } catch (Exception ex) {
+            System.err.println("Request failure: " + ex.getClass().getSimpleName());
+            error(exchange, 500, "Internal server error");
+        } finally { exchange.close(); }
+    }
+
+    private static String safeMessage(IllegalArgumentException ex) {
+        String message = ex.getMessage();
+        if (message == null) return "Invalid request";
+        return message.length() < 180 ? message : message.substring(0, 180);
+    }
+    private static String queryValue(URI uri, String key) {
+        String query = uri.getRawQuery();
+        if (query == null) return "";
+        for (String piece : query.split("&")) {
+            String[] kv = piece.split("=", 2);
+            if (key.equals(kv[0])) return kv.length == 2 ? kv[1] : "";
+        }
+        return "";
+    }
+    private static void error(HttpExchange exchange, int code, String message) throws IOException {
+        json(exchange, code, Map.of("error", message));
+    }
+    private static void json(HttpExchange exchange, int code, Object data) throws IOException {
+        send(exchange, code, "application/json; charset=utf-8", Json.stringify(data).getBytes(StandardCharsets.UTF_8));
+    }
+    private static void send(HttpExchange exchange, int code, String type, byte[] bytes) throws IOException {
+        var headers = exchange.getResponseHeaders();
+        headers.set("Content-Type", type);
+        headers.set("X-Content-Type-Options", "nosniff");
+        headers.set("Referrer-Policy", "no-referrer");
+        headers.set("Cache-Control", "no-store");
+        headers.set("X-Frame-Options", "DENY");
+        headers.set("Content-Security-Policy", "default-src 'self'; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
+        exchange.sendResponseHeaders(code, bytes.length);
+        try (var out = exchange.getResponseBody()) { out.write(bytes); }
+    }
+}

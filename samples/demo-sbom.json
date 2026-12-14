@@ -1,0 +1,17 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "serialNumber": "urn:uuid:11111111-2222-4333-8444-555555555555",
+  "version": 1,
+  "metadata": {
+    "component": {"type": "application", "name": "legacy-payment-api", "version": "0.9.0"},
+    "properties": [{"name": "legacyguard:java-version", "value": "11"}]
+  },
+  "components": [
+    {"type":"library", "group":"org.springframework.boot", "name":"spring-boot", "version":"2.7.18", "purl":"pkg:maven/org.springframework.boot/spring-boot@2.7.18"},
+    {"type":"library", "group":"org.apache.logging.log4j", "name":"log4j-core", "version":"2.14.1", "purl":"pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1"},
+    {"type":"library", "group":"com.fasterxml.jackson.core", "name":"jackson-databind", "version":"2.13.4", "purl":"pkg:maven/com.fasterxml.jackson.core/jackson-databind@2.13.4"},
+    {"type":"library", "group":"org.junit.jupiter", "name":"junit-jupiter", "version":"5.10.2", "purl":"pkg:maven/org.junit.jupiter/junit-jupiter@5.10.2"},
+    {"type":"library", "group":"org.postgresql", "name":"postgresql", "version":"42.7.3", "purl":"pkg:maven/org.postgresql/postgresql@42.7.3"}
+  ]
+}

@@ -1,0 +1,12 @@
+build/
+data/
+output/
+.env
+.env.*
+.idea/
+.vscode/
+.DS_Store
+*.log
+node_modules/
+dist/
+target/

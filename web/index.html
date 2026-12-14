@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0a1020">
+  <title>LegacyGuard — Application Intelligence</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar" aria-label="Menu principal">
+      <div class="brand"><div class="brand-icon"><span class="brand-glyph">L</span></div><div><strong>Legacy<span>Guard</span></strong><small>Application Intelligence</small></div></div>
+      <div class="workspace-title">WORKSPACE <span class="workspace-pill">LOCAL</span></div>
+      <nav class="navigation" aria-label="Navigation">
+        <button class="nav-item active" type="button" id="nav-overview"><span class="nav-icon">▦</span> Dashboard</button>
+        <button class="nav-item" type="button" id="nav-new"><span class="nav-icon">⬡</span> Nouvelle analyse</button>
+        <a class="nav-item" href="https://osv.dev/" rel="noopener noreferrer" target="_blank"><span class="nav-icon">◇</span> Base OSV <span class="external">↗</span></a>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="security-box"><span class="shield">◈</span><strong>Confidentialité locale</strong><p>Les SBOM restent sur cet ordinateur. Le contrôle OSV en ligne transmet uniquement les coordonnées des dépendances.</p></div>
+        <div class="sidebar-footer"><div class="avatar">LG</div><div><b>LegacyGuard MVP</b><small>Version 0.1.0</small></div><span class="green-dot" title="En service"></span></div>
+      </div>
+    </aside>
+    <main class="main" id="main">
+      <header class="topbar"><div><div class="breadcrumb">WORKSPACE <span>/</span> OVERVIEW</div><h1>Vue d’ensemble <span class="sparkle">✦</span></h1><p>Analysez votre parc applicatif et transformez la dette technique en décisions.</p></div><div class="top-actions"><span class="local-label"><span class="green-dot"></span> Environnement local</span><button id="top-new" class="primary"><span>＋</span> Nouvelle analyse</button></div></header>
+      <section class="intro-grid">
+        <div class="hero-panel"><div class="hero-orb"></div><div class="hero-content"><span class="eyebrow">APPLICATION SECURITY & MODERNIZATION</span><h2>Modernisez avec<br><em>de la clarté.</em></h2><p>Importez un inventaire CycloneDX pour identifier vos composants, versions obsolètes et vulnérabilités connues.</p><div class="hero-buttons"><button class="light-button" id="hero-new">Lancer une analyse <span>↗</span></button><button class="outline-button" id="hero-demo">Charger la démo</button></div></div><div class="visual-grid"><div class="mini-label">SCAN ENGINE <span>● ACTIVE</span></div><div class="visual-line"><span class="code-index">01</span> <b>dependencies</b><span class="code-arrow">→</span><i>detected</i></div><div class="visual-line"><span class="code-index">02</span> <b>vulnerabilities</b><span class="code-arrow">→</span><i>verified*</i></div><div class="visual-line"><span class="code-index">03</span> <b>action_plan</b><span class="code-arrow">→</span><i>ready</i></div><div class="visual-footer">* When OSV online check is enabled.</div></div></div>
+        <div class="how-panel"><div class="step-badge">GETTING STARTED</div><h3>Votre première<br>analyse, en 3 étapes.</h3><div class="how-step"><span>01</span><p><strong>Générez un SBOM</strong><small>Avec Maven et CycloneDX.</small></p></div><div class="how-step"><span>02</span><p><strong>Importez le JSON</strong><small>2 Mio max. Aucune exécution de code.</small></p></div><div class="how-step"><span>03</span><p><strong>Explorez le rapport</strong><small>Composants, OSV et recommandations.</small></p></div><button id="how-demo" class="text-action">Explorer avec une démo →</button></div>
+      </section>
+      <section class="metric-grid" aria-label="Indicateurs">
+        <div class="metric-card"><div class="metric-head"><span>Applications analysées</span><span class="metric-symbol violet">▦</span></div><div class="metric-number" id="m-apps">0</div><div class="metric-caption">Total des rapports enregistrés</div></div>
+        <div class="metric-card"><div class="metric-head"><span>Dépendances inventoriées</span><span class="metric-symbol blue">⬡</span></div><div class="metric-number" id="m-deps">0</div><div class="metric-caption">Ensemble des analyses</div></div>
+        <div class="metric-card"><div class="metric-head"><span>Advisories OSV trouvés</span><span class="metric-symbol orange">◇</span></div><div class="metric-number" id="m-vulns">0</div><div class="metric-caption">Seulement sur scans vérifiés</div></div>
+        <div class="metric-card"><div class="metric-head"><span>Analyses vérifiées</span><span class="metric-symbol green">✓</span></div><div class="metric-number" id="m-checked">0</div><div class="metric-caption">Contrôle OSV complet</div></div>
+      </section>
+      <section class="content-grid">
+        <div class="panel scan-list"><div class="panel-title"><div><span class="eyebrow dark">YOUR PROJECTS</span><h3>Analyses récentes</h3></div><span class="panel-count" id="scan-count">0 rapports</span></div><div class="table-wrap"><table><thead><tr><th>Application</th><th>Dépendances</th><th>OSV</th><th>État</th><th>Date</th><th></th></tr></thead><tbody id="scans-body"><tr><td colspan="6"><div class="empty-table">Aucune analyse. Importez un SBOM ou chargez la démo.</div></td></tr></tbody></table></div></div>
+        <div class="panel detail-panel" id="detail-panel"><div class="panel-title"><div><span class="eyebrow dark">ASSESSMENT DETAILS</span><h3>Détail du rapport</h3></div></div><div class="detail-empty"><div class="empty-icon">⬡</div><h4>Aucun rapport sélectionné</h4><p>Choisissez une analyse pour afficher son état, ses recommandations et son inventaire.</p></div></div>
+      </section>
+      <footer class="footnote"><span>© 2026 LegacyGuard · MVP local</span><span>Un résultat sans alerte ne vaut pas certification de sécurité.</span></footer>
+    </main>
+  </div>
+  <dialog id="scan-dialog" class="scan-dialog"><form method="dialog" id="upload-form"><div class="dialog-header"><div><span class="eyebrow dark">NEW ASSESSMENT</span><h2>Nouvelle analyse</h2><p>Chargez un inventaire de dépendances au format CycloneDX JSON.</p></div><button class="close-dialog" type="button" id="dialog-close" aria-label="Fermer">×</button></div><div class="drop-zone" id="drop-zone"><div class="upload-icon">⇧</div><strong>Déposez un fichier .json ici</strong><span>ou cliquez pour sélectionner un SBOM CycloneDX</span><input id="sbom-file" type="file" accept=".json,application/json" required></div><div id="file-name" class="file-name"></div><label class="online-option"><input id="online-check" type="checkbox"><span><b>Rechercher les vulnérabilités connues avec OSV.dev</b><small>Envoie les noms et versions des dépendances à OSV.dev. Nécessite Internet.</small></span></label><div class="dialog-actions"><button type="button" class="secondary" id="dialog-cancel">Annuler</button><button class="primary" id="submit-scan" type="submit">Analyser le SBOM ↗</button></div></form></dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
