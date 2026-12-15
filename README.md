@@ -93,6 +93,12 @@ See [docs/SECURITY.md](docs/SECURITY.md). No authentication or tenant isolation,
 
 **Why not Spring Boot + Angular yet?** This functional, dependency-free vertical slice is executable and testable without Maven, npm, or an external server. After validating willingness to pay, move the Java domain classes into Spring adapters and replace the frontend with Angular without changing the product contract.
 
+## UI improvements in 0.1.1
+
+- The most recent report opens automatically after a page refresh, or the previously selected report is restored for the current browser session.
+- Vulnerability matches are **all** rendered, grouped by Maven component. The earlier unannounced 20-item truncation has been removed.
+- Each advisory links to its OSV record. The count-based capped signal is explicitly described as *not* CVSS or exploitability.
+
 ## Next iteration
 
 1. User interviews and pricing experiments, with professional conflict-of-interest verification before prospecting.

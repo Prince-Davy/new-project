@@ -3,6 +3,18 @@ const api = '/api/v1/scans';
 const el = (id) => document.getElementById(id);
 let scans = [];
 let selected = null;
+const selectionKey = 'legacyguard:selectedScanId';
+
+function rememberSelection(id) {
+  try {
+    if (id) sessionStorage.setItem(selectionKey, id);
+    else sessionStorage.removeItem(selectionKey);
+  } catch { /* Browser storage may be disabled. Selection still works in memory. */ }
+}
+function rememberedSelection() {
+  try { return sessionStorage.getItem(selectionKey); }
+  catch { return null; }
+}
 
 function escapeHtml(text) {
   return String(text ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -49,11 +61,20 @@ function renderDetail(s) {
   const detail = el('detail-panel');
   const recs = (s.recommendations || []).map((r) => `<li>${escapeHtml(r)}</li>`).join('');
   const warns = (s.warnings || []).map((w) => `<div class="warning-list">${escapeHtml(w)}</div>`).join('');
-  const vulns = (s.vulnerabilities || []).slice(0, 20).map((v) => `<li><strong>${escapeHtml(v.id)}</strong> — ${escapeHtml(v.component)} @ ${escapeHtml(v.version)}</li>`).join('');
-  detail.innerHTML = `<div class="panel-title"><div><span class="eyebrow dark">ASSESSMENT DETAILS</span><h3>Détail du rapport</h3></div><span class="status ${escapeHtml(s.status)}">${statusText(s.status)}</span></div><div class="detail-body"><h4 class="detail-project">${escapeHtml(s.project)}</h4><div class="detail-caption">Analysé le ${escapeHtml(dateText(s.createdAt))} · Java ${escapeHtml(s.javaVersion || 'non détecté')} · Spring Boot ${escapeHtml(s.springBootVersion || 'non détecté')}</div><div class="detail-stats"><div><span>Composants</span><b>${s.componentCount}</b></div><div><span>Advisories</span><b>${s.vulnerabilityCount}</b></div><div><span>Signal /100</span><b>${s.riskScore ?? 'N/A'}</b></div></div><h4 class="detail-subheading">Plan d'action recommandé</h4><ol class="recs">${recs}</ol>${vulns ? `<h4 class="detail-subheading">Vulnérabilités identifiées</h4><ul class="recs">${vulns}</ul>` : ''}<h4 class="detail-subheading">Périmètre et limites</h4>${warns}<div class="report-actions"><a href="${api}/${encodeURIComponent(s.id)}/report" download>↧ Exporter le rapport HTML</a><button type="button" id="delete-scan">Supprimer</button></div></div>`;
+  const grouped = new Map();
+  for (const v of s.vulnerabilities || []) {
+    const component = String(v.component || 'Composant inconnu');
+    const version = String(v.version || 'Version inconnue');
+    const key = `${component}\u0000${version}`;
+    if (!grouped.has(key)) grouped.set(key, {component, version, items: []});
+    grouped.get(key).items.push(v);
+  }
+  const groups = [...grouped.values()].sort((a, b) => b.items.length - a.items.length);
+  const vulns = groups.map((group, i) => `<details class="vuln-group"${i === 0 ? ' open' : ''}><summary><span>${escapeHtml(group.component)} <small>@ ${escapeHtml(group.version)}</small></span><span class="panel-count">${group.items.length} avis</span></summary><ul class="recs vuln-list">${group.items.map((v) => `<li><a target="_blank" rel="noopener noreferrer" href="https://osv.dev/vulnerability/${encodeURIComponent(String(v.id || ''))}">${escapeHtml(v.id)}</a></li>`).join('')}</ul></details>`).join('');
+  detail.innerHTML = `<div class="panel-title"><div><span class="eyebrow dark">ASSESSMENT DETAILS</span><h3>Détail du rapport</h3></div><span class="status ${escapeHtml(s.status)}">${statusText(s.status)}</span></div><div class="detail-body"><h4 class="detail-project">${escapeHtml(s.project)}</h4><div class="detail-caption">Analysé le ${escapeHtml(dateText(s.createdAt))} · Java ${escapeHtml(s.javaVersion || 'non détecté')} · Spring Boot ${escapeHtml(s.springBootVersion || 'non détecté')}</div><div class="detail-stats"><div><span>Composants</span><b>${s.componentCount}</b></div><div><span>Advisories</span><b>${s.vulnerabilityCount}</b></div><div><span>Signal /100</span><b>${s.riskScore ?? 'N/A'}</b></div></div><p class="risk-caveat">Le signal /100 est un indicateur basé sur le nombre d'avis, plafonné à 100. Ce n'est ni un score CVSS, ni une preuve d'exploitabilité.</p><h4 class="detail-subheading">Plan d'action recommandé</h4><ol class="recs">${recs}</ol>${vulns ? `<h4 class="detail-subheading">Avis de sécurité identifiés (${s.vulnerabilityCount})</h4><p class="vuln-hint">Regroupés par dépendance. Chaque identifiant ouvre sa fiche sur OSV.dev. Une correspondance ne garantit pas une faille exploitable.</p>${vulns}` : ''}<h4 class="detail-subheading">Périmètre et limites</h4>${warns}<div class="report-actions"><a href="${api}/${encodeURIComponent(s.id)}/report" download>↧ Exporter le rapport HTML</a><button type="button" id="delete-scan">Supprimer</button></div></div>`;
   el('delete-scan').addEventListener('click', async () => {
     if (!confirm(`Supprimer définitivement le rapport « ${s.project} » ?`)) return;
-    try { await request(`${api}/${encodeURIComponent(s.id)}`, {method:'DELETE'}); selected = null; showEmptyDetail(); await refresh(); showToast('Rapport supprimé.'); }
+    try { await request(`${api}/${encodeURIComponent(s.id)}`, {method:'DELETE'}); selected = null; rememberSelection(null); showEmptyDetail(); await refresh(); showToast('Rapport supprimé.'); }
     catch (err) { showToast(err.message, true); }
   });
 }
@@ -64,17 +85,24 @@ async function refresh() {
   try {
     scans = await request(api);
     renderSummary(); renderList();
-    if (selected) {
-      const same = scans.find((s) => s.id === selected.id);
-      if (!same) { selected = null; showEmptyDetail(); }
+    const id = selected?.id || rememberedSelection();
+    const next = scans.find((s) => s.id === id) || scans[0];
+    if (next) {
+      if (selected?.id === next.id) renderDetail(selected);
+      else await openScan(next.id, false);
+    } else {
+      selected = null;
+      rememberSelection(null);
+      showEmptyDetail();
     }
   } catch (err) { showToast(`Chargement impossible : ${err.message}`, true); }
 }
-async function openScan(id) {
+async function openScan(id, scroll = true) {
   try {
     selected = await request(`${api}/${encodeURIComponent(id)}`);
+    rememberSelection(selected.id);
     renderDetail(selected);
-    el('detail-panel').scrollIntoView({behavior:'smooth',block:'nearest'});
+    if (scroll) el('detail-panel').scrollIntoView({behavior:'smooth',block:'nearest'});
   } catch (err) { showToast(err.message, true); }
 }
 function openDialog() { el('scan-dialog').showModal(); }
