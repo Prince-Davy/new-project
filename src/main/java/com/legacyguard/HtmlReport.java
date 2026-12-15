@@ -3,8 +3,9 @@ package com.legacyguard;
 import com.legacyguard.ScanModel.Component;
 import com.legacyguard.ScanModel.Scan;
 import com.legacyguard.ScanModel.Vulnerability;
+import java.util.Comparator;
 
-/** Printable, dependency-free HTML report with output escaping. */
+/** Audit-ready local printable report; no external resources, scripts or private source code. */
 public final class HtmlReport {
     private HtmlReport() {}
     public static String escape(String text) {
@@ -14,43 +15,59 @@ public final class HtmlReport {
     }
     public static String render(Scan scan) {
         StringBuilder b = new StringBuilder();
-        b.append("<!doctype html><html lang='en'><head><meta charset='utf-8'>")
+        b.append("<!doctype html><html lang='fr'><head><meta charset='utf-8'>")
                 .append("<meta name='viewport' content='width=device-width,initial-scale=1'>")
-                .append("<title>LegacyGuard Report - ").append(escape(scan.project())).append("</title>")
-                .append("<style>body{font-family:system-ui,Arial,sans-serif;max-width:980px;margin:48px auto;padding:0 24px;color:#192338;line-height:1.55}")
-                .append("h1{font-size:38px;letter-spacing:-.04em}h2{border-bottom:1px solid #dfe5ec;padding-bottom:8px;margin-top:34px}")
-                .append("table{width:100%;border-collapse:collapse;font-size:13px;table-layout:fixed}td,th{padding:10px;border-bottom:1px solid #e6e9ef;text-align:left;overflow-wrap:anywhere}")
-                .append(".muted{color:#697a92}.pill{display:inline-block;background:#e8f1f8;padding:5px 12px;border-radius:20px}")
-                .append(".notice{padding:12px 16px;background:#fff8e4;border-left:4px solid #e6a23c;margin:12px 0}")
-                .append(".metric{display:inline-block;padding:18px;border:1px solid #dae1e8;border-radius:12px;margin:6px 12px 8px 0;min-width:125px}")
-                .append(".metric strong{display:block;font-size:30px}a{color:#285ec5}@media print{body{margin:0}a{color:#192338}}</style></head><body>")
-                .append("<p class='muted'>LEGACYGUARD / SOFTWARE SUPPLY CHAIN ASSESSMENT</p><h1>")
-                .append(escape(scan.project())).append("</h1><p class='muted'>Assessment ").append(escape(scan.id()))
-                .append(" &middot; ").append(escape(scan.createdAt())).append("</p>")
-                .append("<p><span class='pill'>Vulnerability coverage: ").append(escape(scan.status())).append("</span></p>")
-                .append("<div class='metric'><strong>").append(scan.components().size()).append("</strong>Components</div>")
-                .append("<div class='metric'><strong>").append(scan.vulnerabilities().size()).append("</strong>OSV matches</div>")
-                .append("<div class='metric'><strong>").append(scan.riskScore() == null ? "N/A" : scan.riskScore())
-                .append("</strong>Indicative signal /100</div>")
-                .append("<h2>Stack identified</h2><p>Java: ").append(escape(nonBlank(scan.javaVersion())))
-                .append("<br>Spring Boot: ").append(escape(nonBlank(scan.springBootVersion()))).append("</p>")
-                .append("<h2>Recommendations</h2><ol>");
+                .append("<meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src 'unsafe-inline'; img-src 'none'; base-uri 'none'\">")
+                .append("<title>LegacyGuard — ").append(escape(scan.project())).append("</title>")
+                .append("<style>body{font-family:system-ui,-apple-system,Arial,sans-serif;max-width:1080px;margin:36px auto;padding:0 24px;color:#1b2638;line-height:1.55}")
+                .append("h1{font-size:36px;letter-spacing:-.03em;margin:8px 0}h2{border-bottom:1px solid #dfe5ec;padding-bottom:8px;margin-top:30px}")
+                .append("table{width:100%;border-collapse:collapse;font-size:12px;table-layout:fixed}td,th{padding:9px;border-bottom:1px solid #e6e9ef;text-align:left;overflow-wrap:anywhere;vertical-align:top}")
+                .append(".muted{color:#697a92;font-size:12px}.pill{display:inline-block;background:#e8f1f8;padding:5px 12px;border-radius:20px}")
+                .append(".notice{padding:12px 16px;background:#fff8e4;border-left:4px solid #e6a23c;margin:12px 0;font-size:12px}")
+                .append(".metric{display:inline-block;padding:13px;border:1px solid #dae1e8;border-radius:10px;margin:5px 9px 5px 0;min-width:125px}")
+                .append(".metric strong{display:block;font-size:28px}.priority{font-weight:bold}a{color:#285ec5}small{display:block;color:#697a92}")
+                .append("@media print{body{margin:0}.metric{break-inside:avoid}tr{break-inside:avoid}a{color:#192338}}</style></head><body>")
+                .append("<p class='muted'>LEGACYGUARD / RAPPORT DE DÉPENDANCES ET DE REMÉDIATION</p><h1>")
+                .append(escape(scan.project())).append("</h1><p class='muted'>Référence ").append(escape(scan.id()))
+                .append(" · Analyse du ").append(escape(scan.createdAt())).append("</p>")
+                .append("<p><span class='pill'>Contrôle OSV : ").append(escape(scan.status())).append("</span></p>")
+                .append("<div class='metric'><strong>").append(scan.components().size()).append("</strong>Composants</div>")
+                .append("<div class='metric'><strong>").append(scan.vulnerabilities().size()).append("</strong>Avis OSV</div>")
+                .append("<div class='metric'><strong>").append(scan.vulnerabilities().stream().filter(v -> v.severity().equals("CRITICAL") || v.severity().equals("HIGH")).count()).append("</strong>Avis HIGH/CRITICAL déclarés</div>")
+                .append("<div class='metric'><strong>").append(scan.vulnerabilities().stream().filter(v -> !v.fixedVersions().isEmpty()).count()).append("</strong>Avis avec piste de correction</div>")
+                .append("<h2>Synthèse dirigeant</h2><p>Un inventaire CycloneDX a été importé. Le résultat de recherche couvre uniquement les composants Maven interrogeables et les données disponibles à la date du scan. ")
+                .append("Les correspondances OSV nécessitent une qualification humaine de leur exploitabilité et du plan de remédiation. Aucune mise à jour automatique n'a été exécutée.</p>")
+                .append("<p>Java : <strong>").append(escape(nonBlank(scan.javaVersion()))).append("</strong> · Spring Boot : <strong>")
+                .append(escape(nonBlank(scan.springBootVersion()))).append("</strong></p>")
+                .append("<h2>Plan d'action proposé</h2><ol>");
         for (String rec : scan.recommendations()) b.append("<li>").append(escape(rec)).append("</li>");
-        b.append("</ol><h2>Important limitations</h2>");
-        for (String warning : scan.warnings()) b.append("<div class='notice'>").append(escape(warning)).append("</div>");
-        b.append("<p class='muted'>A match is not a verified exploit. This assessment is not a certification of compliance or a complete security audit. An unavailable external service is never interpreted as an absence of vulnerabilities.</p>")
-                .append("<h2>Reported vulnerabilities</h2><table><thead><tr><th>OSV identifier</th><th>Component</th><th>Version</th></tr></thead><tbody>");
-        for (Vulnerability v : scan.vulnerabilities()) {
-            // URL is constructed by our own client, and ID is escaped and only used as text here.
-            b.append("<tr><td>").append(escape(v.id())).append("</td><td>")
-                    .append(escape(v.component())).append("</td><td>").append(escape(v.version())).append("</td></tr>");
+        b.append("</ol><h2>Plan de migration séquencé</h2><table><thead><tr><th>Étape</th><th>Action</th><th>Justification</th><th>Critère de vérification</th></tr></thead><tbody>");
+        for (var item : MigrationPlanner.forScan(scan)) {
+            b.append("<tr><td>").append(item.get("order")).append(" · ").append(escape((String)item.get("phase")))
+                    .append("</td><td>").append(escape((String)item.get("title")))
+                    .append("</td><td>").append(escape((String)item.get("rationale")))
+                    .append("</td><td>").append(escape((String)item.get("verification"))).append("</td></tr>");
         }
-        if (scan.vulnerabilities().isEmpty()) b.append("<tr><td colspan='3'>No matches in available data. Check coverage status above.</td></tr>");
-        b.append("</tbody></table><h2>Component inventory</h2><table><thead><tr><th>Group</th><th>Artifact</th><th>Version</th></tr></thead><tbody>");
+        b.append("</tbody></table><h2>Limites et hypothèses</h2>");
+        for (String warning : scan.warnings()) b.append("<div class='notice'>").append(escape(warning)).append("</div>");
+        b.append("<div class='notice'>Les étiquettes P0–P3 découlent uniquement d'une sévérité déclarée par la source. Une version 'fixed' citée par OSV reste un candidat à valider contre l'ensemble des vulnérabilités, tests et contraintes du projet. Ce document n'est ni un pentest ni une attestation réglementaire.</div>")
+                .append("<h2>Avis de sécurité — pistes de correction</h2><table><thead><tr><th>OSV / CVE</th><th>Dépendance</th><th>Source / priorité</th><th>Versions 'fixed' citées</th><th>Résumé source</th></tr></thead><tbody>");
+        scan.vulnerabilities().stream().sorted(Comparator.comparingInt((Vulnerability v) -> order(v.triage())).thenComparing(Vulnerability::component)).forEach(v -> {
+            b.append("<tr><td>").append(escape(v.id()));
+            if (!v.aliases().isEmpty()) b.append("<small>").append(escape(String.join(", ", v.aliases()))).append("</small>");
+            b.append("</td><td>").append(escape(v.component())).append("<small>@ ").append(escape(v.version())).append("</small></td>")
+                    .append("<td class='priority'>").append(escape(v.severity())).append(" / ").append(escape(v.triage()))
+                    .append("<small>").append(escape(v.severitySource())).append("</small></td>")
+                    .append("<td>").append(v.fixedVersions().isEmpty() ? "À déterminer" : escape(String.join(", ", v.fixedVersions()))).append("</td>")
+                    .append("<td>").append(escape(v.summary().isBlank() ? "Fiche source à consulter" : v.summary())).append("</td></tr>");
+        });
+        if (scan.vulnerabilities().isEmpty()) b.append("<tr><td colspan='5'>Aucun avis répertorié dans le périmètre interrogé (vérifier le statut ci-dessus).</td></tr>");
+        b.append("</tbody></table><h2>Inventaire des composants</h2><table><thead><tr><th>Groupe</th><th>Artefact</th><th>Version</th></tr></thead><tbody>");
         for (Component c : scan.components()) b.append("<tr><td>").append(escape(c.group())).append("</td><td>")
                 .append(escape(c.name())).append("</td><td>").append(escape(c.version())).append("</td></tr>");
-        b.append("</tbody></table><p class='muted'>Generated by LegacyGuard MVP. Save as PDF using your browser's Print command.</p></body></html>");
+        b.append("</tbody></table><p class='muted'>LegacyGuard V0.2 · Export HTML autonome imprimable en PDF · Les informations OSV peuvent évoluer après le scan.</p></body></html>");
         return b.toString();
     }
-    private static String nonBlank(String value) { return value.isBlank() ? "Not identified in SBOM" : value; }
+    private static int order(String triage) { return switch (triage) { case "P0" -> 0; case "P1" -> 1; case "P2" -> 2; case "P3" -> 3; default -> 4; }; }
+    private static String nonBlank(String value) { return value.isBlank() ? "Non identifié dans le SBOM" : value; }
 }

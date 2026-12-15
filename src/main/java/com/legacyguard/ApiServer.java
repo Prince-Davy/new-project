@@ -71,6 +71,21 @@ public final class ApiServer implements AutoCloseable {
                     exchange.getResponseHeaders().set("Content-Disposition", "attachment; filename=legacyguard-" + id + ".html");
                     send(exchange, 200, "text/html; charset=utf-8", HtmlReport.render(found.get()).getBytes(StandardCharsets.UTF_8)); return;
                 }
+                if (parts.length == 6 && "vulnerabilities.csv".equals(parts[5]) && method.equals("GET")) {
+                    var found = store.find(id);
+                    if (found.isEmpty()) { error(exchange, 404, "Scan not found"); return; }
+                    exchange.getResponseHeaders().set("Content-Disposition", "attachment; filename=legacyguard-" + id + "-vulnerabilities.csv");
+                    send(exchange, 200, "text/csv; charset=utf-8", ReportExports.vulnerabilitiesCsv(found.get()).getBytes(StandardCharsets.UTF_8)); return;
+                }
+                if (parts.length == 6 && "compare".equals(parts[5]) && method.equals("GET")) {
+                    var found = store.find(id);
+                    if (found.isEmpty()) { error(exchange, 404, "Scan not found"); return; }
+                    var previous = store.list().stream().filter(s -> s.project().equals(found.get().project())
+                            && s.createdAt().compareTo(found.get().createdAt()) < 0).findFirst();
+                    if (previous.isEmpty()) { json(exchange, 200, Map.of("comparable", false,
+                            "message", "No previous scan of this application exists")); return; }
+                    json(exchange, 200, ScanComparison.compare(previous.get(), found.get())); return;
+                }
                 if (parts.length == 5 && method.equals("GET")) {
                     var found = store.find(id);
                     if (found.isEmpty()) { error(exchange, 404, "Scan not found"); return; }

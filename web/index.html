@@ -12,7 +12,7 @@
   <div class="shell">
     <aside class="sidebar" aria-label="Menu principal">
       <div class="brand"><div class="brand-icon"><span class="brand-glyph">L</span></div><div><strong>Legacy<span>Guard</span></strong><small>Application Intelligence</small></div></div>
-      <div class="workspace-title">WORKSPACE <span class="workspace-pill">LOCAL</span></div>
+      <div class="workspace-title">ESPACE <span class="workspace-pill">LOCAL</span></div>
       <nav class="navigation" aria-label="Navigation">
         <button class="nav-item active" type="button" id="nav-overview"><span class="nav-icon">▦</span> Dashboard</button>
         <button class="nav-item" type="button" id="nav-new"><span class="nav-icon">⬡</span> Nouvelle analyse</button>
@@ -20,19 +20,19 @@
       </nav>
       <div class="sidebar-bottom">
         <div class="security-box"><span class="shield">◈</span><strong>Confidentialité locale</strong><p>Les SBOM restent sur cet ordinateur. Le contrôle OSV en ligne transmet uniquement les coordonnées des dépendances.</p></div>
-        <div class="sidebar-footer"><div class="avatar">LG</div><div><b>LegacyGuard MVP</b><small>Version 0.1.1</small></div><span class="green-dot" title="En service"></span></div>
+        <div class="sidebar-footer"><div class="avatar">LG</div><div><b>LegacyGuard MVP</b><small>Version 0.2.0</small></div><span class="green-dot" title="En service"></span></div>
       </div>
     </aside>
     <main class="main" id="main">
-      <header class="topbar"><div><div class="breadcrumb">WORKSPACE <span>/</span> OVERVIEW</div><h1>Vue d’ensemble <span class="sparkle">✦</span></h1><p>Analysez votre parc applicatif et transformez la dette technique en décisions.</p></div><div class="top-actions"><span class="local-label"><span class="green-dot"></span> Environnement local</span><button id="top-new" class="primary"><span>＋</span> Nouvelle analyse</button></div></header>
+      <header class="topbar"><div><div class="breadcrumb">ESPACE <span>/</span> OVERVIEW</div><h1>Vue d’ensemble <span class="sparkle">✦</span></h1><p>Analysez votre parc applicatif et transformez la dette technique en décisions.</p></div><div class="top-actions"><span class="local-label"><span class="green-dot"></span> Environnement local</span><button id="top-new" class="primary"><span>＋</span> Nouvelle analyse</button></div></header>
       <section class="intro-grid">
-        <div class="hero-panel"><div class="hero-orb"></div><div class="hero-content"><span class="eyebrow">APPLICATION SECURITY & MODERNIZATION</span><h2>Modernisez avec<br><em>de la clarté.</em></h2><p>Importez un inventaire CycloneDX pour identifier vos composants, versions obsolètes et vulnérabilités connues.</p><div class="hero-buttons"><button class="light-button" id="hero-new">Lancer une analyse <span>↗</span></button><button class="outline-button" id="hero-demo">Charger la démo</button></div></div><div class="visual-grid"><div class="mini-label">SCAN ENGINE <span>● ACTIVE</span></div><div class="visual-line"><span class="code-index">01</span> <b>dependencies</b><span class="code-arrow">→</span><i>detected</i></div><div class="visual-line"><span class="code-index">02</span> <b>vulnerabilities</b><span class="code-arrow">→</span><i>verified*</i></div><div class="visual-line"><span class="code-index">03</span> <b>action_plan</b><span class="code-arrow">→</span><i>ready</i></div><div class="visual-footer">* When OSV online check is enabled.</div></div></div>
+        <div class="hero-panel"><div class="hero-orb"></div><div class="hero-content"><span class="eyebrow">APPLICATION SECURITY & REMEDIATION</span><h2>Modernisez avec<br><em>de la clarté.</em></h2><p>Importez un SBOM CycloneDX pour inventorier les composants, consulter OSV et préparer des corrections vérifiables.</p><div class="hero-buttons"><button class="light-button" id="hero-new">Lancer une analyse <span>↗</span></button><button class="outline-button" id="hero-demo">Charger la démo</button></div></div><div class="visual-grid"><div class="mini-label">SCAN ENGINE <span>● ACTIVE</span></div><div class="visual-line"><span class="code-index">01</span> <b>dependencies</b><span class="code-arrow">→</span><i>detected</i></div><div class="visual-line"><span class="code-index">02</span> <b>vulnerabilities</b><span class="code-arrow">→</span><i>verified*</i></div><div class="visual-line"><span class="code-index">03</span> <b>action_plan</b><span class="code-arrow">→</span><i>ready</i></div><div class="visual-footer">* When OSV online check is enabled.</div></div></div>
         <div class="how-panel"><div class="step-badge">PREMIERS PAS</div><h3>Votre première<br>analyse, en 3 étapes.</h3><div class="how-step"><span>01</span><p><strong>Générez un SBOM</strong><small>Avec Maven et CycloneDX.</small></p></div><div class="how-step"><span>02</span><p><strong>Importez le JSON</strong><small>2 Mio max. Aucune exécution de code.</small></p></div><div class="how-step"><span>03</span><p><strong>Explorez le rapport</strong><small>Composants, OSV et recommandations.</small></p></div><button id="how-demo" class="text-action">Explorer avec une démo →</button></div>
       </section>
       <section class="metric-grid" aria-label="Indicateurs">
         <div class="metric-card"><div class="metric-head"><span>Applications analysées</span><span class="metric-symbol violet">▦</span></div><div class="metric-number" id="m-apps">0</div><div class="metric-caption">Total des rapports enregistrés</div></div>
         <div class="metric-card"><div class="metric-head"><span>Dépendances inventoriées</span><span class="metric-symbol blue">⬡</span></div><div class="metric-number" id="m-deps">0</div><div class="metric-caption">Ensemble des analyses</div></div>
-        <div class="metric-card"><div class="metric-head"><span>Advisories OSV trouvés</span><span class="metric-symbol orange">◇</span></div><div class="metric-number" id="m-vulns">0</div><div class="metric-caption">Seulement sur scans vérifiés</div></div>
+        <div class="metric-card"><div class="metric-head"><span>Avis OSV trouvés</span><span class="metric-symbol orange">◇</span></div><div class="metric-number" id="m-vulns">0</div><div class="metric-caption">Seulement sur scans vérifiés</div></div>
         <div class="metric-card"><div class="metric-head"><span>Analyses vérifiées</span><span class="metric-symbol green">✓</span></div><div class="metric-number" id="m-checked">0</div><div class="metric-caption">Contrôle OSV complet</div></div>
       </section>
       <section class="content-grid">

@@ -10,3 +10,32 @@
 .vuln-list a:hover{color:#e0d6ff}
 .vuln-hint,.risk-caveat{font-size:10px;line-height:1.55;color:#9daec6;margin:11px 0}
 .risk-caveat{margin-top:-9px;margin-bottom:18px}
+
+/* Remediation intelligence v0.2 — no JavaScript/CSS dependencies. */
+.insight-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0 20px}
+.insight-grid div{background:#1b2940;border:1px solid #394663;border-radius:10px;padding:13px}
+.insight-grid strong{font-size:23px;display:block;color:#ede9ff}
+.insight-grid span{font-size:10px;color:#a6b8d2;line-height:1.55;display:block;margin-top:3px}
+.vuln-filters{display:flex;gap:12px;flex-wrap:wrap;margin:15px 0}
+.vuln-filters label{display:grid;gap:6px;min-width:170px;flex:1;font-size:10px;color:#aab8cf}
+.vuln-filters input,.vuln-filters select{border:1px solid #485675;background:#141e30;color:#f2f4ff;border-radius:8px;padding:10px 11px;min-width:0;width:100%;font-size:12px}
+.vuln-item{padding:10px 0;border-bottom:1px solid #283851;margin:0!important}
+.vuln-item:last-child{border-bottom:0}
+.vuln-item p{margin:7px 0;color:#d4dff0;font-size:11px}
+.vuln-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.vuln-meta{font-size:10px;color:#9eb0ca;line-height:1.5;margin:6px 0;overflow-wrap:anywhere}
+.vuln-meta strong{color:#c3efdd;font-weight:650}
+.vuln-meta.warn{color:#f4c38e}
+.priority-label{font-size:9px;font-weight:750;border:1px solid #454c68;padding:4px 8px;border-radius:20px;white-space:nowrap}
+.priority-P0{color:#ffabb2;background:#412431}.priority-P1{color:#ffc3a0;background:#40302a}
+.priority-P2{color:#f3dd9e;background:#3c3724}.priority-P3{color:#a1e5bd;background:#263a31}
+.priority-REVIEW{color:#b4c3db;background:#28354b}
+.vuln-group[hidden],.vuln-item[hidden]{display:none!important}
+.comparison-panel{margin:16px 0}
+@media (max-width:690px){.insight-grid{grid-template-columns:1fr}.vuln-filters{display:grid;grid-template-columns:1fr}}
+
+.migration-list{padding-left:23px;margin:12px 0 22px}
+.migration-list li{padding:9px 5px;color:#c7d7f0;line-height:1.55;border-bottom:1px solid #293953;font-size:11px}
+.migration-list li strong{font-size:11px;color:#eae5ff}
+.migration-list li p{margin:5px 0;color:#a6bad1}
+.migration-list li small{font-size:10px;color:#7fe0bf}

@@ -65,7 +65,9 @@ test('all 23 OSV advisories displayed in two collapsible component groups, not s
   assert.equal((html.match(/<details class="vuln-group"/g)||[]).length,2);
   assert.equal((html.match(/href="https:\/\/osv.dev\/vulnerability\//g)||[]).length,23);
   assert.match(html,/GHSA-demo-0022/);
-  assert.match(html,/Ce n.est ni un score CVSS/);
+  assert.match(html,/Export CSV/);
+  assert.match(html,/Rechercher un avis/);
+  assert.match(html,/ni un score CVSS/);
 });
 
 test('untrusted component and advisory IDs are HTML-escaped and advisory links stay on OSV', () => {
@@ -107,4 +109,15 @@ test('deleting selected report selects remaining report', async () => {
   assert.equal(items.length,1);
   assert.match(e.nodes.get('detail-panel').innerHTML,/second-scan/);
   assert.equal(e.memory.get('legacyguard:selectedScanId'),items[0].id);
+});
+
+test('remediation metadata is safely rendered with priority and candidate fixes', () => {
+  const e=environment();
+  e.ctx.sample={...reports[0],vulnerabilityCount:1,vulnerabilities:[{id:'GHSA-fix-test',component:'group:artifact',version:'1.0',severity:'HIGH',triage:'P1',summary:'Needs <script>review</script>',aliases:['CVE-2026-4321'],fixedVersions:['2.0.0'],enriched:true}]};
+  vm.runInContext('renderDetail(sample)',e.ctx);
+  const html=e.nodes.get('detail-panel').innerHTML;
+  assert.match(html,/P1 · Haute déclarée/);
+  assert.match(html,/2.0.0/);
+  assert.match(html,/CVE-2026-4321/);
+  assert.ok(!html.includes('<script>review</script>'));
 });

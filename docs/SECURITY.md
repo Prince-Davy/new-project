@@ -1,13 +1,13 @@
-# Security boundaries — MVP
+# Security boundaries — v0.2 local MVP
 
-This version is a **developer workstation prototype only**.
+**NOT safe for public internet exposure.** The server binds to `127.0.0.1`, uses no authentication, TLS, tenant isolation or CSRF protection. Do not reverse-proxy the server, open port 8080 on the network or run it on a shared workstation. The current storage is not encrypted.
 
-- **Loopback binding:** HTTP binds exclusively to `127.0.0.1`; there is no login, TLS, multi-tenancy, RBAC or CSRF protection. Do not reverse-proxy the server, expose the port on a network or deploy it to cloud.
-- **Data handling:** CycloneDX files are processed locally. OSV online mode only sends Maven group, artifact and version for public advisories; third-party service availability/privacy policies apply. No source code is uploaded to the API.
-- **SBOM content:** imports are limited to 2 MiB / 10,000 component entries, JSON depth 64. Findings should be manually verified. Static HTML is escaped before writing. Scan filenames are UUIDs.
-- **Server isolation:** imported SBOM is treated as data only. Do not execute arbitrary repositories with Maven/Gradle on the server: build scripts are code.
-- **Out-of-scope threats:** no source code scanning, exploitability context, runtime attestation, package signature validation, legal certification, or authenticated users. OSV does not cover every ecosystem or vulnerability.
-- **Vulnerability state:** an offline scan or OSV outage never produces a misleading green signal. A full query batch is still not a full assessment (unsupported components are flagged).
-- **Local secrets:** no secrets should be stored in JSON SBOM metadata. The `data/` directory is excluded from Git, but is not encrypted.
+- **Data privacy:** CycloneDX JSON remains on the workstation. Online OSV lookup transmits Maven ecosystem, `group:artifact` and version to the public OSV API. Metadata from returned advisories is then fetched from OSV. No source code is uploaded. Review the external service's terms and privacy policy.
+- **Bounded intake:** SBOM JSON 2 MiB and max 10,000 components. OSV queries capped at 1000 Maven components; details capped at 60 distinct advisories; 4 pagination rounds and response-size/time limits. Any incomplete lookup returns PARTIAL with warnings.
+- **Output hygiene:** HTML escapes untrusted SBOM/advisory text, browser interface sanitizes interpolated data, downloads use local same-origin routes, CSV fields are quoted and spreadsheet formula triggers are prefixed to mitigate CSV formula injection. The frontend does not execute uploaded scripts.
+- **No untrusted builds:** this tool does NOT clone or build arbitrary repositories. Maven plugins and Gradle scripts can execute arbitrary code, so SBOM generation for untrusted projects must happen in a separate sandbox, never inside this service.
+- **Advisories:** absence of findings is not a proof of safety. OSV does not establish reachability, runtime configuration, severity when missing, exploitability or legal compliance. `fixed` events are source candidates only. Group/package identity is matched before showing a candidate version.
+- **Local data:** UUID path validation and atomic JSON writes; data is stored in `data/scans` and gitignored. Existing local v0.1 data is readable. Users must manually protect, back up or delete their local data.
+- **Third-party references:** external OSV links open in separate tabs with `noopener noreferrer`. No CDN, analytics or remote scripts are loaded.
 
-Before a customer pilot: add authentication, HTTPS, durable encrypted storage, audit logs, tenant authorization, independent vulnerability review, backup & recovery, external service protections, secure sandboxing and an information security agreement.
+**Pre-customer release gates:** authn/authz, tenant separation, HTTPS, storage encryption, backups/retention, audit trail, incident response, secure workers, regression testing, license/IP review and data protection agreements. See [ROADMAP.md](ROADMAP.md).

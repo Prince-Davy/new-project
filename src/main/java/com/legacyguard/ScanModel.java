@@ -5,6 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+/** Stable persistence model. New fields have defaults so v0.1 reports remain readable. */
 public final class ScanModel {
     private ScanModel() {}
 
@@ -19,13 +20,52 @@ public final class ScanModel {
         public String coordinate() { return group.isBlank() ? name : group + ":" + name; }
     }
 
-    public record Vulnerability(String id, String component, String version, String sourceUrl) {
+    /** OSV source data only; no automatic claim that a vulnerability is exploitable or fixed. */
+    public record Vulnerability(String id, String component, String version, String sourceUrl,
+                                String summary, List<String> aliases, String severity,
+                                String severitySource, String cvssVector, List<String> fixedVersions,
+                                String published, boolean enriched, boolean withdrawn) {
+        public Vulnerability {
+            aliases = List.copyOf(aliases);
+            fixedVersions = List.copyOf(fixedVersions);
+        }
+        public Vulnerability(String id, String component, String version, String sourceUrl) {
+            this(id, component, version, sourceUrl, "", List.of(), "UNKNOWN", "", "", List.of(), "", false, false);
+        }
+        public String triage() {
+            if (withdrawn) return "REVIEW";
+            return switch (severity) {
+                case "CRITICAL" -> "P0";
+                case "HIGH" -> "P1";
+                case "MEDIUM", "MODERATE" -> "P2";
+                case "LOW" -> "P3";
+                default -> "REVIEW";
+            };
+        }
         public Map<String,Object> toMap() {
-            return Map.of("id", id, "component", component, "version", version, "sourceUrl", sourceUrl);
+            Map<String,Object> m = new LinkedHashMap<>();
+            m.put("id", id); m.put("component", component); m.put("version", version);
+            m.put("sourceUrl", sourceUrl); m.put("summary", summary); m.put("aliases", aliases);
+            m.put("severity", severity); m.put("severitySource", severitySource);
+            m.put("cvssVector", cvssVector); m.put("fixedVersions", fixedVersions);
+            m.put("published", published); m.put("enriched", enriched);
+            m.put("withdrawn", withdrawn); m.put("triage", triage());
+            return m;
         }
         public static Vulnerability fromMap(Map<String,Object> m) {
             return new Vulnerability(Json.string(m.get("id")), Json.string(m.get("component")),
-                    Json.string(m.get("version")), Json.string(m.get("sourceUrl")));
+                    Json.string(m.get("version")), Json.string(m.get("sourceUrl")),
+                    Json.string(m.get("summary")), strings(m.get("aliases")),
+                    blankAsUnknown(Json.string(m.get("severity"))),
+                    Json.string(m.get("severitySource")), Json.string(m.get("cvssVector")),
+                    strings(m.get("fixedVersions")), Json.string(m.get("published")),
+                    Boolean.TRUE.equals(m.get("enriched")), Boolean.TRUE.equals(m.get("withdrawn")));
+        }
+        private static String blankAsUnknown(String value) { return value.isBlank() ? "UNKNOWN" : value; }
+        private static List<String> strings(Object value) {
+            List<String> out = new ArrayList<>();
+            for (Object x : Json.arrayOrEmpty(value)) out.add(Json.string(x));
+            return List.copyOf(out);
         }
     }
 
@@ -41,6 +81,7 @@ public final class ScanModel {
             data.put("componentCount", components.size()); data.put("vulnerabilityCount", vulnerabilities.size());
             data.put("vulnerabilities", vulnerabilities.stream().map(Vulnerability::toMap).toList());
             data.put("recommendations", recommendations); data.put("warnings", warnings);
+            data.put("migrationPlan", MigrationPlanner.forScan(this));
             if (includeComponents) data.put("components", components.stream().map(Component::toMap).toList());
             return data;
         }

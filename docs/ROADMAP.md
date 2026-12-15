@@ -1,0 +1,47 @@
+# LegacyGuard — production-readiness roadmap
+
+A fully featured commercial security product cannot safely be described as "complete" simply because its dashboard runs. The following gates must be passed before any public deployment or customer data handling.
+
+## Gate 0 — validated local prototype (v0.2)
+
+- [x] CycloneDX JSON intake, bounded parsing, local report persistence
+- [x] OSV querybatch pagination, advisories, enriched source metadata and partial-status handling
+- [x] Source-declared priority hints, fixed-version candidates and migration checklist
+- [x] Printable HTML, CSV findings, scan comparison and frontend filters
+- [x] Unit/integration/CI tests and source disclosure boundaries
+- [ ] Browser end-to-end automation in a permitted Chromium environment
+- [ ] Real external OSV API integration smoke check in CI/staging with safe rate budget
+
+## Gate 1 — pilot-ready, private controlled environment
+
+- [ ] Confirm employer IP/exclusivity/loyalty restrictions and legal status
+- [ ] Define service terms, liability limits and data processing terms
+- [ ] Encrypt storage, backup/restore and establish retention/deletion controls
+- [ ] Authentication, CSRF/authorization review, workspace isolation and audited actions
+- [ ] Dependency reachability triage workflow, CVSS verified scoring, exploitability context, human approvals
+- [ ] Robust ingestion of SBOMs produced by trusted build pipelines; no untrusted build execution
+- [ ] Integration tests on open-source Java projects and documented false-positive checks
+- [ ] Client-side access audit and clear terms for third-party OSV data transfer
+
+## Gate 2 — repeatable B2B SaaS
+
+- [ ] Spring Boot 4 API adapter reusing pure-Java domain, PostgreSQL, database migrations
+- [ ] Angular dashboard, accessible UX, multi-workspace management
+- [ ] GitHub/GitLab integration through short-lived OAuth/GitHub App credentials and least privilege
+- [ ] Isolated job workers, queues, timeouts, resource quotas and SBOM provenance
+- [ ] CI/CD, SAST/DAST/secret scanning, signed images, SBOM, dependency policy
+- [ ] Monitoring, rate limiting, disaster recovery exercises, SSO/RBAC, incident response
+- [ ] License inventory, DORA/NIS2/CRA *evidence assistance* without compliance guarantees
+- [ ] Usage analytics with consent, subscriptions/invoicing, support/operational SLOs
+
+## Gate 3 — differentiated remediation platform
+
+- [ ] OpenRewrite recipes and source-compatible upgrade suggestions, each in a reviewable PR
+- [ ] Regression and integration tests in constrained isolated runners
+- [ ] Risk/rule engine with CVSS, optional EPSS and CISA KEV provenance; no raw numeric hallucination
+- [ ] Portfolio trending, recurring scans, exception approvals and SLA tracking
+- [ ] Audit-ready evidence exports with provenance, data minimization and review signatures
+
+## Commercial verification
+
+Do not infer willingness to pay from demo completion. Interview 20–40 prospects after employment constraints are checked. Define a fixed-scope paid pilot, its report, cost of manual review, time required and acceptance criteria. Abort or pivot if demand is not substantiated.

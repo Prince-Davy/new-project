@@ -1,110 +1,81 @@
-# LegacyGuard — Java dependency intelligence (MVP)
+# LegacyGuard v0.2 — Local Java/Spring Remediation Intelligence
 
-**Local-first, zero-dependency Java 21 service + web dashboard** that imports CycloneDX JSON, optionally checks Maven dependencies against OSV.dev, stores analysis history locally, and creates a printable HTML assessment report.
+**Java 21, zero external runtime dependencies, local web dashboard.** Import CycloneDX JSON SBOMs, optionally query OSV for Maven advisories, inspect advisory details and source-declared severity, identify candidate fixed versions from affected Maven ranges, plan upgrades, compare consecutive checked scans, export HTML and CSV.
 
-> Status: validated local MVP, **not** a production multi-tenant SaaS or a compliance certification. This repository deliberately binds only to `127.0.0.1` and has **no authentication**. Never publish port 8080 to the Internet.
+> **Scope:** working **local prototype**, not a production SaaS, vulnerability verification, exploitability assessment or compliance certificate. The service binds to **127.0.0.1 only**, has **no authentication**, and must NEVER be exposed to the Internet or another computer. Existing v0.1 scan files remain readable.
 
-## Run (Windows PowerShell)
+## Windows (PowerShell 5.1+)
 
-Prerequisite: **JDK 21+** (`java -version` and `javac -version`).
+Required: JDK **21 or newer**, `java` and `javac` on PATH. No Maven, Node or Docker installation is necessary to run the application.
 
 ```powershell
+cd "$HOME\legacyguard"
+git status                         # check local changes before updating
+git pull --ff-only origin main
 powershell -ExecutionPolicy Bypass -File .\run.ps1
 ```
 
-Open <http://127.0.0.1:8080>. Click **Charger la demo** to import a sample **offline** assessment. For real SBOMs use **Nouvelle analyse**. Enable the optional online OSV check to query public Maven vulnerability advisories.
+Open <http://127.0.0.1:8080>. Use **Charger la démo** for an offline sample or **Nouvelle analyse** to import a CycloneDX JSON file. When the OSV option is selected, Maven group/artifact/version coordinates are sent to the public OSV service; no source code is sent. **Rescan a SBOM online to obtain the new detailed metadata** — historical reports cannot be enriched retroactively without a new query.
 
-## Run (Linux/macOS)
+To stop: `Ctrl+C` in the terminal running LegacyGuard. For a different port: `powershell -ExecutionPolicy Bypass -File .\run.ps1 -Port 9090`.
+
+## Linux / macOS and validation
 
 ```bash
 bash ./run.sh
-```
-
-For a different port: `bash ./run.sh --server 9090`. On Windows: `powershell -ExecutionPolicy Bypass -File .\run.ps1 -Port 9090`.
-
-## Tests
-
-```bash
 bash ./test.sh
 ```
 
-Runs JSON parser tests, CycloneDX import tests, misleading-zero prevention, HTML escaping, storage safety, HTTP integration and an OSV stub integration test. JavaScript is syntax-checked if Node.js is available.
+`test.sh` compiles Java 21 sources and runs pure Java/HTTP contract/integration tests. If Node 22+ is present, it checks JavaScript syntax and runs the frontend tests. The CI on GitHub runs these checks automatically.
 
-## Generate a real Maven SBOM
+## How to get a real SBOM
 
-From the root directory of an **authorized** Maven project (prefer an open-source sample):
+From the root of a **trusted, authorized Maven repository** (not an employer's private project):
 
 ```powershell
 .\mvnw.cmd org.cyclonedx:cyclonedx-maven-plugin:2.9.3:makeAggregateBom "-DoutputFormat=json"
 ```
 
-Or with installed Maven: `mvn org.cyclonedx:cyclonedx-maven-plugin:2.9.3:makeAggregateBom -DoutputFormat=json`.
+Import its `target/bom.json` file in the interface. Limit: 2 MiB / 10,000 component entries. Maven and its plugins **execute build code**, so generating an SBOM from an untrusted repository requires a sandbox. LegacyGuard itself **only reads** uploaded JSON.
 
-Import its `target/bom.json` file in the LegacyGuard UI. LegacyGuard **does not execute or compile third-party code**. Only run Maven/CycloneDX on code you trust, in a separate sandbox, because build plugins can execute arbitrary code.
+## Features implemented in 0.2
 
-## CLI mode
+- Dependency inventory, Java/Spring Boot discovery and reproducible local scans.
+- Opt-in OSV `POST /v1/querybatch` with **pagination**, bounded batches, size/time limits, partial-status warnings.
+- OSV `GET /v1/vulns/{id}` per returned advisory (capped at 60 unique advisories per scan), CVE aliases, source summary, **declared** severity, CVSS vector as raw source text, candidate `fixed` versions from matching **Maven ECOSYSTEM** ranges.
+- Triage labels P0–P3 **only when the source explicitly declares a known severity**; otherwise `REVIEW`. These are **not CVSS-based severity scores, EPSS, reachability analysis or exploit confirmations**.
+- Structured Java/Spring migration checklist with preconditions and tests, **not** automated refactoring.
+- Complete advisory view grouped by affected component, with text/severity filters and source links.
+- Checked-scan comparison for a single project; missing matches **do not prove remediation**.
+- Local HTML report, browser Print → PDF, CSV export with spreadsheet-formula injection mitigation.
+- Local JSON persistence, safe migration of existing 0.1 scans, no CDN, no tracking, no login.
 
-```bash
-bash ./run.sh --scan samples/demo-sbom.json
-bash ./run.sh --scan samples/demo-sbom.json --online
-```
+## REST endpoints
 
-Returns one JSON assessment on standard output. `--online` sends Maven artifact name and version to `https://api.osv.dev/v1/querybatch`, **not** proprietary source code. If OSV is inaccessible, the scan is marked `PARTIAL`, never falsely green.
-
-## REST API
-
-| Method | Route | Meaning |
+| Method | Route | Description |
 |---|---|---|
-| `GET` | `/api/v1/health` | Health and mode |
-| `GET` | `/api/v1/scans` | Recent scans |
-| `POST` | `/api/v1/scans?online=false` | Raw CycloneDX JSON body, application/json; 2 MiB limit |
-| `GET` | `/api/v1/scans/{uuid}` | Assessment details + component inventory |
-| `GET` | `/api/v1/scans/{uuid}/report` | Download safe HTML report (print to PDF) |
-| `DELETE` | `/api/v1/scans/{uuid}` | Delete one assessment |
+| `GET` | `/api/v1/health` | Local health |
+| `GET` | `/api/v1/scans` | Reports in chronological order |
+| `POST` | `/api/v1/scans?online=false` | CycloneDX JSON SBOM body, optional OSV lookup |
+| `GET` | `/api/v1/scans/{id}` | Full JSON scan + migration plan |
+| `GET` | `/api/v1/scans/{id}/report` | Printable HTML report |
+| `GET` | `/api/v1/scans/{id}/vulnerabilities.csv` | Spreadsheet-safe CSV findings |
+| `GET` | `/api/v1/scans/{id}/compare` | Delta with previous checked scan of same project when available |
+| `DELETE` | `/api/v1/scans/{id}` | Delete local report |
 
-### Example
+CLI: `bash ./run.sh --scan samples/demo-sbom.json [--online]` prints JSON to standard output.
 
-```bash
-curl -s -X POST 'http://127.0.0.1:8080/api/v1/scans?online=false' \
-  -H 'Content-Type: application/json' --data-binary @samples/demo-sbom.json
-```
+## Interpretation and limitations
 
-### Coverage flags
+- `CHECKED`: all **queryable** Maven coordinates were checked and detailed data was obtained for returned records. Other SBOM components may remain outside coverage (listed in warnings).
+- `PARTIAL`: one or more OSV query/detail tasks were incomplete or no package coordinates could be checked. Never treat missing findings as green.
+- `NOT_CHECKED`: offline import; zero findings does **not** mean absence of vulnerabilities.
+- `Signal /100` is the old **count-based capped** diagnostic indicator, **not** severity or CVSS. Prefer the actual findings and their declared metadata.
+- `fixedVersions` are **candidates listed by an OSV advisory**, not independently safe versions or a guarantee of backward compatibility. Check all advisories affecting the chosen version, dependency graph, tests and runtime context before upgrading.
+- Source severity may be absent. A CVSS *vector string* is stored for reference but not transformed into a numeric CVSS score or guessed classification.
 
-- `CHECKED`: all queryable Maven packages were scanned on OSV; any skipped components are **listed in warnings**. Thus `CHECKED` is **not** full application coverage.
-- `PARTIAL`: OSV unavailable / partial batch / no queryable components.
-- `NOT_CHECKED`: offline import, no vulnerability checks at all.
+Read [SECURITY.md](docs/SECURITY.md), [PRODUCT.md](docs/PRODUCT.md), [ROADMAP.md](docs/ROADMAP.md), [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-Risk signal is a **simple count-based indicator** (`15 × OSV matches`, capped at 100), **not CVSS**, severity, exploitability, exposure or regulatory status. No risk score is emitted for offline/partial scans.
+Official OSV API references: [querybatch](https://google.github.io/osv.dev/post-v1-querybatch/), [vulnerability detail](https://google.github.io/osv.dev/get-v1-vulns/).
 
-## Security boundaries and limitations
-
-See [docs/SECURITY.md](docs/SECURITY.md). No authentication or tenant isolation, local JSON file storage, no internet deployment, no direct repository cloning, no vulnerability reachability analysis, no automatic PR generation, no validated EOL database, no detailed migration automation, no legal compliance assessment. Build and verify migrations manually.
-
-## Technology and architecture
-
-- Java 21, built-in `HttpServer`, `HttpClient`, virtual threads; no Maven dependency required for this MVP.
-- CycloneDX JSON 1.x import with strict input parsing.
-- OSV batch query against the public API when explicitly selected.
-- Local JSON storage under `data/scans` (override via `LEGACYGUARD_DATA_DIR`).
-- HTML/CSS/JavaScript dashboard, same origin, no CDN, no telemetry.
-- Local assessment export as printable HTML.
-- GitHub Actions CI using JDK 21 and test harness.
-
-**Why not Spring Boot + Angular yet?** This functional, dependency-free vertical slice is executable and testable without Maven, npm, or an external server. After validating willingness to pay, move the Java domain classes into Spring adapters and replace the frontend with Angular without changing the product contract.
-
-## UI improvements in 0.1.1
-
-- The most recent report opens automatically after a page refresh, or the previously selected report is restored for the current browser session.
-- Vulnerability matches are **all** rendered, grouped by Maven component. The earlier unannounced 20-item truncation has been removed.
-- Each advisory links to its OSV record. The count-based capped signal is explicitly described as *not* CVSS or exploitability.
-
-## Next iteration
-
-1. User interviews and pricing experiments, with professional conflict-of-interest verification before prospecting.
-2. Spring Boot 4 API adapter, persistent PostgreSQL, Angular dashboard with authenticated workspace.
-3. Secure isolated job runner for analysis of untrusted repositories; secret and license scanning.
-4. Scheduled rescans, vulnerability intelligence enrichment, actionable migration recipes, PR generation and audit evidence.
-5. Encrypted multi-tenant SaaS deployment, metering, incident response, backup/restore, RBAC and SSO.
-
-**Licensing:** No open-source license is granted in this repository. Do not copy third-party projects or proprietary employer source into LegacyGuard. Product name is provisional pending trademark search.
+**Employment/IP:** before prospecting as a freelancer, verify employer restrictions and ownership. Only import code and SBOMs you have the right to analyze. Product name is provisional pending trademark review. No open-source license is granted in this repository.

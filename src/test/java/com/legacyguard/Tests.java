@@ -86,6 +86,11 @@ public final class Tests {
                 String id = Json.string(Json.object(Json.parse(create.body())).get("id"));
                 var report = client.send(HttpRequest.newBuilder(base.resolve("/api/v1/scans/" + id + "/report")).GET().build(), HttpResponse.BodyHandlers.ofString());
                 ok(report.statusCode() == 200 && report.body().contains("legacy-payment-api"), "report response");
+                var csv = client.send(HttpRequest.newBuilder(base.resolve("/api/v1/scans/" + id + "/vulnerabilities.csv")).GET().build(), HttpResponse.BodyHandlers.ofString());
+                ok(csv.statusCode() == 200 && csv.body().contains("OSV ID,Composant"), "CSV export unavailable");
+                ok(csv.headers().firstValue("Content-Type").orElse("").startsWith("text/csv"), "CSV content type");
+                var compare = client.send(HttpRequest.newBuilder(base.resolve("/api/v1/scans/" + id + "/compare")).GET().build(), HttpResponse.BodyHandlers.ofString());
+                ok(compare.statusCode() == 200 && compare.body().contains("comparable"), "Comparison endpoint");
                 var list = client.send(HttpRequest.newBuilder(base.resolve("/api/v1/scans")).GET().build(), HttpResponse.BodyHandlers.ofString());
                 ok(list.statusCode() == 200 && Json.array(Json.parse(list.body())).size() == 1, "GET scans");
                 var invalid = client.send(HttpRequest.newBuilder(base.resolve("/api/v1/scans/evil-path")).GET().build(), HttpResponse.BodyHandlers.ofString());
@@ -107,13 +112,118 @@ public final class Tests {
                 byte[] bytes = Json.stringify(Map.of("results", results)).getBytes(StandardCharsets.UTF_8);
                 exchange.sendResponseHeaders(200, bytes.length); exchange.getResponseBody().write(bytes); exchange.close();
             });
+            mock.createContext("/v1/vulns/GHSA-test-1234", exchange -> {
+                var affected = Map.of("package", Map.of("ecosystem", "Maven", "name", "org.apache.logging.log4j:log4j-core"),
+                        "ranges", java.util.List.of(Map.of("type", "ECOSYSTEM", "events", java.util.List.of(
+                                Map.of("introduced", "0"), Map.of("fixed", "2.17.1")))));
+                var unrelated = Map.of("package", Map.of("ecosystem", "Maven", "name", "another:dependency"),
+                        "ranges", java.util.List.of(Map.of("type", "ECOSYSTEM", "events", java.util.List.of(Map.of("fixed", "999.0")))));
+                var payload = new java.util.LinkedHashMap<String,Object>();
+                payload.put("id", "GHSA-test-1234");
+                payload.put("summary", "Security issue requiring review");
+                payload.put("aliases", java.util.List.of("CVE-2026-1234"));
+                payload.put("database_specific", Map.of("severity", "CRITICAL"));
+                payload.put("severity", java.util.List.of(Map.of("type", "CVSS_V3", "score", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H")));
+                payload.put("affected", java.util.List.of(affected, unrelated));
+                byte[] bytes = Json.stringify(payload).getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, bytes.length); exchange.getResponseBody().write(bytes); exchange.close();
+            });
             mock.start();
             try {
                 var checked = new ScanEngine(new SbomParser(), new OsvClient(URI.create("http://127.0.0.1:" + mock.getAddress().getPort() + "/v1/querybatch"))).scan(sample, true);
                 ok(checked.status().equals("CHECKED"), "OSV scan not checked");
                 ok(checked.vulnerabilities().size() == 1, "OSV vulnerability missing");
                 ok(checked.riskScore() != null && checked.riskScore() == 15, "OSV score mismatch");
+                var advisory = checked.vulnerabilities().get(0);
+                ok(advisory.enriched(), "detail enrichment missing");
+                ok(advisory.severity().equals("CRITICAL") && advisory.triage().equals("P0"), "source severity missing");
+                ok(advisory.aliases().contains("CVE-2026-1234"), "alias missing");
+                ok(advisory.fixedVersions().equals(java.util.List.of("2.17.1")), "candidate must match affected Maven component");
+                ok(!advisory.fixedVersions().contains("999.0"), "unrelated package fix leaked");
+                ok(advisory.cvssVector().startsWith("CVSS:"), "CVSS vector missing");
             } finally { mock.stop(0); }
+        });
+        test("Legacy 0.1 scan compatibility with new metadata", () -> {
+            var old = offline.toMap(true);
+            var v = Map.of("id", "GHSA-old-0001", "component", "example:legacy", "version", "1.0", "sourceUrl", "https://osv.dev/vulnerability/GHSA-old-0001");
+            old.put("vulnerabilities", java.util.List.of(v));
+            var loaded = Scan.fromMap(old);
+            ok(loaded.vulnerabilities().get(0).severity().equals("UNKNOWN"), "legacy unknown severity");
+            ok(!loaded.vulnerabilities().get(0).enriched(), "legacy data cannot be invented");
+        });
+        test("Unknown CVSS vector does not create guessed categorical severity", () -> {
+            var original = new com.legacyguard.ScanModel.Vulnerability("GHSA-safe-test", "a:b", "1.0", "https://osv.dev/vulnerability/GHSA-safe-test");
+            var detail = Map.<String,Object>of("id", "GHSA-safe-test", "severity", java.util.List.of(Map.of("type", "CVSS_V3", "score", "CVSS:3.1/AV:N")));
+            var enriched = OsvEnrichment.enrich(original, detail);
+            ok(enriched.severity().equals("UNKNOWN") && enriched.triage().equals("REVIEW"), "CVSS vector is not numeric severity");
+        });
+        test("CSV injection escaping and audit report", () -> {
+            String dangerous = ReportExports.cell("  =HYPERLINK(\"https://unsafe.test\",\"click\")");
+            ok(dangerous.startsWith("\"'"), "unsafe CSV formula should be prefixed with apostrophe");
+            ok(dangerous.contains("\"\"https://unsafe.test\"\""), "CSV quotes must be doubled");
+            String csv = ReportExports.vulnerabilitiesCsv(offline);
+            ok(csv.startsWith("\uFEFFOSV ID,"), "CSV BOM/header missing");
+            String html = HtmlReport.render(offline);
+            ok(html.contains("Synthèse dirigeant") && html.contains("Inventaire des composants"), "professional report sections missing");
+        });
+        test("Comparisons distinguish checked and offline scans", () -> {
+            var v = new com.legacyguard.ScanModel.Vulnerability("GHSA-a", "group:artifact", "1.0", "https://osv.dev/vulnerability/GHSA-a");
+            var w = new com.legacyguard.ScanModel.Vulnerability("GHSA-b", "group:artifact", "2.0", "https://osv.dev/vulnerability/GHSA-b");
+            var before = new Scan("11111111-1111-4111-8111-111111111111", "sample", "2026-01-01T00:00:00Z", "CHECKED", 15, "", "", java.util.List.of(), java.util.List.of(v), java.util.List.of(), java.util.List.of());
+            var after = new Scan("22222222-2222-4222-8222-222222222222", "sample", "2026-01-02T00:00:00Z", "CHECKED", 15, "", "", java.util.List.of(), java.util.List.of(w), java.util.List.of(), java.util.List.of());
+            var diff = ScanComparison.compare(before, after);
+            ok(Boolean.TRUE.equals(diff.get("comparable")), "both checked should be comparable");
+            ok(((java.util.List<?>)diff.get("newMatches")).size() == 1, "new finding count");
+            ok(((java.util.List<?>)diff.get("noLongerMatched")).size() == 1, "absent finding count");
+            ok(!Boolean.TRUE.equals(ScanComparison.compare(offline, after).get("comparable")), "offline cannot be compared");
+        });
+        test("OSV detail failure marked PARTIAL, never misleadingly verified", () -> {
+            var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+            server.createContext("/v1/querybatch", exchange -> {
+                var input = Json.object(Json.parse(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)));
+                int count = Json.array(input.get("queries")).size();
+                var results = new java.util.ArrayList<Object>();
+                for (int i = 0; i < count; i++) results.add(i == 0 ? Map.of("vulns", java.util.List.of(Map.of("id", "GHSA-missing"))) : Map.of());
+                byte[] bytes = Json.stringify(Map.of("results", results)).getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, bytes.length); exchange.getResponseBody().write(bytes); exchange.close();
+            });
+            server.start();
+            try {
+                var partial = new ScanEngine(new SbomParser(), new OsvClient(URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/v1/querybatch"))).scan(sample, true);
+                ok(partial.status().equals("PARTIAL") && partial.riskScore() == null, "missing detail must be PARTIAL");
+                ok(partial.vulnerabilities().size() == 1, "matched IDs must survive detail failures");
+            } finally { server.stop(0); }
+        });
+        test("OSV querybatch pagination follows next_page_token", () -> {
+            var mock = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+            java.util.concurrent.atomic.AtomicInteger pages = new java.util.concurrent.atomic.AtomicInteger();
+            mock.createContext("/v1/querybatch", exchange -> {
+                var body = Json.object(Json.parse(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)));
+                var queries = Json.array(body.get("queries"));
+                var results = new java.util.ArrayList<Object>();
+                for (Object queryObj : queries) {
+                    var query = Json.object(queryObj);
+                    if ("org.springframework.boot:spring-boot".equals(Json.string(Json.object(query.get("package")).get("name")))
+                            && Json.string(query.get("page_token")).isBlank()) {
+                        results.add(Map.of("next_page_token", "next-123", "vulns", java.util.List.of()));
+                    } else { results.add(Map.of()); }
+                }
+                pages.incrementAndGet();
+                byte[] bytes = Json.stringify(Map.of("results", results)).getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, bytes.length); exchange.getResponseBody().write(bytes); exchange.close();
+            });
+            mock.start();
+            try {
+                var checked = new ScanEngine(new SbomParser(), new OsvClient(URI.create("http://127.0.0.1:" + mock.getAddress().getPort() + "/v1/querybatch"))).scan(sample, true);
+                ok(checked.status().equals("CHECKED") && pages.get() == 2, "pagination should be fully followed");
+            } finally { mock.stop(0); }
+        });
+        test("Migration checklist respects prerequisites and Java version", () -> {
+            var plan = MigrationPlanner.forScan(offline);
+            ok(plan.stream().anyMatch(step -> step.get("title").toString().contains("Java 17")), "JDK prerequisite missing");
+            ok(plan.stream().anyMatch(step -> step.get("title").toString().contains("Spring Boot 2.x")), "Boot migration missing");
+            ok(plan.stream().anyMatch(step -> step.get("verification").toString().contains("tests")), "verification gate missing");
+            ok(offline.toMap(true).containsKey("migrationPlan"), "API should expose migration plan");
         });
         System.out.println("\nAll " + passed + " checks passed.");
     }

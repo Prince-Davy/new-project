@@ -57,6 +57,12 @@ function renderList() {
     button.addEventListener('click', () => openScan(button.dataset.open));
   });
 }
+function priorityOrder(v) {
+  return ({P0:0,P1:1,P2:2,P3:3,REVIEW:4})[v.triage || 'REVIEW'] ?? 4;
+}
+function priorityText(v) {
+  return ({P0:'P0 · Critique déclarée',P1:'P1 · Haute déclarée',P2:'P2 · Moyenne déclarée',P3:'P3 · Basse déclarée',REVIEW:'À qualifier'})[v.triage] || 'À qualifier';
+}
 function renderDetail(s) {
   const detail = el('detail-panel');
   const recs = (s.recommendations || []).map((r) => `<li>${escapeHtml(r)}</li>`).join('');
@@ -69,14 +75,67 @@ function renderDetail(s) {
     if (!grouped.has(key)) grouped.set(key, {component, version, items: []});
     grouped.get(key).items.push(v);
   }
-  const groups = [...grouped.values()].sort((a, b) => b.items.length - a.items.length);
-  const vulns = groups.map((group, i) => `<details class="vuln-group"${i === 0 ? ' open' : ''}><summary><span>${escapeHtml(group.component)} <small>@ ${escapeHtml(group.version)}</small></span><span class="panel-count">${group.items.length} avis</span></summary><ul class="recs vuln-list">${group.items.map((v) => `<li><a target="_blank" rel="noopener noreferrer" href="https://osv.dev/vulnerability/${encodeURIComponent(String(v.id || ''))}">${escapeHtml(v.id)}</a></li>`).join('')}</ul></details>`).join('');
-  detail.innerHTML = `<div class="panel-title"><div><span class="eyebrow dark">ASSESSMENT DETAILS</span><h3>Détail du rapport</h3></div><span class="status ${escapeHtml(s.status)}">${statusText(s.status)}</span></div><div class="detail-body"><h4 class="detail-project">${escapeHtml(s.project)}</h4><div class="detail-caption">Analysé le ${escapeHtml(dateText(s.createdAt))} · Java ${escapeHtml(s.javaVersion || 'non détecté')} · Spring Boot ${escapeHtml(s.springBootVersion || 'non détecté')}</div><div class="detail-stats"><div><span>Composants</span><b>${s.componentCount}</b></div><div><span>Advisories</span><b>${s.vulnerabilityCount}</b></div><div><span>Signal /100</span><b>${s.riskScore ?? 'N/A'}</b></div></div><p class="risk-caveat">Le signal /100 est un indicateur basé sur le nombre d'avis, plafonné à 100. Ce n'est ni un score CVSS, ni une preuve d'exploitabilité.</p><h4 class="detail-subheading">Plan d'action recommandé</h4><ol class="recs">${recs}</ol>${vulns ? `<h4 class="detail-subheading">Avis de sécurité identifiés (${s.vulnerabilityCount})</h4><p class="vuln-hint">Regroupés par dépendance. Chaque identifiant ouvre sa fiche sur OSV.dev. Une correspondance ne garantit pas une faille exploitable.</p>${vulns}` : ''}<h4 class="detail-subheading">Périmètre et limites</h4>${warns}<div class="report-actions"><a href="${api}/${encodeURIComponent(s.id)}/report" download>↧ Exporter le rapport HTML</a><button type="button" id="delete-scan">Supprimer</button></div></div>`;
+  const groups = [...grouped.values()].sort((a, b) => {
+    const ar=Math.min(...a.items.map(priorityOrder)), br=Math.min(...b.items.map(priorityOrder));
+    return ar - br || b.items.length - a.items.length;
+  });
+  const vulnerabilities = groups.map((group, i) => {
+    const items = [...group.items].sort((a,b) => priorityOrder(a)-priorityOrder(b));
+    const rows = items.map((v) => {
+      const aliases = (v.aliases || []).length ? `<div class="vuln-meta">CVE / aliases : ${escapeHtml(v.aliases.join(', '))}</div>` : '';
+      const fix = (v.fixedVersions || []).length ? `Versions 'fixed' citées par OSV : <strong>${escapeHtml(v.fixedVersions.join(', '))}</strong>` : 'Aucune version corrigée documentée pour ce composant dans cette fiche OSV.';
+      const severity = v.severity || 'UNKNOWN';
+      const summary = v.summary ? `<p>${escapeHtml(v.summary)}</p>` : '<p>Résumé indisponible : consulter la fiche source.</p>';
+      return `<li data-vuln-item data-severity="${escapeHtml(severity)}" class="vuln-item"><div class="vuln-head"><a target="_blank" rel="noopener noreferrer" href="https://osv.dev/vulnerability/${encodeURIComponent(String(v.id || ''))}">${escapeHtml(v.id)}</a><span class="priority-label priority-${escapeHtml(v.triage || 'REVIEW')}">${escapeHtml(priorityText(v))}</span></div>${summary}${aliases}<div class="vuln-meta">${fix}</div>${v.cvssVector ? `<div class="vuln-meta">Vecteur CVSS fourni : ${escapeHtml(v.cvssVector)} (non interprété)</div>` : ''}${!v.enriched ? '<div class="vuln-meta warn">Détail non enrichi : seule la correspondance OSV est disponible.</div>' : ''}</li>`;
+    }).join('');
+    return `<details class="vuln-group"${i === 0 ? ' open' : ''}><summary><span>${escapeHtml(group.component)} <small>@ ${escapeHtml(group.version)}</small></span><span class="panel-count">${group.items.length} avis</span></summary><ul class="recs vuln-list">${rows}</ul></details>`;
+  }).join('');
+  const migration = (s.migrationPlan || []).map(step => `<li><strong>${escapeHtml(step.phase)} — ${escapeHtml(step.title)}</strong><p>${escapeHtml(step.rationale)}</p><small>À vérifier : ${escapeHtml(step.verification)}</small></li>`).join('');
+  const critical = (s.vulnerabilities || []).filter(v => v.triage === 'P0' || v.triage === 'P1').length;
+  const suggestions = (s.vulnerabilities || []).filter(v => (v.fixedVersions || []).length).length;
+  detail.innerHTML = `<div class="panel-title"><div><span class="eyebrow dark">RAPPORT D'ANALYSE</span><h3>Détail du rapport</h3></div><span class="status ${escapeHtml(s.status)}">${statusText(s.status)}</span></div><div class="detail-body"><h4 class="detail-project">${escapeHtml(s.project)}</h4><div class="detail-caption">Analysé le ${escapeHtml(dateText(s.createdAt))} · Java ${escapeHtml(s.javaVersion || 'non détecté')} · Spring Boot ${escapeHtml(s.springBootVersion || 'non détecté')}</div><div class="detail-stats"><div><span>Composants</span><b>${s.componentCount}</b></div><div><span>Avis OSV</span><b>${s.vulnerabilityCount}</b></div><div><span>Signal /100</span><b>${s.riskScore ?? 'N/A'}</b></div></div><p class="risk-caveat">Le signal /100 est un indicateur volumétrique plafonné à 100. Il ne représente ni un score CVSS, ni une probabilité d'exploitation.</p><div class="insight-grid"><div><strong>${critical}</strong><span>Avis de sévérité déclarée haute ou critique</span></div><div><strong>${suggestions}</strong><span>Avis avec pistes de versions corrigées</span></div></div><h4 class="detail-subheading">Plan d'action recommandé</h4><ol class="recs">${recs}</ol>${migration ? `<h4 class="detail-subheading">Plan de migration séquencé</h4><ol class="migration-list">${migration}</ol>` : ''}${vulnerabilities ? `<h4 class="detail-subheading">Avis de sécurité identifiés (${s.vulnerabilityCount})</h4><p class="vuln-hint">Regroupés par dépendance et triés par sévérité déclarée. Les propositions de version ne garantissent pas la suppression de toutes les failles.</p><div class="vuln-filters"><label>Rechercher un avis<input id="vuln-search" type="search" placeholder="CVE, GHSA, composant, résumé…" autocomplete="off"></label><label>Sévérité déclarée<select id="vuln-severity"><option value="ALL">Toutes</option><option value="CRITICAL">Critique</option><option value="HIGH">Haute</option><option value="MEDIUM">Moyenne</option><option value="LOW">Basse</option><option value="UNKNOWN">Inconnue</option></select></label></div><p class="vuln-hint" id="vuln-filter-count"></p><div id="vuln-groups">${vulnerabilities}</div>` : '<p class="vuln-hint">Aucun avis répertorié dans le périmètre interrogé. Cela ne constitue pas un certificat de sécurité.</p>'}<div id="scan-comparison" class="comparison-panel"></div><h4 class="detail-subheading">Périmètre et limites</h4>${warns}<div class="report-actions"><a href="${api}/${encodeURIComponent(s.id)}/report" download>↧ Rapport HTML / PDF</a><a href="${api}/${encodeURIComponent(s.id)}/vulnerabilities.csv" download>↧ Export CSV</a><button type="button" id="delete-scan">Supprimer</button></div></div>`;
+  const filter = () => {
+    const q = String(el('vuln-search')?.value || '').trim().toLowerCase();
+    const severity = el('vuln-severity')?.value || 'ALL';
+    let visible=0;
+    for (const group of detail.querySelectorAll('.vuln-group')) {
+      let count=0;
+      const name=group.querySelector('summary')?.textContent?.toLowerCase() || '';
+      for (const li of group.querySelectorAll('[data-vuln-item]')) {
+        const matched = (severity==='ALL' || li.dataset.severity === severity) && (!q || li.textContent.toLowerCase().includes(q) || name.includes(q));
+        li.hidden = !matched;
+        if (matched) {count++;visible++;}
+      }
+      group.hidden = count===0;
+    }
+    const label=el('vuln-filter-count');
+    if (label) label.textContent = `${visible} avis affiché${visible===1?'':'s'} sur ${(s.vulnerabilities||[]).length}`;
+  };
+  if (vulnerabilities) {
+    el('vuln-search').addEventListener('input', filter);
+    el('vuln-severity').addEventListener('change', filter);
+    filter();
+  }
   el('delete-scan').addEventListener('click', async () => {
     if (!confirm(`Supprimer définitivement le rapport « ${s.project} » ?`)) return;
     try { await request(`${api}/${encodeURIComponent(s.id)}`, {method:'DELETE'}); selected = null; rememberSelection(null); showEmptyDetail(); await refresh(); showToast('Rapport supprimé.'); }
     catch (err) { showToast(err.message, true); }
   });
+}
+async function showComparison(id) {
+  try {
+    const diff = await request(`${api}/${encodeURIComponent(id)}/compare`);
+    if (selected?.id !== id) return;
+    const root = el('scan-comparison');
+    if (!root) return;
+    if (!diff.comparable) {
+      root.innerHTML = `<h4 class="detail-subheading">Évolution entre analyses</h4><p class="vuln-hint">${escapeHtml(diff.message || 'Comparaison indisponible.')}</p>`;
+      return;
+    }
+    const added = Array.isArray(diff.newMatches) ? diff.newMatches.length : 0;
+    const missing = Array.isArray(diff.noLongerMatched) ? diff.noLongerMatched.length : 0;
+    root.innerHTML = `<h4 class="detail-subheading">Évolution depuis le contrôle précédent</h4><div class="insight-grid"><div><strong>${added}</strong><span>Nouvelles correspondances</span></div><div><strong>${missing}</strong><span>Correspondances absentes du scan actuel</span></div></div><p class="risk-caveat">Une correspondance absente ne prouve pas qu'une vulnérabilité est corrigée.</p>`;
+  } catch { /* Comparison is a secondary view; never obstruct the scan report. */ }
 }
 function showEmptyDetail() {
   el('detail-panel').innerHTML = '<div class="panel-title"><div><span class="eyebrow dark">ASSESSMENT DETAILS</span><h3>Détail du rapport</h3></div></div><div class="detail-empty"><div class="empty-icon">⬡</div><h4>Aucun rapport sélectionné</h4><p>Choisissez une analyse pour afficher son état, ses recommandations et son inventaire.</p></div>';
@@ -88,7 +147,7 @@ async function refresh() {
     const id = selected?.id || rememberedSelection();
     const next = scans.find((s) => s.id === id) || scans[0];
     if (next) {
-      if (selected?.id === next.id) renderDetail(selected);
+      if (selected?.id === next.id) { renderDetail(selected); showComparison(selected.id); }
       else await openScan(next.id, false);
     } else {
       selected = null;
@@ -102,6 +161,7 @@ async function openScan(id, scroll = true) {
     selected = await request(`${api}/${encodeURIComponent(id)}`);
     rememberSelection(selected.id);
     renderDetail(selected);
+    showComparison(selected.id);
     if (scroll) el('detail-panel').scrollIntoView({behavior:'smooth',block:'nearest'});
   } catch (err) { showToast(err.message, true); }
 }

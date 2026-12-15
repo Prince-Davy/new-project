@@ -32,6 +32,7 @@ public final class ScanEngine {
             if (skipped > 0) warnings.add(skipped + " components were not checked against OSV (unsupported or incomplete coordinates)");
         } else warnings.add("Offline mode: vulnerabilities were NOT checked. Zero findings is not a security clearance.");
         warnings.add("A dependency inventory cannot detect application logic, configuration, or runtime vulnerabilities.");
+        if (online) warnings.add("OSV severity is source-declared; P0/P1/P2/P3 are triage suggestions, not confirmed exploitability. Candidate fixes are not certified safe.");
         List<String> recommendations = new ArrayList<>();
         String boot = inventory.springBootVersion();
         if (!boot.isBlank() && boot.startsWith("2."))
@@ -40,7 +41,13 @@ public final class ScanEngine {
             recommendations.add("Review Spring Boot 4 compatibility, migration notes and supporting libraries before updating.");
         else if (boot.isBlank())
             recommendations.add("No Spring Boot core dependency was identified; verify the framework and build configuration manually.");
-        if (!vulnerabilities.isEmpty()) recommendations.add("Triage OSV IDs, affected versions, exploitation context and safe upgrades; do not upgrade blindly.");
+        if (!vulnerabilities.isEmpty()) {
+            long high = vulnerabilities.stream().filter(v -> v.severity().equals("CRITICAL") || v.severity().equals("HIGH")).count();
+            long fixes = vulnerabilities.stream().filter(v -> !v.fixedVersions().isEmpty()).count();
+            recommendations.add("Review " + high + " OSV advisories with declared HIGH/CRITICAL severity first, then validate actual reachability and business exposure.");
+            recommendations.add(fixes + " advisories include OSV fixed-version candidates. Validate each candidate against all findings, dependency compatibility and tests; no version is automatically approved.");
+            recommendations.add("Investigate unknown severity and non-enriched advisories before considering the report complete.");
+        }
         else if ("CHECKED".equals(status)) recommendations.add("No matching known OSV advisories were returned for checked Maven coordinates; continue monitoring.");
         if (inventory.components().stream().anyMatch(c -> c.version().contains("SNAPSHOT")))
             recommendations.add("Review SNAPSHOT dependencies and reproducibility of release builds.");
