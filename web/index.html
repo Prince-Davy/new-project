@@ -20,7 +20,7 @@
       </nav>
       <div class="sidebar-bottom">
         <div class="security-box"><span class="shield">◈</span><strong>Confidentialité locale</strong><p>Les SBOM restent sur cet ordinateur. Le contrôle OSV en ligne transmet uniquement les coordonnées des dépendances.</p></div>
-        <div class="sidebar-footer"><div class="avatar">LG</div><div><b>LegacyGuard MVP</b><small>Version 0.2.0</small></div><span class="green-dot" title="En service"></span></div>
+        <div class="sidebar-footer"><div class="avatar">LG</div><div><b>LegacyGuard MVP</b><small>Version 0.2.1</small></div><span class="green-dot" title="En service"></span></div>
       </div>
     </aside>
     <main class="main" id="main">
@@ -30,11 +30,12 @@
         <div class="how-panel"><div class="step-badge">PREMIERS PAS</div><h3>Votre première<br>analyse, en 3 étapes.</h3><div class="how-step"><span>01</span><p><strong>Générez un SBOM</strong><small>Avec Maven et CycloneDX.</small></p></div><div class="how-step"><span>02</span><p><strong>Importez le JSON</strong><small>2 Mio max. Aucune exécution de code.</small></p></div><div class="how-step"><span>03</span><p><strong>Explorez le rapport</strong><small>Composants, OSV et recommandations.</small></p></div><button id="how-demo" class="text-action">Explorer avec une démo →</button></div>
       </section>
       <section class="metric-grid" aria-label="Indicateurs">
-        <div class="metric-card"><div class="metric-head"><span>Applications analysées</span><span class="metric-symbol violet">▦</span></div><div class="metric-number" id="m-apps">0</div><div class="metric-caption">Total des rapports enregistrés</div></div>
-        <div class="metric-card"><div class="metric-head"><span>Dépendances inventoriées</span><span class="metric-symbol blue">⬡</span></div><div class="metric-number" id="m-deps">0</div><div class="metric-caption">Ensemble des analyses</div></div>
-        <div class="metric-card"><div class="metric-head"><span>Avis OSV trouvés</span><span class="metric-symbol orange">◇</span></div><div class="metric-number" id="m-vulns">0</div><div class="metric-caption">Seulement sur scans vérifiés</div></div>
-        <div class="metric-card"><div class="metric-head"><span>Analyses vérifiées</span><span class="metric-symbol green">✓</span></div><div class="metric-number" id="m-checked">0</div><div class="metric-caption">Contrôle OSV complet</div></div>
+        <div class="metric-card"><div class="metric-head"><span>Applications distinctes</span><span class="metric-symbol violet">▦</span></div><div class="metric-number" id="m-apps">0</div><div class="metric-caption">Par nom de projet, sans doublons historiques</div></div>
+        <div class="metric-card"><div class="metric-head"><span>Composants inventoriés</span><span class="metric-symbol blue">⬡</span></div><div class="metric-number" id="m-deps">0</div><div class="metric-caption">Dernier inventaire de chaque application</div></div>
+        <div class="metric-card"><div class="metric-head"><span>Avis OSV distincts</span><span class="metric-symbol orange">◇</span></div><div class="metric-number" id="m-vulns">0</div><div class="metric-caption">Historique vérifié, dédupliqué par application et composant</div></div>
+        <div class="metric-card"><div class="metric-head"><span>Scans OSV vérifiés</span><span class="metric-symbol green">✓</span></div><div class="metric-number" id="m-checked">0</div><div class="metric-caption">Nombre de contrôles, doublons historiques inclus</div></div>
       </section>
+      <p class="metric-note">Les applications et composants utilisent le dernier rapport par nom de projet ; les avis distincts proviennent de <strong>l'historique</strong> des scans OSV vérifiés. Ces chiffres ne certifient pas que les failles sont encore présentes ni corrigées.</p>
       <section class="content-grid">
         <div class="panel scan-list"><div class="panel-title"><div><span class="eyebrow dark">VOS PROJETS</span><h3>Analyses récentes</h3></div><span class="panel-count" id="scan-count">0 rapports</span></div><div class="table-wrap"><table><thead><tr><th>Application</th><th>Dépendances</th><th>OSV</th><th>État</th><th>Date</th><th></th></tr></thead><tbody id="scans-body"><tr><td colspan="6"><div class="empty-table">Aucune analyse. Importez un SBOM ou chargez la démo.</div></td></tr></tbody></table></div></div>
         <div class="panel detail-panel" id="detail-panel"><div class="panel-title"><div><span class="eyebrow dark">DÉTAIL DE L’ANALYSE</span><h3>Détail du rapport</h3></div></div><div class="detail-empty"><div class="empty-icon">⬡</div><h4>Aucun rapport sélectionné</h4><p>Choisissez une analyse pour afficher son état, ses recommandations et son inventaire.</p></div></div>

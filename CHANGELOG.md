@@ -1,3 +1,11 @@
+## v0.2.1 — Portfolio metrics clarification
+
+- Count distinct applications by normalized project name instead of counting reports.
+- Display component counts from the newest scan of each application, without inflating totals with historical re-scans.
+- Deduplicate historical OSV advisory IDs per project and component, counting only checked scans.
+- Clarify that historical advisories are not a current exposure inventory.
+- Add regression tests for repeated scans, multiple applications and offline data.
+
 # Changelog
 
 ## 0.2.0 — Remediation intelligence

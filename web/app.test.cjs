@@ -121,3 +121,33 @@ test('remediation metadata is safely rendered with priority and candidate fixes'
   assert.match(html,/CVE-2026-4321/);
   assert.ok(!html.includes('<script>review</script>'));
 });
+
+
+test('dashboard does not inflate projects or findings when one application is rescanned', () => {
+  const repeated = [
+    {...reports[0], project:' legacy-payment-api ', createdAt:'2026-12-15T10:00:00Z'},
+    {...reports[0], id:'33333333-3333-4333-8333-333333333333', project:'Legacy-Payment-API', createdAt:'2026-12-16T10:00:00Z', componentCount:5},
+    {...reports[1], project:'legacy-payment-api', createdAt:'2026-12-15T09:00:00Z'}
+  ];
+  const e=environment();
+  e.ctx.sampleReports=repeated;
+  vm.runInContext('scans=sampleReports; renderSummary()',e.ctx);
+  assert.equal(e.nodes.get('m-apps').textContent,'1');
+  assert.equal(e.nodes.get('m-deps').textContent,'5');
+  assert.equal(e.nodes.get('m-vulns').textContent,'23');
+  assert.equal(e.nodes.get('m-checked').textContent,'2');
+  assert.equal(e.nodes.get('scan-count').textContent,'3 rapports');
+});
+
+test('dashboard counts different applications separately and excludes unverified OSV matches', () => {
+  const first={...reports[0], project:'app-a', vulnerabilityCount:23};
+  const second={...reports[0], project:'app-b', id:'44444444-4444-4444-8444-444444444444', componentCount:12, vulnerabilities:vulnerabilities.slice(0,2)};
+  const offline={...reports[1], project:'app-c', vulnerabilityCount:12, status:'NOT_CHECKED', vulnerabilities:vulnerabilities.slice(0,12)};
+  const e=environment();
+  e.ctx.sampleReports=[first,second,offline];
+  vm.runInContext('scans=sampleReports; renderSummary()',e.ctx);
+  assert.equal(e.nodes.get('m-apps').textContent,'3');
+  assert.equal(e.nodes.get('m-deps').textContent,'22');
+  assert.equal(e.nodes.get('m-vulns').textContent,'25');
+  assert.equal(e.nodes.get('m-checked').textContent,'2');
+});

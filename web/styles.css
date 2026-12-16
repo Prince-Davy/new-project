@@ -39,3 +39,5 @@
 .migration-list li strong{font-size:11px;color:#eae5ff}
 .migration-list li p{margin:5px 0;color:#a6bad1}
 .migration-list li small{font-size:10px;color:#7fe0bf}
+
+.metric-note{color:#91a0b7;font-size:11px;line-height:1.55;margin:10px 0 -7px;padding:0 3px}.metric-note strong{color:#c4cdeb}

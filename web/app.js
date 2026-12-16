@@ -40,11 +40,40 @@ function dateText(date) {
   try { return new Date(date).toLocaleDateString('fr-FR',{day:'2-digit',month:'short',year:'numeric'}); }
   catch { return date || '—'; }
 }
+// Dashboard metrics intentionally distinguish projects, latest inventories and historical findings.
+// A project is identified by its normalized name until proper project IDs are introduced.
+function dashboardMetrics(reports) {
+  const latestByProject = new Map();
+  const historicalFindings = new Set();
+  let checkedScans = 0;
+  for (const scan of reports) {
+    const project = String(scan.project || '').trim().toLocaleLowerCase('fr-FR') || String(scan.id || '');
+    const current = latestByProject.get(project);
+    if (!current || String(scan.createdAt || '') > String(current.createdAt || '')) {
+      latestByProject.set(project, scan);
+    }
+    if (scan.status === 'CHECKED') {
+      checkedScans++;
+      for (const v of scan.vulnerabilities || []) {
+        if (!v || !v.id) continue;
+        // Same GHSA on the same component in repeated scans counts once.
+        historicalFindings.add(JSON.stringify([project, String(v.component || ''), String(v.id)]));
+      }
+    }
+  }
+  return {
+    applications: latestByProject.size,
+    components: [...latestByProject.values()].reduce((n, s) => n + (Number(s.componentCount) || 0), 0),
+    advisories: historicalFindings.size,
+    checkedScans
+  };
+}
 function renderSummary() {
-  el('m-apps').textContent = scans.length;
-  el('m-deps').textContent = scans.reduce((n, s) => n + (s.componentCount || 0), 0).toLocaleString('fr-FR');
-  el('m-vulns').textContent = scans.reduce((n, s) => n + (s.vulnerabilityCount || 0), 0);
-  el('m-checked').textContent = scans.filter((s) => s.status === 'CHECKED').length;
+  const metrics = dashboardMetrics(scans);
+  el('m-apps').textContent = metrics.applications.toLocaleString('fr-FR');
+  el('m-deps').textContent = metrics.components.toLocaleString('fr-FR');
+  el('m-vulns').textContent = metrics.advisories.toLocaleString('fr-FR');
+  el('m-checked').textContent = metrics.checkedScans.toLocaleString('fr-FR');
   el('scan-count').textContent = `${scans.length} rapport${scans.length === 1 ? '' : 's'}`;
 }
 function renderList() {

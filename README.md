@@ -1,4 +1,4 @@
-# LegacyGuard v0.2 — Local Java/Spring Remediation Intelligence
+# LegacyGuard v0.2.1 — Local Java/Spring Remediation Intelligence
 
 **Java 21, zero external runtime dependencies, local web dashboard.** Import CycloneDX JSON SBOMs, optionally query OSV for Maven advisories, inspect advisory details and source-declared severity, identify candidate fixed versions from affected Maven ranges, plan upgrades, compare consecutive checked scans, export HTML and CSV.
 
@@ -79,3 +79,13 @@ Read [SECURITY.md](docs/SECURITY.md), [PRODUCT.md](docs/PRODUCT.md), [ROADMAP.md
 Official OSV API references: [querybatch](https://google.github.io/osv.dev/post-v1-querybatch/), [vulnerability detail](https://google.github.io/osv.dev/get-v1-vulns/).
 
 **Employment/IP:** before prospecting as a freelancer, verify employer restrictions and ownership. Only import code and SBOMs you have the right to analyze. Product name is provisional pending trademark review. No open-source license is granted in this repository.
+
+## Dashboard counting semantics (v0.2.1)
+
+- **Applications distinctes:** distinct normalized SBOM project names, not scan/report count. Identical names from unrelated organizations could collide; organization/project identifiers are needed for SaaS.
+- **Composants inventoriés:** sum of the **most recent** scan component count for each project name. This is not a globally deduplicated number of library artifacts.
+- **Avis OSV distincts:** historical checked-scan findings, deduplicated by project name, affected component and advisory ID across repeated scans; **not** an active current-risk count. Partial and offline scans are not counted.
+- **Scans OSV vérifiés:** count of historical checks, including repeated scans of one project.
+- **Rapports enregistrés:** count of all saved scan reports.
+
+Source reporting is insufficient to identify unique deployment instances; a future asset registry must distinguish organizations, deployments, and application versions.
