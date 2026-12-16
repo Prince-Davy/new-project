@@ -162,11 +162,64 @@ test('remediation worksheet renders unverified candidates and safe text', () => 
   }]}};
   vm.runInContext('renderDetail(sample)',e.ctx);
   const html=e.nodes.get('detail-panel').innerHTML;
-  assert.match(html,/Moteur de remédiation V0.3/);
+  assert.match(html,/Moteur de remédiation V0.4/);
   assert.match(html,/Non testée/);
   assert.match(html,/Métadonnées incomplètes/);
   assert.match(html,/1.1/);
   assert.match(html,/Plan de remédiation CSV/);
   assert.ok(!html.includes('<script>alert(1)</script>'));
   assert.ok(!html.includes('<img src=x>'));
+});
+
+
+test('v0.4 candidate cards render opt-in OSV recheck actions without HTML injection', () => {
+  const e=environment();
+  e.ctx.sample={...reports[0],remediationPlan:{plans:[{
+    component:'com.example:<script>evil()</script>',currentVersion:'1.0',priority:'P1',advisoryCount:1,
+    evidenceStatus:'COMPLETE_METADATA',warning:'Review',
+    candidates:[{version:'1.1',changeType:'MINOR',citedByCount:1}],checklist:['Re-scan']
+  }]}};
+  vm.runInContext('renderDetail(sample)',e.ctx);
+  const html=e.nodes.get('detail-panel').innerHTML;
+  assert.match(html,/data-candidate="1.1"/);
+  assert.match(html,/class="verify-candidate"/);
+  assert.match(html,/Contrôler cette version sur OSV/);
+  assert.ok(!html.includes('<script>evil()</script>'));
+});
+
+test('v0.4 result messages distinguish matching, absence and inconclusive OSV checks', () => {
+  const e=environment();
+  e.ctx.response={verdict:'OSV_MATCHES_FOUND',matchingAdvisoryIds:['GHSA-x'],originalMatchesStillPresent:['GHSA-x']};
+  assert.match(vm.runInContext('candidateResultText(response)',e.ctx),/encore 1 avis/);
+  e.ctx.response={verdict:'NO_OSV_MATCHES',matchingAdvisoryIds:[]};
+  assert.match(vm.runInContext('candidateResultText(response)',e.ctx),/ne prouve ni la correction complète/);
+  e.ctx.response={verdict:'INCONCLUSIVE',reason:'OSV temporarily unavailable'};
+  assert.match(vm.runInContext('candidateResultText(response)',e.ctx),/non concluant/);
+});
+
+test('v0.4 clicking a candidate sends only the selected Maven coordinates and renders safe text', async () => {
+  const e=environment();
+  const output={textContent:'',innerHTML:''};
+  let onClick;
+  const button={dataset:{component:'group:artifact',installed:'1.0.0',candidate:'1.2.0'},disabled:false,
+    closest:()=>({querySelector:()=>output}),
+    addEventListener:(event,fn)=>{if(event==='click')onClick=fn;}};
+  const detail=e.nodes.get('detail-panel') || (()=>{vm.runInContext("el('detail-panel')",e.ctx);return e.nodes.get('detail-panel');})();
+  detail.querySelectorAll=(selector)=>selector==='.verify-candidate'?[button]:[];
+  e.ctx.sample={...reports[0],remediationPlan:{plans:[{component:'group:artifact',currentVersion:'1.0.0',priority:'P1',advisoryCount:1,
+    evidenceStatus:'COMPLETE_METADATA',warning:'Review',candidates:[{version:'1.2.0',changeType:'MINOR',citedByCount:1}],checklist:['Test']} ]}};
+  let sent;
+  e.ctx.fetch=async (path,options)=>{
+    sent={path,options};
+    return {ok:true,status:200,json:async()=>({verdict:'INCONCLUSIVE',reason:'<img src=x onerror=alert(1)>'})};
+  };
+  vm.runInContext('selected=sample;renderDetail(sample)',e.ctx);
+  assert.equal(typeof onClick,'function');
+  await onClick();
+  assert.equal(sent.path,`/api/v1/scans/${reports[0].id}/verify-candidate`);
+  assert.deepEqual(JSON.parse(sent.options.body),{component:'group:artifact',currentVersion:'1.0.0',candidateVersion:'1.2.0'});
+  assert.equal(sent.options.method,'POST');
+  assert.match(output.textContent,/non concluant/);
+  assert.equal(output.innerHTML,'');
+  assert.equal(button.disabled,false);
 });

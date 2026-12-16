@@ -36,7 +36,12 @@ public final class OsvClient {
         this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(6)).build();
     }
 
-    public Result check(List<Component> components) {
+    public Result check(List<Component> components) { return query(components, true); }
+
+    /** Query IDs without fetching advisory details: appropriate for one-candidate verification. */
+    public Result checkIds(List<Component> components) { return query(components, false); }
+
+    private Result query(List<Component> components, boolean enrichDetails) {
         List<Component> allMaven = components.stream()
                 .filter(c -> !c.version().isBlank() && !c.group().isBlank() && !c.name().isBlank())
                 .filter(c -> c.purl().startsWith("pkg:maven/") || c.purl().isBlank()).toList();
@@ -94,7 +99,7 @@ public final class OsvClient {
             if (!complete) { warning(warnings, "OSV batch pagination or availability prevented full coverage"); break; }
             checked += batch.size();
         }
-        if (found.isEmpty()) return new Result(List.of(), checked, warnings.toString());
+        if (found.isEmpty() || !enrichDetails) return new Result(List.copyOf(found), checked, warnings.toString());
         Map<String,Map<String,Object>> cached = new HashMap<>();
         List<Vulnerability> enriched = new ArrayList<>();
         int errors = 0;
@@ -119,14 +124,14 @@ public final class OsvClient {
     private Map<String,Object> postJson(Object value) throws IOException, InterruptedException {
         HttpRequest request = HttpRequest.newBuilder(endpoint)
                 .timeout(Duration.ofSeconds(20)).header("Content-Type", "application/json")
-                .header("Accept", "application/json").header("User-Agent", "LegacyGuard-MVP/0.2")
+                .header("Accept", "application/json").header("User-Agent", "LegacyGuard-MVP/0.4")
                 .POST(HttpRequest.BodyPublishers.ofString(Json.stringify(value))).build();
         return sendJson(request);
     }
     private Map<String,Object> getDetail(String id) throws IOException, InterruptedException {
         URI uri = endpoint.resolve("vulns/" + id);
         HttpRequest request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(8))
-                .header("Accept", "application/json").header("User-Agent", "LegacyGuard-MVP/0.2").GET().build();
+                .header("Accept", "application/json").header("User-Agent", "LegacyGuard-MVP/0.4").GET().build();
         return sendJson(request);
     }
     private Map<String,Object> sendJson(HttpRequest request) throws IOException, InterruptedException {

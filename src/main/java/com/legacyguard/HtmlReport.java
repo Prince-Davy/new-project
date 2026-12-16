@@ -85,7 +85,7 @@ public final class HtmlReport {
         b.append("</tbody></table><h2>Inventaire des composants</h2><table><thead><tr><th>Groupe</th><th>Artefact</th><th>Version</th></tr></thead><tbody>");
         for (Component c : scan.components()) b.append("<tr><td>").append(escape(c.group())).append("</td><td>")
                 .append(escape(c.name())).append("</td><td>").append(escape(c.version())).append("</td></tr>");
-        b.append("</tbody></table><p class='muted'>LegacyGuard V0.3 · Export HTML autonome imprimable en PDF · Les informations OSV peuvent évoluer après le scan.</p></body></html>");
+        b.append("</tbody></table><p class='muted'>LegacyGuard V0.4 · Export HTML autonome imprimable en PDF · Les informations OSV peuvent évoluer après le scan.</p></body></html>");
         return b.toString();
     }
     private static int order(String triage) { return switch (triage) { case "P0" -> 0; case "P1" -> 1; case "P2" -> 2; case "P3" -> 3; default -> 4; }; }

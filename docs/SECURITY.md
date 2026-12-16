@@ -1,4 +1,4 @@
-# Security boundaries — v0.3 local MVP
+# Security boundaries — v0.4 local MVP
 
 **NOT safe for public internet exposure.** The server binds to `127.0.0.1`, uses no authentication, TLS, tenant isolation or CSRF protection. Do not reverse-proxy the server, open port 8080 on the network or run it on a shared workstation. The current storage is not encrypted.
 
@@ -15,3 +15,7 @@
 ## Remediation V0.3 safety
 
 Remediation candidates are unverified OSV source hints. Strict numeric filtering may exclude valid Maven releases and does not implement Maven ComparableVersion, ranges, BOM resolution or compatibility. Sorting hints does not imply a version fixes all findings; source metadata may be incomplete or withdrawn. LegacyGuard makes **zero automatic source edits**, pull requests or release approvals. Do not execute untrusted builds outside a sandbox.
+
+## Candidate verification V0.4 safety
+
+The additional `POST /api/v1/scans/{id}/verify-candidate` endpoint performs an **explicit, bounded, read-only** request to OSV for **one** Maven package/version that must already occur in a saved remediation worksheet. It rejects unproposed versions and requires a JSON body of at most 2 KiB. It sends `ecosystem=Maven`, package name and candidate version; **no source files, SBOM payload, credentials or build scripts** are transmitted. It is not a security clearance. `NO_OSV_MATCHES` means *no OSV matches were returned for that coordinate/version at request time*, not a verified fix. Incomplete checks return `INCONCLUSIVE`; Maven/BOM/transitive compatibility remains `NOT_TESTED`. The response is not persisted, and no patches, PRs or arbitrary code execution occur. Public network exposure of the localhost-only API remains prohibited.

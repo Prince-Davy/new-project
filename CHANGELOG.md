@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0 — Read-only OSV candidate check
+
+- Add an explicit per-version OSV re-query using Maven coordinates and version only; no source code uploads.
+- Restrict network checks to versions already present in the saved remediation worksheet.
+- Report `OSV_MATCHES_FOUND`, `NO_OSV_MATCHES` or `INCONCLUSIVE` without calling a candidate safe or compatible.
+- Distinguish persisting original advisory IDs from other matches and preserve unverified compatibility state.
+- Add local POST endpoint, frontend buttons, live result presentation, security and REST regressions.
+- Preserve preexisting scan persistence, localhost binding and all previous endpoints.
+
 ## 0.3.0 — Remediation Engine (conservative)
 
 - Group OSV advisories by exact installed Maven component/version; rank source-declared severity labels.

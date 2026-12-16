@@ -49,3 +49,10 @@
 .remediation-body{padding:10px 16px 18px;font-size:11px;line-height:1.7;color:#bdcbe1}
 .remediation-body em{color:#e4bd7d;font-style:normal}
 .remediation-body .recs{margin-bottom:10px}
+
+/* V0.4: explicit opt-in re-query of candidate versions against OSV */
+.candidate-action{display:flex;flex-direction:column;align-items:flex-start;gap:7px;margin:6px 0 12px}
+.verify-candidate{border:1px solid #536b8e;background:#243754;border-radius:7px;color:#d4edff;font-size:11px;padding:7px 10px;cursor:pointer}
+.verify-candidate:hover{background:#304968}
+.verify-candidate:disabled{opacity:.55;cursor:progress}
+.candidate-result{font-size:11px;color:#b9d1e8;line-height:1.55;white-space:pre-wrap}

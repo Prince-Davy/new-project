@@ -2,12 +2,14 @@
 
 A fully featured commercial security product cannot safely be described as "complete" simply because its dashboard runs. The following gates must be passed before any public deployment or customer data handling.
 
-## Gate 0 — validated local prototype (v0.3)
+## Gate 0 — validated local prototype (v0.4)
 
 - [x] CycloneDX JSON intake, bounded parsing, local report persistence
 - [x] OSV querybatch pagination, advisories, enriched source metadata and partial-status handling
 - [x] Source-declared priority hints, fixed-version candidates and migration checklist
 - [x] V0.3 remediation worksheet, version-change heuristic and explicit review/test gates (not autofix)
+- [x] V0.4 opt-in OSV version re-query for candidate packages, with conservative outcomes and explicit no-compatibility guarantee
+- [ ] Effective Maven dependency tree, BOM resolution and target artifact release validation
 - [x] Printable HTML, CSV findings, scan comparison and frontend filters
 - [x] Unit/integration/CI tests and source disclosure boundaries
 - [ ] Browser end-to-end automation in a permitted Chromium environment

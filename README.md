@@ -1,4 +1,4 @@
-# LegacyGuard v0.3 — Local Java/Spring Remediation Intelligence
+# LegacyGuard v0.4 — Local Java/Spring Remediation Intelligence
 
 **Java 21, zero external runtime dependencies, local web dashboard.** Import CycloneDX JSON SBOMs, optionally query OSV for Maven advisories, inspect advisory details and source-declared severity, identify candidate fixed versions from affected Maven ranges, plan upgrades, compare consecutive checked scans, export HTML and CSV.
 
@@ -38,6 +38,17 @@ From the root of a **trusted, authorized Maven repository** (not an employer's p
 
 Import its `target/bom.json` file in the interface. Limit: 2 MiB / 10,000 component entries. Maven and its plugins **execute build code**, so generating an SBOM from an untrusted repository requires a sandbox. LegacyGuard itself **only reads** uploaded JSON.
 
+## Nouveautés V0.4 — Contrôle OSV ciblé des candidats
+
+Depuis une fiche de remédiation sur le tableau de bord, cliquez **Contrôler cette version sur OSV** pour interroger à nouveau une version candidate précise. Un POST JSON local à `/api/v1/scans/{id}/verify-candidate` déclenche une requête OSV `querybatch` **uniquement pour le package Maven et la version figurant déjà dans la fiche**. Cette opération est facultative, sans persistance des résultats et sans écriture sur le projet.
+
+Trois réponses distinctes :
+- `OSV_MATCHES_FOUND` : un ou plusieurs avis OSV correspondent encore à la version cible (y compris les nouveaux avis).
+- `NO_OSV_MATCHES` : aucun avis OSV n'a été retourné à cette date pour **cette seule coordonnée**. **Ne prouve pas** que le projet soit corrigé, sûr ou compatible.
+- `INCONCLUSIVE` : scan initial incomplet, coordonnées Maven absentes, interruption, erreur ou couverture OSV partielle.
+
+L'API refuse les versions non proposées par la fiche, limite le corps JSON à 2 Kio et n'interroge qu'un composant par clic. La version n'est ni téléchargée ni compilée : pas de résolution des dépendances transitives, BOM, Maven metadata, artefacts publiés ou tests de non-régression. Aucune pull request ni modification du code n'est générée. Consultez [docs/REMEDIATION_V04.md](docs/REMEDIATION_V04.md) pour le protocole et les limites.
+
 ## Nouveautés V0.3 — Remediation Engine
 
 - Fiches de remédiation **groupées par coordonnées Maven et version installée** ; indicateurs de métadonnées OSV manquantes.
@@ -73,6 +84,7 @@ Consultez [docs/REMEDIATION_V03.md](docs/REMEDIATION_V03.md) pour les limites d�
 | `GET` | `/api/v1/scans/{id}/compare` | Delta with previous checked scan of same project when available |
 | `GET` | `/api/v1/scans/{id}/remediations` | JSON remediation worksheet (unverified) |
 | `GET` | `/api/v1/scans/{id}/remediations.csv` | CSV remediation worksheet (unverified) |
+| `POST` | `/api/v1/scans/{id}/verify-candidate` | Opt-in OSV re-query of one worksheet candidate (`component`, `currentVersion`, `candidateVersion`) |
 | `DELETE` | `/api/v1/scans/{id}` | Delete local report |
 
 CLI: `bash ./run.sh --scan samples/demo-sbom.json [--online]` prints JSON to standard output.

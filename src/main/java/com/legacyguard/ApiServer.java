@@ -22,9 +22,14 @@ public final class ApiServer implements AutoCloseable {
     private final HttpServer server;
     private final ScanStore store;
     private final ScanEngine engine;
+    private final CandidateVerifier candidateVerifier;
     private final Path root;
 
     public ApiServer(int port, Path root, Path data, ScanEngine engine) throws IOException {
+        this(port, root, data, engine, new CandidateVerifier());
+    }
+    public ApiServer(int port, Path root, Path data, ScanEngine engine, CandidateVerifier candidateVerifier) throws IOException {
+        this.candidateVerifier = candidateVerifier;
         this.root = root.toAbsolutePath().normalize();
         this.engine = engine;
         this.store = new ScanStore(data);
@@ -81,6 +86,19 @@ public final class ApiServer implements AutoCloseable {
                     var found = store.find(id);
                     if (found.isEmpty()) { error(exchange, 404, "Scan not found"); return; }
                     json(exchange, 200, RemediationPlanner.forScan(found.get())); return;
+                }
+                if (parts.length == 6 && "verify-candidate".equals(parts[5]) && method.equals("POST")) {
+                    var found = store.find(id);
+                    if (found.isEmpty()) { error(exchange, 404, "Scan not found"); return; }
+                    if (!String.valueOf(exchange.getRequestHeaders().getFirst("Content-Type")).toLowerCase().startsWith("application/json")) {
+                        error(exchange, 415, "Content-Type must be application/json"); return;
+                    }
+                    byte[] bytes;
+                    try (InputStream input = exchange.getRequestBody()) { bytes = input.readNBytes(2049); }
+                    if (bytes.length > 2048) { error(exchange, 413, "Candidate request exceeds 2 KiB"); return; }
+                    Map<String,Object> body = Json.object(Json.parse(new String(bytes, StandardCharsets.UTF_8)));
+                    json(exchange, 200, candidateVerifier.verify(found.get(), Json.string(body.get("component")),
+                            Json.string(body.get("currentVersion")), Json.string(body.get("candidateVersion")))); return;
                 }
                 if (parts.length == 6 && "remediations.csv".equals(parts[5]) && method.equals("GET")) {
                     var found = store.find(id);

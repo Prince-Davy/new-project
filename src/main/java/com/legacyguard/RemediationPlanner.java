@@ -124,6 +124,7 @@ public final class RemediationPlanner {
         if (!NUMERIC.matcher(current).matches() || !NUMERIC.matcher(candidate).matches()) return "UNKNOWN";
         String[] a=current.split("\\."), b=candidate.split("\\.");
         if (!a[0].equals(b[0])) return "MAJOR";
+        if (a.length < 2 || b.length < 2) return "UNKNOWN";
         if (!a[1].equals(b[1])) return "MINOR";
         return "PATCH";
     }

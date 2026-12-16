@@ -285,6 +285,92 @@ public final class Tests {
             String csv = ReportExports.remediationsCsv(scan);
             ok(csv.contains("bad:<img") && !csv.contains("\n="), "CSV text should be quoted and not executed");
         });
+        test("Candidate OSV re-query distinguishes persistent matches, zero matches and incomplete checks", () -> {
+            var vulnerable = new com.legacyguard.ScanModel.Vulnerability("GHSA-existing", "org.apache.logging.log4j:log4j-core", "2.14.1",
+                    "https://osv.dev/vulnerability/GHSA-existing", "Known issue", java.util.List.of(), "HIGH", "OSV", "",
+                    java.util.List.of("2.25.4"), "", true, false);
+            var source = new com.legacyguard.ScanModel.Component("log4j-core", "org.apache.logging.log4j", "2.14.1",
+                    "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1", "library");
+            var base = new Scan(java.util.UUID.randomUUID().toString(), "candidate-test", "2026-12-16T00:00:00Z", "CHECKED", 15,
+                    "", "", java.util.List.of(source), java.util.List.of(vulnerable), java.util.List.of(), java.util.List.of());
+            var mock = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+            var mode = new java.util.concurrent.atomic.AtomicReference<>("match");
+            var requests = new java.util.concurrent.atomic.AtomicInteger();
+            mock.createContext("/v1/querybatch", exchange -> {
+                requests.incrementAndGet();
+                var payload = Json.object(Json.parse(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)));
+                var queries = Json.array(payload.get("queries"));
+                ok(queries.size() == 1, "verifier must only query the selected candidate");
+                var query = Json.object(queries.get(0));
+                ok("2.25.4".equals(query.get("version")), "target version mismatch");
+                ok("org.apache.logging.log4j:log4j-core".equals(Json.object(query.get("package")).get("name")), "target package mismatch");
+                if ("error".equals(mode.get())) { exchange.sendResponseHeaders(503, -1); exchange.close(); return; }
+                java.util.List<Object> hits = "match".equals(mode.get())
+                        ? java.util.List.of(Map.of("id", "GHSA-existing"), Map.of("id", "GHSA-new")) : java.util.List.of();
+                byte[] bytes = Json.stringify(Map.of("results", java.util.List.of(Map.of("vulns", hits)))).getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, bytes.length); exchange.getResponseBody().write(bytes); exchange.close();
+            });
+            mock.start();
+            try {
+                var verifier = new CandidateVerifier(new OsvClient(URI.create("http://127.0.0.1:" + mock.getAddress().getPort() + "/v1/querybatch")));
+                String coordinate = "org.apache.logging.log4j:log4j-core";
+                var matches = verifier.verify(base, coordinate, "2.14.1", "2.25.4");
+                ok("OSV_MATCHES_FOUND".equals(matches.get("verdict")), "matching advisories must block assurance");
+                ok(Json.array(matches.get("originalMatchesStillPresent")).size() == 1, "old matching issue not detected");
+                ok(Json.array(matches.get("otherMatchingAdvisories")).size() == 1, "new issue not detected");
+                ok("NOT_TESTED".equals(matches.get("compatibility")), "compatibility never inferred from OSV");
+                mode.set("empty");
+                var empty = verifier.verify(base, coordinate, "2.14.1", "2.25.4");
+                ok("NO_OSV_MATCHES".equals(empty.get("verdict")), "zero current OSV matches expected");
+                ok(Json.array(empty.get("matchingAdvisoryIds")).isEmpty(), "no matches should be listed");
+                mode.set("error");
+                var incomplete = verifier.verify(base, coordinate, "2.14.1", "2.25.4");
+                ok("INCONCLUSIVE".equals(incomplete.get("verdict")), "OSV unavailability cannot indicate safe target");
+                int sent = requests.get();
+                reject(() -> verifier.verify(base, coordinate, "2.14.1", "9.9.9"));
+                reject(() -> verifier.verify(base, "invalid:package", "2.14.1", "2.25.4"));
+                ok(sent == requests.get(), "unapproved candidate must not trigger OSV call");
+                var partial = new Scan(base.id(), base.project(), base.createdAt(), "PARTIAL", null, "", "",
+                        base.components(), base.vulnerabilities(), base.recommendations(), base.warnings());
+                ok("INCONCLUSIVE".equals(verifier.verify(partial, coordinate, "2.14.1", "2.25.4").get("verdict")),
+                        "partial original scan cannot create valid OSV verification");
+                ok(sent == requests.get(), "partial scan must not query OSV");
+                var missingInventory = new Scan(base.id(), base.project(), base.createdAt(), "CHECKED", 15, "", "",
+                        java.util.List.of(), base.vulnerabilities(), base.recommendations(), base.warnings());
+                ok("INCONCLUSIVE".equals(verifier.verify(missingInventory, coordinate, "2.14.1", "2.25.4").get("verdict")),
+                        "missing original Maven inventory cannot be guessed");
+            } finally { mock.stop(0); }
+        });
+        test("Candidate verification REST validates JSON, candidate ownership and read-only results", () -> {
+            var v = new com.legacyguard.ScanModel.Vulnerability("GHSA-one", "group:artifact", "1.0.0",
+                    "https://osv.dev/vulnerability/GHSA-one", "", java.util.List.of(), "HIGH", "OSV", "",
+                    java.util.List.of("1.1.0"), "", true, false);
+            var c = new com.legacyguard.ScanModel.Component("artifact", "group", "1.0.0", "pkg:maven/group/artifact@1.0.0", "library");
+            var scan = new Scan(java.util.UUID.randomUUID().toString(), "rest-verifier", "2026-12-16T00:00:00Z", "PARTIAL", null,
+                    "", "", java.util.List.of(c), java.util.List.of(v), java.util.List.of(), java.util.List.of());
+            Path dir = Files.createTempDirectory("legacyguard-verifier-");
+            new ScanStore(dir).save(scan);
+            try (ApiServer server = new ApiServer(0, Path.of("."), dir, engine)) {
+                server.start();
+                URI endpoint = URI.create("http://127.0.0.1:" + server.port() + "/api/v1/scans/" + scan.id() + "/verify-candidate");
+                HttpClient client = HttpClient.newHttpClient();
+                String valid = Json.stringify(Map.of("component", "group:artifact", "currentVersion", "1.0.0", "candidateVersion", "1.1.0"));
+                var okResponse = client.send(HttpRequest.newBuilder(endpoint).header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(valid)).build(), HttpResponse.BodyHandlers.ofString());
+                ok(okResponse.statusCode() == 200, "candidate REST status");
+                ok("INCONCLUSIVE".equals(Json.object(Json.parse(okResponse.body())).get("verdict")), "partial scan must remain inconclusive");
+                var invalid = client.send(HttpRequest.newBuilder(endpoint).header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(valid.replace("1.1.0", "9.9.9"))).build(), HttpResponse.BodyHandlers.ofString());
+                ok(invalid.statusCode() == 400, "unapproved candidate must be HTTP 400");
+                var wrongType = client.send(HttpRequest.newBuilder(endpoint).header("Content-Type", "text/plain")
+                        .POST(HttpRequest.BodyPublishers.ofString(valid)).build(), HttpResponse.BodyHandlers.ofString());
+                ok(wrongType.statusCode() == 415, "verification requires JSON");
+                var tooLarge = client.send(HttpRequest.newBuilder(endpoint).header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString("x".repeat(2050))).build(), HttpResponse.BodyHandlers.ofString());
+                ok(tooLarge.statusCode() == 413, "verification request must be bounded");
+                ok(new ScanStore(dir).list().size() == 1, "verification must not create or change persisted scans");
+            }
+        });
         System.out.println("\nAll " + passed + " checks passed.");
     }
 }
