@@ -82,10 +82,45 @@ public final class HtmlReport {
                     .append("<td>").append(escape(v.summary().isBlank() ? "Fiche source à consulter" : v.summary())).append("</td></tr>");
         });
         if (scan.vulnerabilities().isEmpty()) b.append("<tr><td colspan='5'>Aucun avis répertorié dans le périmètre interrogé (vérifier le statut ci-dessus).</td></tr>");
+        b.append("</tbody></table><h2>Graphe de dependances Maven (declarations CycloneDX)</h2>");
+        var graph = DependencyGraph.forScan(scan);
+        var counts = Json.object(graph.get("summary"));
+        b.append("<div class='notice'>Statut : ").append(escape(Json.string(graph.get("status"))))
+                .append(" — directes : ").append(counts.get("directDependencies"))
+                .append(" ; transitives : ").append(counts.get("transitiveDependencies"))
+                .append(" ; non classees : ").append(counts.get("unclassifiedComponents"))
+                .append(" ; references inconnues : ").append(counts.get("unresolvedRefs"))
+                .append(". Le classement provient uniquement des relations declarees dans le SBOM, "
+                        + "pas d'une resolution Maven ou d'une analyse d'execution.</div>");
+        for (Object warning : Json.arrayOrEmpty(graph.get("warnings")))
+            b.append("<div class='notice'>").append(escape(Json.string(warning))).append("</div>");
+        var variants = Json.arrayOrEmpty(graph.get("versionVariants"));
+        if (!variants.isEmpty()) b.append("<h3>Versions multiples dans l'inventaire (conflit Maven non demontre)</h3><ul>");
+        for (Object raw : variants) {
+            var v = Json.object(raw);
+            b.append("<li>").append(escape(Json.string(v.get("component"))))
+                    .append(" : ").append(escape(String.join(", ", Json.arrayOrEmpty(v.get("versions")).stream().map(Json::string).toList())))
+                    .append("</li>");
+        }
+        if (!variants.isEmpty()) b.append("</ul>");
+        var graphComponents = Json.arrayOrEmpty(graph.get("components"));
+        b.append("<table><thead><tr><th>Composant</th><th>Version</th><th>Classement</th><th>Depend de / chemin exemple</th></tr></thead><tbody>");
+        for (Object raw : graphComponents.stream().limit(150).toList()) {
+            var item = Json.object(raw);
+            b.append("<tr><td>").append(escape(Json.string(item.get("component"))))
+                    .append("</td><td>").append(escape(Json.string(item.get("version"))))
+                    .append("</td><td>").append(escape(Json.string(item.get("classification"))))
+                    .append("</td><td>")
+                    .append(escape(String.join(" → ", Json.arrayOrEmpty(item.get("examplePath")).stream().map(Json::string).toList())))
+                    .append("</td></tr>");
+        }
+        if (graphComponents.isEmpty()) b.append("<tr><td colspan='4'>Graphe non disponible dans ce rapport.</td></tr>");
+        b.append("</tbody></table>");
+        if (graphComponents.size() > 150) b.append("<p class='notice'>Affichage limite a 150 composants. Utiliser l'export CSV complet depuis l'application.</p>");
         b.append("</tbody></table><h2>Inventaire des composants</h2><table><thead><tr><th>Groupe</th><th>Artefact</th><th>Version</th></tr></thead><tbody>");
         for (Component c : scan.components()) b.append("<tr><td>").append(escape(c.group())).append("</td><td>")
                 .append(escape(c.name())).append("</td><td>").append(escape(c.version())).append("</td></tr>");
-        b.append("</tbody></table><p class='muted'>LegacyGuard V0.4 · Export HTML autonome imprimable en PDF · Les informations OSV peuvent évoluer après le scan.</p></body></html>");
+        b.append("</tbody></table><p class='muted'>LegacyGuard V0.5 · Export HTML autonome imprimable en PDF · Les informations OSV peuvent évoluer après le scan.</p></body></html>");
         return b.toString();
     }
     private static int order(String triage) { return switch (triage) { case "P0" -> 0; case "P1" -> 1; case "P2" -> 2; case "P3" -> 3; default -> 4; }; }

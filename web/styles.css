@@ -56,3 +56,18 @@
 .verify-candidate:hover{background:#304968}
 .verify-candidate:disabled{opacity:.55;cursor:progress}
 .candidate-result{font-size:11px;color:#b9d1e8;line-height:1.55;white-space:pre-wrap}
+
+
+/* V0.5: CycloneDX dependency graph evidence, not Maven dependency resolution */
+.graph-status{background:#192b44;border:1px solid #3b506f;padding:12px;border-radius:10px;font-size:11px;line-height:1.75;color:#cbd6ed}
+.graph-status strong{color:#d8fff1;font-weight:700}
+.graph-warning{font-size:11px;color:#edce9b;margin:8px 0;line-height:1.6}
+.graph-impact{font-size:11px;color:#b1d6e8;border-left:3px solid #4a93bd;padding-left:9px;line-height:1.6}
+.graph-variants{border:1px solid #364966;border-radius:9px;margin:10px 0;background:#1a293e;overflow:hidden}
+.graph-variants>summary{cursor:pointer;padding:12px;color:#dfeafa;font-size:11px;font-weight:650}
+.graph-variants>ul{padding:0 12px 12px 30px;color:#c1d5e8;font-size:11px;overflow-wrap:anywhere}
+.graph-table-wrap{overflow:auto;max-height:400px;border-top:1px solid #364966}
+.graph-table{font-size:10px;min-width:440px;width:100%;border-collapse:collapse}
+.graph-table th,.graph-table td{padding:8px;text-align:left;border-bottom:1px solid #34435d;vertical-align:top;overflow-wrap:anywhere}
+.graph-table th{color:#c4e0ff}.graph-table td{color:#c1d2e8}
+.graph-path{min-width:115px;max-width:300px}

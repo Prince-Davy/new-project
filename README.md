@@ -1,4 +1,4 @@
-# LegacyGuard v0.4 — Local Java/Spring Remediation Intelligence
+# LegacyGuard v0.5 — Graph-aware Java/Spring Remediation Intelligence
 
 **Java 21, zero external runtime dependencies, local web dashboard.** Import CycloneDX JSON SBOMs, optionally query OSV for Maven advisories, inspect advisory details and source-declared severity, identify candidate fixed versions from affected Maven ranges, plan upgrades, compare consecutive checked scans, export HTML and CSV.
 
@@ -37,6 +37,20 @@ From the root of a **trusted, authorized Maven repository** (not an employer's p
 ```
 
 Import its `target/bom.json` file in the interface. Limit: 2 MiB / 10,000 component entries. Maven and its plugins **execute build code**, so generating an SBOM from an untrusted repository requires a sandbox. LegacyGuard itself **only reads** uploaded JSON.
+
+## Nouveautés V0.5 — Graphe Maven déclaré et impact des remédiations
+
+LegacyGuard lit les relations `dependencies` / `bom-ref` d'un fichier CycloneDX pour afficher les dépendances **directes déclarées**, **transitives déclarées**, chemins depuis l'application, références inconnues et coordonnées présentes en plusieurs versions. Il expose un **impact indicatif** dans chaque fiche de remédiation. Les scans enregistrés conservent le graphe après redémarrage. Importez `samples/graph-demo-sbom.json` pour tester cette fonction hors ligne.
+
+**Important :** ce graphe provient du SBOM, pas d'une nouvelle résolution Maven. **L'origine des versions gérées par un BOM/parent POM reste inconnue**, et plusieurs versions dans un inventaire ne prouvent pas un conflit au runtime. Aucun correctif n'est appliqué, et aucune compatibilité n'est validée. Les rapports V0.4 importés avant cette mise à jour n'ont pas de graphe : régénérer et réimporter un SBOM complet.
+
+- API : `GET /api/v1/scans/{id}/dependencies`
+- Export complet : `GET /api/v1/scans/{id}/dependencies.csv`
+- Interface : « Graphe Maven V0.5 », détection des versions multiples et chemins exemples.
+- Rapport HTML : résumé du graphe avec limites de couverture affichées.
+- Validation locale : `bash ./test.sh` ; test PetClinic épinglé dans GitHub Actions.
+
+Consultez [docs/DEPENDENCY_GRAPH_V05.md](docs/DEPENDENCY_GRAPH_V05.md) pour le protocole et les limites.
 
 ## Nouveautés V0.4 — Contrôle OSV ciblé des candidats
 

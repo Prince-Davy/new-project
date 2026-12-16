@@ -19,3 +19,10 @@ Remediation candidates are unverified OSV source hints. Strict numeric filtering
 ## Candidate verification V0.4 safety
 
 The additional `POST /api/v1/scans/{id}/verify-candidate` endpoint performs an **explicit, bounded, read-only** request to OSV for **one** Maven package/version that must already occur in a saved remediation worksheet. It rejects unproposed versions and requires a JSON body of at most 2 KiB. It sends `ecosystem=Maven`, package name and candidate version; **no source files, SBOM payload, credentials or build scripts** are transmitted. It is not a security clearance. `NO_OSV_MATCHES` means *no OSV matches were returned for that coordinate/version at request time*, not a verified fix. Incomplete checks return `INCONCLUSIVE`; Maven/BOM/transitive compatibility remains `NOT_TESTED`. The response is not persisted, and no patches, PRs or arbitrary code execution occur. Public network exposure of the localhost-only API remains prohibited.
+
+
+## V0.5 — limitations of the declared dependency graph
+
+CycloneDX `dependencies` and `bom-ref` are untrusted input. Parsing is bounded by the 2 MiB input limit, component count and edge count, and displayed text is HTML-escaped. CSV values are escaped against spreadsheet formula injection. The graph is local and is not sent to OSV by the offline analyzer. Source code is not executed during import.
+
+`DECLARED_GRAPH` means relationships are present and internally connected, **not** that the Maven resolution, dependency management origin, runtime reachability, completeness of declared relationships or fix compatibility have been verified. A candidate still requires review, a build and regression tests in a trusted, isolated environment. No client-facing server exposure is authorized.

@@ -371,6 +371,103 @@ public final class Tests {
                 ok(new ScanStore(dir).list().size() == 1, "verification must not create or change persisted scans");
             }
         });
+        test("CycloneDX declared graph classifies direct and transitive dependencies", () -> {
+            String raw = Files.readString(Path.of("samples/graph-demo-sbom.json"), StandardCharsets.UTF_8);
+            Scan graphScan = engine.scan(raw, false);
+            var graph = DependencyGraph.forScan(graphScan);
+            var summary = Json.object(graph.get("summary"));
+            ok("DECLARED_GRAPH".equals(graph.get("status")), "complete topology not detected");
+            ok(((Number) summary.get("directDependencies")).intValue() == 2, "direct count");
+            ok(((Number) summary.get("transitiveDependencies")).intValue() == 3, "transitive count");
+            ok(((Number) summary.get("coordinatesWithMultipleVersions")).intValue() == 1, "version variants");
+            ok(graph.get("bomManagement").equals("NOT_DETERMINABLE_FROM_SBOM"), "BOM owner must not be guessed");
+            var impact = DependencyGraph.impact(graphScan.graph(), "example:serializer", "2.1.0");
+            ok(Boolean.TRUE.equals(impact.get("found")), "graph node impact missing");
+            ok(Json.array(impact.get("examplePaths")).size() == 1, "example path missing");
+            ok("NOT_VERIFIED".equals(impact.get("compatibility")), "graph cannot verify compatibility");
+            ok(Json.stringify(graphScan.toMap(true)).contains("dependencyAnalysis"), "API graph missing");
+        });
+        test("Graph storage round-trip preserves relationships; legacy reports remain readable", () -> {
+            var sbom = Files.readString(Path.of("samples/graph-demo-sbom.json"), StandardCharsets.UTF_8);
+            Scan scan = engine.scan(sbom, false);
+            Path dir = Files.createTempDirectory("legacyguard-graph-");
+            ScanStore store = new ScanStore(dir);
+            store.save(scan);
+            var saved = store.find(scan.id()).orElseThrow();
+            ok(saved.graph().relations().size() == 6, "declared edges lost on storage");
+            ok("DECLARED_GRAPH".equals(DependencyGraph.forScan(saved).get("status")), "graph analysis lost on reload");
+            var legacyMap = scan.toMap(true);
+            legacyMap.remove("dependencyGraph");
+            var legacy = Scan.fromMap(legacyMap);
+            ok("UNAVAILABLE".equals(DependencyGraph.forScan(legacy).get("status")), "legacy scan must show unknown graph");
+        });
+        test("Missing references and missing root are explicitly incomplete, never counted direct", () -> {
+            Map<String,Object> input = Json.object(Json.parse(Files.readString(Path.of("samples/graph-demo-sbom.json"))));
+            var deps = Json.array(input.get("dependencies"));
+            var first = (Map<String,Object>) deps.get(0);
+            first.put("dependsOn", java.util.List.of("ref-a", "ref-b", "unknown-ref"));
+            Scan changed = engine.scan(Json.stringify(input), false);
+            var graph = DependencyGraph.forScan(changed);
+            ok("PARTIAL_GRAPH".equals(graph.get("status")), "missing target should mark partial");
+            ok(((Number)Json.object(graph.get("summary")).get("unresolvedRefs")).intValue() == 1,
+                    "unresolved ref not counted");
+            Map<String,Object> noRoot = Json.object(Json.parse(Files.readString(Path.of("samples/graph-demo-sbom.json"))));
+            ((Map<String,Object>)((Map<String,Object>)noRoot.get("metadata")).get("component")).remove("bom-ref");
+            var unresolved = DependencyGraph.forScan(engine.scan(Json.stringify(noRoot),false));
+            ok("UNAVAILABLE".equals(unresolved.get("status")), "unknown root must not infer direct dependencies");
+            ok(((Number)Json.object(unresolved.get("summary")).get("directDependencies")).intValue() == 0,
+                    "unknown roots must not yield direct classification");
+        });
+        test("Graph traversal handles cycles and duplicate edge references", () -> {
+            Map<String,Object> input = Json.object(Json.parse(Files.readString(Path.of("samples/graph-demo-sbom.json"))));
+            var deps = Json.array(input.get("dependencies"));
+            var a = (Map<String,Object>)deps.get(1);
+            a.put("dependsOn", java.util.List.of("ref-c", "ref-d", "ref-c"));
+            ((Map<String,Object>)deps.get(3)).put("dependsOn", java.util.List.of("ref-a", "ref-e"));
+            var graph = DependencyGraph.forScan(engine.scan(Json.stringify(input), false));
+            ok("DECLARED_GRAPH".equals(graph.get("status")), "cycle should be finite and valid");
+            ok(((Number)Json.object(graph.get("summary")).get("declaredEdges")).intValue() == 7,
+                    "duplicate edges must not inflate count");
+        });
+        test("Dependency graph REST and CSV reflect stored CycloneDX links", () -> {
+            Scan scan = engine.scan(Files.readString(Path.of("samples/graph-demo-sbom.json")), false);
+            Path dir = Files.createTempDirectory("legacyguard-graph-rest-");
+            new ScanStore(dir).save(scan);
+            try (ApiServer server = new ApiServer(0, Path.of("."), dir, engine)) {
+                server.start();
+                URI base = URI.create("http://127.0.0.1:" + server.port() + "/api/v1/scans/" + scan.id());
+                HttpClient client = HttpClient.newHttpClient();
+                var analysis = client.send(HttpRequest.newBuilder(base.resolve(base.getPath() + "/dependencies")).GET().build(),HttpResponse.BodyHandlers.ofString());
+                ok(analysis.statusCode() == 200 && analysis.body().contains("DIRECT_DECLARED"), "dependency endpoint");
+                var csv = client.send(HttpRequest.newBuilder(base.resolve(base.getPath() + "/dependencies.csv")).GET().build(),HttpResponse.BodyHandlers.ofString());
+                ok(csv.statusCode() == 200 && csv.body().contains("TRANSITIVE_DECLARED"), "CSV graph endpoint");
+                ok(csv.body().contains("UNKNOWN"), "BOM provenance cannot be inferred");
+                var html = client.send(HttpRequest.newBuilder(base.resolve(base.getPath() + "/report")).GET().build(),HttpResponse.BodyHandlers.ofString());
+                ok(html.statusCode() == 200 && html.body().contains("Graphe de dependances"), "HTML graph section missing");
+            }
+        });
+        test("Graph CSV and HTML escape spreadsheet formulas and untrusted labels", () -> {
+            Map<String,Object> raw = Json.object(Json.parse(Files.readString(Path.of("samples/graph-demo-sbom.json"))));
+            var components = Json.array(raw.get("components"));
+            ((Map<String,Object>)components.get(0)).put("group", "=HYPERLINK");
+            ((Map<String,Object>)components.get(0)).put("name", "<img src=x onerror=alert(1)>");
+            Scan crafted = engine.scan(Json.stringify(raw), false);
+            String csv = ReportExports.dependenciesCsv(crafted);
+            ok(csv.contains("\"'=HYPERLINK"), "CSV formula injection not blocked");
+            String html = HtmlReport.render(crafted);
+            ok(!html.contains("<img src=x onerror=alert(1)>"), "HTML injection");
+            ok(html.contains("&lt;img src=x onerror=alert(1)&gt;"), "HTML should escape text");
+        });
+        test("Large graphs report multiple versions as inventory evidence only", () -> {
+            Scan scan = engine.scan(Files.readString(Path.of("samples/graph-demo-sbom.json")), false);
+            var variants = Json.array(DependencyGraph.forScan(scan).get("versionVariants"));
+            ok(variants.size() == 1, "variant count incorrect");
+            var item = Json.object(variants.get(0));
+            ok(Json.string(item.get("interpretation")).contains("not evidence"), "do not claim a Maven conflict");
+            var graph = Json.object(scan.toMap(true).get("dependencyAnalysis"));
+            ok(graph.get("rootRef").equals("root-demo"), "root ref lost");
+            ok(!scan.toMap(false).containsKey("dependencyAnalysis"), "list summary must remain lightweight");
+        });
         System.out.println("\nAll " + passed + " checks passed.");
     }
 }

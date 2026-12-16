@@ -40,7 +40,7 @@ jobs:
       - name: Analyze SBOM offline with LegacyGuard
         run: |
           bash ./run.sh --scan petclinic-source/target/bom.json > petclinic-scan.json
-          python3 - <<'PY'
+          python3 - <<'PYVALIDATE'
           import json
           with open('petclinic-scan.json', encoding='utf-8') as f:
               result = json.load(f)
@@ -48,8 +48,16 @@ jobs:
           assert result['componentCount'] >= 10, result['componentCount']
           assert result['project'].strip(), 'Missing application name'
           assert result['vulnerabilityCount'] == 0, 'Offline scan should not return OSV findings'
+          graph = result['dependencyAnalysis']
+          stats = graph['summary']
+          assert stats['declaredEdges'] > 0, 'CycloneDX graph has no declared edges'
+          assert graph['status'] != 'UNAVAILABLE', 'CycloneDX root is not connected; graph classification failed'
+          assert stats['directDependencies'] >= 1, 'No direct dependencies classified'
+          assert stats['transitiveDependencies'] >= 1, 'No transitive dependencies classified'
+          assert graph['bomManagement'] == 'NOT_DETERMINABLE_FROM_SBOM'
           print(f"PASS: {result['project']} — {result['componentCount']} components; OSV not checked")
-          PY
+          print(f"GRAPH: {graph['status']}; {stats['directDependencies']} direct, {stats['transitiveDependencies']} transitive, {stats['unresolvedRefs']} missing refs")
+          PYVALIDATE
       - name: Save reproducible scan artifacts
         if: always()
         uses: actions/upload-artifact@v6

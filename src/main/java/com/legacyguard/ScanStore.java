@@ -28,7 +28,9 @@ public final class ScanStore {
         Path target = file(scan.id());
         Path temp = Files.createTempFile(directory, "scan-", ".tmp");
         try {
-            Files.writeString(temp, Json.stringify(scan.toMap(true)), StandardCharsets.UTF_8);
+            var persisted = scan.toMap(true);
+            persisted.remove("dependencyAnalysis"); // derived view; regenerate when reading
+            Files.writeString(temp, Json.stringify(persisted), StandardCharsets.UTF_8);
             try { Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING); }
             catch (java.nio.file.AtomicMoveNotSupportedException ex) {
                 Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);

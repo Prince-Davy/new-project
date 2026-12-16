@@ -223,3 +223,45 @@ test('v0.4 clicking a candidate sends only the selected Maven coordinates and re
   assert.equal(output.innerHTML,'');
   assert.equal(button.disabled,false);
 });
+
+
+test('v0.5 graph topology renders direct/transitive inventory with escaped untrusted labels', () => {
+  const e=environment();
+  e.ctx.sample={...reports[0],dependencyAnalysis:{
+    status:'DECLARED_GRAPH',summary:{directDependencies:2,transitiveDependencies:3,unclassifiedComponents:0,unresolvedRefs:0},
+    components:[{component:'<script>bad()</script>',version:'1.0',classification:'TRANSITIVE_DECLARED',examplePath:['root','<img src=x>']}],
+    versionVariants:[{component:'example:lib',versions:['1.0','2.0']}],warnings:['BOM source <img> unknown']
+  }};
+  vm.runInContext('renderDetail(sample)',e.ctx);
+  const html=e.nodes.get('detail-panel').innerHTML;
+  assert.match(html,/Graphe Maven V0.5/);
+  assert.match(html,/Directes : <strong>2<\/strong>/);
+  assert.match(html,/Transitives : <strong>3<\/strong>/);
+  assert.match(html,/Versions multiples détectées/);
+  assert.match(html,/Graphe CSV/);
+  assert.ok(!html.includes('<script>bad()</script>'));
+  assert.ok(!html.includes('<img src=x>'));
+  assert.match(html,/&lt;script&gt;bad\(\)&lt;\/script&gt;/);
+});
+
+test('v0.5 older scan without graph shows a transparent unavailable status', () => {
+  const e=environment();
+  e.ctx.sample={...reports[0]};
+  vm.runInContext('renderDetail(sample)',e.ctx);
+  const html=e.nodes.get('detail-panel').innerHTML;
+  assert.match(html,/Graphe Maven V0.5/);
+  assert.match(html,/UNAVAILABLE/);
+  assert.match(html,/régénérer un SBOM CycloneDX/);
+});
+
+test('v0.5 graph preview is explicitly bounded, with full CSV export', () => {
+  const e=environment();
+  e.ctx.sample={...reports[0], dependencyAnalysis:{status:'DECLARED_GRAPH',summary:{},versionVariants:[],warnings:[],
+    components:Array.from({length:111},(_,i)=>({component:`example:lib${i}`,version:'1.0',classification:'TRANSITIVE_DECLARED',examplePath:['root']}))}};
+  vm.runInContext('renderDetail(sample)',e.ctx);
+  const html=e.nodes.get('detail-panel').innerHTML;
+  assert.match(html,/Aperçu limité aux 100 premières lignes/);
+  assert.ok(html.includes('example:lib99'));
+  assert.ok(!html.includes('example:lib110'));
+  assert.match(html,/Graphe CSV/);
+});

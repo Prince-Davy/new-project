@@ -1,3 +1,14 @@
+# Changelog LegacyGuard
+
+## 0.5.0 — Graphe de dépendances déclaré
+
+- Analyse des relations CycloneDX `bom-ref` / `dependsOn`, classification directe/transitive, chemins depuis la racine et parents immédiats.
+- Détection et signalement des références manquantes, racines inconnues, cycles et variantes de versions d'une même coordonnée (sans assimiler ces variantes à un conflit Maven prouvé).
+- Ajout des indices d'impact du graphe aux plans de remédiation : **aucune compatibilité ni gestion par BOM inférée**.
+- API JSON dédiée, export CSV complet protégé contre les formules, section dashboard et rapport HTML imprimable.
+- Conservation rétrocompatible des anciens rapports ; statut `UNAVAILABLE` pour les graphes absents.
+- 27 tests Java et 15 tests JavaScript locaux ; le workflow PetClinic est étendu aux contrôles de graphe.
+
 # Changelog
 
 ## 0.4.0 — Read-only OSV candidate check

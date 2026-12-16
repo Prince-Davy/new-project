@@ -54,6 +54,6 @@ public final class ScanEngine {
         recommendations.add("Run build, unit and integration tests after each dependency or framework migration.");
         return new Scan(UUID.randomUUID().toString(), inventory.project(), Instant.now().toString(),
                 status, score, boot, inventory.javaVersion(), inventory.components(),
-                List.copyOf(vulnerabilities), List.copyOf(recommendations), List.copyOf(warnings));
+                List.copyOf(vulnerabilities), List.copyOf(recommendations), List.copyOf(warnings), inventory.graph());
     }
 }

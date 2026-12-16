@@ -8,7 +8,7 @@ import java.util.Map;
 
 /** Imports CycloneDX JSON without running code from the analyzed repository. */
 public final class SbomParser {
-    public record Inventory(String project, String javaVersion, String springBootVersion, List<Component> components) {}
+    public record Inventory(String project, String javaVersion, String springBootVersion, List<Component> components, DependencyGraph.Data graph) {}
 
     public Inventory read(String json) {
         Map<String,Object> bom = Json.object(Json.parse(json));
@@ -45,7 +45,7 @@ public final class SbomParser {
             if ("org.springframework.boot".equals(group) && "spring-boot".equals(name)) bootVersion = version;
             if (javaVersion.isBlank() && "openjdk".equalsIgnoreCase(name)) javaVersion = version;
         }
-        return new Inventory(limit(project), javaVersion, bootVersion, List.copyOf(components));
+        return new Inventory(limit(project), javaVersion, bootVersion, List.copyOf(components), DependencyGraph.fromCycloneDx(bom));
     }
 
     private static String limit(String s) { return s.length() <= 300 ? s : s.substring(0, 300); }

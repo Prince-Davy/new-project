@@ -30,7 +30,13 @@ public final class RemediationPlanner {
                 groups.computeIfAbsent(v.component() + "\u0000" + v.version(), key -> new ArrayList<>()).add(v);
             }
         }
-        for (List<Vulnerability> vulns : groups.values()) plans.add(plan(vulns));
+        Map<String,Object> graph = DependencyGraph.forScan(scan);
+        for (List<Vulnerability> vulns : groups.values()) {
+            Map<String,Object> p = plan(vulns);
+            p.put("dependencyImpact", DependencyGraph.impactFromAnalysis(graph,
+                    Json.string(p.get("component")), Json.string(p.get("currentVersion"))));
+            plans.add(p);
+        }
         plans.sort(Comparator.comparingInt((Map<String,Object> p) -> priorityRank((String)p.get("priority")))
                 .thenComparing(p -> (String)p.get("component")));
         long withCandidates = plans.stream().filter(p -> !((List<?>)p.get("candidates")).isEmpty()).count();

@@ -2,6 +2,7 @@ package com.legacyguard;
 
 import com.legacyguard.ScanModel.Scan;
 import com.legacyguard.ScanModel.Vulnerability;
+import java.util.Map;
 
 /** Spreadsheet-friendly CSV with formula injection protection. */
 public final class ReportExports {
@@ -35,6 +36,26 @@ public final class ReportExports {
                     Json.string(p.get("evidenceStatus")), Json.string(p.get("candidateHint")),
                     Json.string(hint.get("changeType")), "NOT_TESTED", Json.string(p.get("warning"))};
             for (int i=0; i<fields.length; i++) {
+                if (i>0) csv.append(',');
+                csv.append(cell(fields[i]));
+            }
+            csv.append("\r\n");
+        }
+        return csv.toString();
+    }
+
+    /** Declared dependency topology only. BOM provenance and convergence remain unverified. */
+    public static String dependenciesCsv(Scan scan) {
+        StringBuilder csv = new StringBuilder("\uFEFFComposant,Version,Classement declare,Profondeur,Nombre de parents,Chemin exemple,BOM management\r\n");
+        Map<String,Object> graph = DependencyGraph.forScan(scan);
+        for (Object raw : Json.arrayOrEmpty(graph.get("components"))) {
+            var item = Json.object(raw);
+            String path = String.join(" -> ", Json.arrayOrEmpty(item.get("examplePath")).stream().map(Json::string).toList());
+            Object d = item.get("depth");
+            String[] fields = {Json.string(item.get("component")), Json.string(item.get("version")),
+                    Json.string(item.get("classification")), d == null ? "" : String.valueOf(d),
+                    String.valueOf(item.get("parentCount")), path, "UNKNOWN"};
+            for (int i=0;i<fields.length;i++) {
                 if (i>0) csv.append(',');
                 csv.append(cell(fields[i]));
             }

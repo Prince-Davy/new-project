@@ -72,7 +72,19 @@ public final class ScanModel {
     public record Scan(String id, String project, String createdAt, String status, Integer riskScore,
                        String springBootVersion, String javaVersion,
                        List<Component> components, List<Vulnerability> vulnerabilities,
-                       List<String> recommendations, List<String> warnings) {
+                       List<String> recommendations, List<String> warnings,
+                       DependencyGraph.Data graph) {
+        public Scan {
+            graph = graph == null ? DependencyGraph.Data.empty() : graph;
+        }
+        /** Retains source compatibility for existing tests and legacy scan factories. */
+        public Scan(String id, String project, String createdAt, String status, Integer riskScore,
+                    String springBootVersion, String javaVersion,
+                    List<Component> components, List<Vulnerability> vulnerabilities,
+                    List<String> recommendations, List<String> warnings) {
+            this(id, project, createdAt, status, riskScore, springBootVersion, javaVersion,
+                    components, vulnerabilities, recommendations, warnings, DependencyGraph.Data.empty());
+        }
         public Map<String,Object> toMap(boolean includeComponents) {
             Map<String,Object> data = new LinkedHashMap<>();
             data.put("id", id); data.put("project", project); data.put("createdAt", createdAt);
@@ -81,9 +93,13 @@ public final class ScanModel {
             data.put("componentCount", components.size()); data.put("vulnerabilityCount", vulnerabilities.size());
             data.put("vulnerabilities", vulnerabilities.stream().map(Vulnerability::toMap).toList());
             data.put("recommendations", recommendations); data.put("warnings", warnings);
-            data.put("migrationPlan", MigrationPlanner.forScan(this));
-            data.put("remediationPlan", RemediationPlanner.forScan(this));
-            if (includeComponents) data.put("components", components.stream().map(Component::toMap).toList());
+            if (includeComponents) {
+                data.put("migrationPlan", MigrationPlanner.forScan(this));
+                data.put("remediationPlan", RemediationPlanner.forScan(this));
+                data.put("components", components.stream().map(Component::toMap).toList());
+                data.put("dependencyGraph", graph.toMap());
+                data.put("dependencyAnalysis", DependencyGraph.forScan(this));
+            }
             return data;
         }
         public static Scan fromMap(Map<String,Object> data) {
@@ -100,7 +116,8 @@ public final class ScanModel {
                     Json.string(data.get("createdAt")), Json.string(data.get("status")),
                     score instanceof Number n ? n.intValue() : null,
                     Json.string(data.get("springBootVersion")), Json.string(data.get("javaVersion")),
-                    List.copyOf(cs), List.copyOf(vs), List.copyOf(recs), List.copyOf(warns));
+                    List.copyOf(cs), List.copyOf(vs), List.copyOf(recs), List.copyOf(warns),
+                    DependencyGraph.Data.fromMap(data.get("dependencyGraph")));
         }
     }
 }
