@@ -1,0 +1,62 @@
+name: Real-world PetClinic smoke test
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'src/main/java/**'
+      - '.github/workflows/petclinic-smoke.yml'
+      - 'docs/VALIDATION_PETCLINIC.md'
+  pull_request:
+    paths:
+      - 'src/main/java/**'
+      - '.github/workflows/petclinic-smoke.yml'
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout LegacyGuard
+        uses: actions/checkout@v7
+      - name: Checkout pinned Spring PetClinic
+        uses: actions/checkout@v7
+        with:
+          repository: spring-projects/spring-petclinic
+          ref: 3be767b4d6ebde5e331302c546d31a3e6884737c
+          path: petclinic-source
+          persist-credentials: false
+      - name: Set up Java 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Generate PetClinic CycloneDX SBOM
+        working-directory: petclinic-source
+        run: |
+          chmod +x ./mvnw
+          ./mvnw -B org.cyclonedx:cyclonedx-maven-plugin:2.9.3:makeAggregateBom "-DoutputFormat=json"
+          test -s target/bom.json
+      - name: Analyze SBOM offline with LegacyGuard
+        run: |
+          bash ./run.sh --scan petclinic-source/target/bom.json > petclinic-scan.json
+          python3 - <<'PY'
+          import json
+          with open('petclinic-scan.json', encoding='utf-8') as f:
+              result = json.load(f)
+          assert result['status'] == 'NOT_CHECKED', result['status']
+          assert result['componentCount'] >= 10, result['componentCount']
+          assert result['project'].strip(), 'Missing application name'
+          assert result['vulnerabilityCount'] == 0, 'Offline scan should not return OSV findings'
+          print(f"PASS: {result['project']} — {result['componentCount']} components; OSV not checked")
+          PY
+      - name: Save reproducible scan artifacts
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: petclinic-sbom-and-scan
+          path: |
+            petclinic-source/target/bom.json
+            petclinic-scan.json
+          if-no-files-found: warn
+          retention-days: 7
