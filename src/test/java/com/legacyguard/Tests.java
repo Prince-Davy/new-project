@@ -89,6 +89,13 @@ public final class Tests {
                 var csv = client.send(HttpRequest.newBuilder(base.resolve("/api/v1/scans/" + id + "/vulnerabilities.csv")).GET().build(), HttpResponse.BodyHandlers.ofString());
                 ok(csv.statusCode() == 200 && csv.body().contains("OSV ID,Composant"), "CSV export unavailable");
                 ok(csv.headers().firstValue("Content-Type").orElse("").startsWith("text/csv"), "CSV content type");
+                var remedies = client.send(HttpRequest.newBuilder(base.resolve("/api/v1/scans/" + id + "/remediations")).GET().build(), HttpResponse.BodyHandlers.ofString());
+                ok(remedies.statusCode() == 200, "remediation endpoint");
+                var remediesBody = Json.object(Json.parse(remedies.body()));
+                ok(remediesBody.get("status").equals("NOT_CHECKED") && Json.array(remediesBody.get("plans")).isEmpty(), "offline plan must not invent fixes");
+                var remedyCsv = client.send(HttpRequest.newBuilder(base.resolve("/api/v1/scans/" + id + "/remediations.csv")).GET().build(), HttpResponse.BodyHandlers.ofString());
+                ok(remedyCsv.statusCode() == 200 && remedyCsv.body().contains("Version installee"), "remediation CSV endpoint");
+                ok(report.body().contains("Remediation Engine"), "HTML remediation section missing");
                 var compare = client.send(HttpRequest.newBuilder(base.resolve("/api/v1/scans/" + id + "/compare")).GET().build(), HttpResponse.BodyHandlers.ofString());
                 ok(compare.statusCode() == 200 && compare.body().contains("comparable"), "Comparison endpoint");
                 var list = client.send(HttpRequest.newBuilder(base.resolve("/api/v1/scans")).GET().build(), HttpResponse.BodyHandlers.ofString());
@@ -224,6 +231,59 @@ public final class Tests {
             ok(plan.stream().anyMatch(step -> step.get("title").toString().contains("Spring Boot 2.x")), "Boot migration missing");
             ok(plan.stream().anyMatch(step -> step.get("verification").toString().contains("tests")), "verification gate missing");
             ok(offline.toMap(true).containsKey("migrationPlan"), "API should expose migration plan");
+        });
+        test("Remediation hints remain unverified and exclude downgrades", () -> {
+            var base = new com.legacyguard.ScanModel.Vulnerability("GHSA-t1", "sample:package", "2.14.1", "https://osv.dev/vulnerability/GHSA-t1");
+            var v1 = new com.legacyguard.ScanModel.Vulnerability("GHSA-t1", base.component(), base.version(), base.sourceUrl(),
+                    "description", java.util.List.of(), "CRITICAL", "OSV", "", java.util.List.of("2.12.2", "2.16.0", "2.25.4", "3.0.0-rc1"), "", true, false);
+            var v2 = new com.legacyguard.ScanModel.Vulnerability("GHSA-t2", base.component(), base.version(), base.sourceUrl(),
+                    "description", java.util.List.of(), "HIGH", "OSV", "", java.util.List.of("2.17.1", "2.25.4", "1.9.9"), "", true, false);
+            var sampleScan = new Scan(java.util.UUID.randomUUID().toString(), "remediation-test", "2026-12-16T00:00:00Z", "CHECKED", 100,
+                    "", "", java.util.List.of(), java.util.List.of(v1,v2), java.util.List.of(), java.util.List.of());
+            var plan = RemediationPlanner.forScan(sampleScan);
+            var p = Json.object(Json.array(plan.get("plans")).get(0));
+            ok("P0".equals(p.get("priority")), "priority incorrect");
+            ok("2.25.4".equals(p.get("candidateHint")), "newer same-major source candidate expected");
+            ok("NOT_TESTED".equals(p.get("verification")), "never claim verified fix");
+            ok("COMPLETE_METADATA".equals(p.get("evidenceStatus")), "completeness is only source metadata");
+            var cs = Json.array(p.get("candidates"));
+            ok(cs.stream().noneMatch(o -> java.util.Set.of("2.12.2", "1.9.9", "3.0.0-rc1").contains(Json.string(Json.object(o).get("version")))), "unsafe candidate included");
+            ok(Json.string(Json.object(cs.get(0)).get("changeType")).equals("MINOR"), "same-major version heuristic");
+            ok(((Number)Json.object(plan.get("summary")).get("validatedRemediations")).intValue() == 0, "false validation claim");
+            var csv = ReportExports.remediationsCsv(sampleScan);
+            ok(csv.contains("2.25.4") && csv.contains("NOT_TESTED"), "worksheet export missing");
+            var html = HtmlReport.render(sampleScan);
+            ok(html.contains("2.25.4") && html.contains("NON TESTÉ"), "HTML plan missing");
+            ok(!html.contains("<script>"), "no active scripts");
+        });
+        test("Remediation metadata missing or withdrawn prevents fake assurances", () -> {
+            var v1 = new com.legacyguard.ScanModel.Vulnerability("GHSA-missing", "my:dep", "1.0", "https://osv.dev/vulnerability/GHSA-missing");
+            var v2 = new com.legacyguard.ScanModel.Vulnerability("GHSA-fixed", "my:dep", "1.0", "https://osv.dev/vulnerability/GHSA-fixed",
+                    "", java.util.List.of(), "HIGH", "OSV", "", java.util.List.of("1.9", "2.0"), "", true, false);
+            var withdrawn = new com.legacyguard.ScanModel.Vulnerability("GHSA-withdrawn", "other:dep", "4.0", "https://osv.dev/vulnerability/GHSA-withdrawn",
+                    "", java.util.List.of(), "LOW", "OSV", "", java.util.List.of("4.9"), "", true, true);
+            var scan = new Scan(java.util.UUID.randomUUID().toString(), "remediation-test", "2026-12-16T00:00:00Z", "PARTIAL", null, "", "",
+                    java.util.List.of(), java.util.List.of(v1,v2,withdrawn), java.util.List.of(), java.util.List.of());
+            var plan = RemediationPlanner.forScan(scan);
+            var plans = Json.array(plan.get("plans"));
+            ok(plans.size() == 2, "distinct packages should remain distinct");
+            var first = Json.object(plans.stream().filter(p -> "my:dep".equals(Json.object(p).get("component"))).findFirst().orElseThrow());
+            ok("INCOMPLETE_METADATA".equals(first.get("evidenceStatus")), "missing OSV detail must be clear");
+            ok("1.9".equals(first.get("candidateHint")), "same major candidate should outrank major jump");
+            var other = Json.object(plans.stream().filter(p -> "other:dep".equals(Json.object(p).get("component"))).findFirst().orElseThrow());
+            ok(Json.array(other.get("candidates")).isEmpty(), "withdrawn source must not propose a fix");
+            ok("REVIEW".equals(other.get("priority")), "withdrawn severity is not action priority");
+        });
+        test("Untrusted remediation text is escaped in HTML and CSV", () -> {
+            var v = new com.legacyguard.ScanModel.Vulnerability("GHSA-malicious", "bad:<img src=x onerror=alert(1)>", "1.0",
+                    "https://osv.dev/vulnerability/GHSA-malicious", "", java.util.List.of(), "HIGH", "OSV", "", java.util.List.of("1.1"), "", true, false);
+            var scan = new Scan(java.util.UUID.randomUUID().toString(), "test", "2026-12-16T00:00:00Z", "CHECKED", 15, "", "",
+                    java.util.List.of(), java.util.List.of(v), java.util.List.of(), java.util.List.of());
+            String html = HtmlReport.render(scan);
+            ok(!html.contains("<img src=x"), "HTML injection through remediation component");
+            ok(html.contains("&lt;img"), "escaped HTML missing");
+            String csv = ReportExports.remediationsCsv(scan);
+            ok(csv.contains("bad:<img") && !csv.contains("\n="), "CSV text should be quoted and not executed");
         });
         System.out.println("\nAll " + passed + " checks passed.");
     }

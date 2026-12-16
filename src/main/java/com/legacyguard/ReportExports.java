@@ -22,6 +22,27 @@ public final class ReportExports {
         return csv.toString();
     }
 
+    /** Grouped candidate worksheet. Values are hints, never approved fixes. */
+    public static String remediationsCsv(Scan scan) {
+        var worksheet = RemediationPlanner.forScan(scan);
+        StringBuilder csv = new StringBuilder("\uFEFFComposant,Version installee,Priorite indicative,Avis OSV,Metadonnees OSV,Candidat indicatif,Type de changement,Verification,Caveat\r\n");
+        for (Object raw : (java.util.List<?>)worksheet.get("plans")) {
+            var p = Json.object(raw);
+            var first = Json.arrayOrEmpty(p.get("candidates"));
+            var hint = first.isEmpty() ? java.util.Map.<String,Object>of() : Json.object(first.get(0));
+            String[] fields = {Json.string(p.get("component")), Json.string(p.get("currentVersion")),
+                    Json.string(p.get("priority")), String.valueOf(p.get("advisoryCount")),
+                    Json.string(p.get("evidenceStatus")), Json.string(p.get("candidateHint")),
+                    Json.string(hint.get("changeType")), "NOT_TESTED", Json.string(p.get("warning"))};
+            for (int i=0; i<fields.length; i++) {
+                if (i>0) csv.append(',');
+                csv.append(cell(fields[i]));
+            }
+            csv.append("\r\n");
+        }
+        return csv.toString();
+    }
+
     /** Quotes everything and prevents spreadsheet formula execution even after leading whitespace. */
     static String cell(String text) {
         String value = text == null ? "" : text.replace("\r", " ").replace("\n", " ");

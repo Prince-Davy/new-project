@@ -82,6 +82,7 @@ public final class ScanModel {
             data.put("vulnerabilities", vulnerabilities.stream().map(Vulnerability::toMap).toList());
             data.put("recommendations", recommendations); data.put("warnings", warnings);
             data.put("migrationPlan", MigrationPlanner.forScan(this));
+            data.put("remediationPlan", RemediationPlanner.forScan(this));
             if (includeComponents) data.put("components", components.stream().map(Component::toMap).toList());
             return data;
         }

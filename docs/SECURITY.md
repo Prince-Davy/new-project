@@ -1,4 +1,4 @@
-# Security boundaries — v0.2 local MVP
+# Security boundaries — v0.3 local MVP
 
 **NOT safe for public internet exposure.** The server binds to `127.0.0.1`, uses no authentication, TLS, tenant isolation or CSRF protection. Do not reverse-proxy the server, open port 8080 on the network or run it on a shared workstation. The current storage is not encrypted.
 
@@ -11,3 +11,7 @@
 - **Third-party references:** external OSV links open in separate tabs with `noopener noreferrer`. No CDN, analytics or remote scripts are loaded.
 
 **Pre-customer release gates:** authn/authz, tenant separation, HTTPS, storage encryption, backups/retention, audit trail, incident response, secure workers, regression testing, license/IP review and data protection agreements. See [ROADMAP.md](ROADMAP.md).
+
+## Remediation V0.3 safety
+
+Remediation candidates are unverified OSV source hints. Strict numeric filtering may exclude valid Maven releases and does not implement Maven ComparableVersion, ranges, BOM resolution or compatibility. Sorting hints does not imply a version fixes all findings; source metadata may be incomplete or withdrawn. LegacyGuard makes **zero automatic source edits**, pull requests or release approvals. Do not execute untrusted builds outside a sandbox.

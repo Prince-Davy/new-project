@@ -48,7 +48,27 @@ public final class HtmlReport {
                     .append("</td><td>").append(escape((String)item.get("rationale")))
                     .append("</td><td>").append(escape((String)item.get("verification"))).append("</td></tr>");
         }
-        b.append("</tbody></table><h2>Limites et hypothèses</h2>");
+        b.append("</tbody></table><h2>Remediation Engine — hypothèses de correction par composant</h2>")
+                .append("<div class='notice'>Les versions citées ci-dessous sont des INDICES issus des événements fixed OSV, ")
+                .append("pas des versions validées : vérifier TOUTES les vulnérabilités, compatibilité et tests.</div>")
+                .append("<table><thead><tr><th>Composant et version</th><th>Avis OSV</th><th>Priorité</th><th>Candidat à évaluer</th><th>État</th></tr></thead><tbody>");
+        var worksheet = RemediationPlanner.forScan(scan);
+        var remediationPlans = (java.util.List<?>) worksheet.get("plans");
+        for (Object raw : remediationPlans) {
+            var item = Json.object(raw);
+            String hint = Json.string(item.get("candidateHint"));
+            String description = hint.isEmpty() ? "Pas de candidat disponible dans les fiches OSV" : hint;
+            b.append("<tr><td>").append(escape(Json.string(item.get("component"))))
+                    .append("<small>@ ").append(escape(Json.string(item.get("currentVersion")))).append("</small></td>")
+                    .append("<td>").append(item.get("advisoryCount")).append("</td>")
+                    .append("<td>").append(escape(Json.string(item.get("priority")))).append("</td>")
+                    .append("<td>").append(escape(description)).append("</td>")
+                    .append("<td>NON TESTÉ / ").append(escape(Json.string(item.get("evidenceStatus")))).append("</td></tr>");
+        }
+        if (remediationPlans.isEmpty()) b.append("<tr><td colspan='5'>Aucun plan calculable à partir de ce scan (contrôler le statut OSV).</td></tr>");
+        b.append("</tbody></table><p>Protocole avant déploiement : dependency:tree → validation de la cible contre OSV ")
+                .append("→ branche de changement → compilation et tests → nouveau SBOM → rescan → revue humaine.</p>");
+        b.append("<h2>Limites et hypothèses</h2>");
         for (String warning : scan.warnings()) b.append("<div class='notice'>").append(escape(warning)).append("</div>");
         b.append("<div class='notice'>Les étiquettes P0–P3 découlent uniquement d'une sévérité déclarée par la source. Une version 'fixed' citée par OSV reste un candidat à valider contre l'ensemble des vulnérabilités, tests et contraintes du projet. Ce document n'est ni un pentest ni une attestation réglementaire.</div>")
                 .append("<h2>Avis de sécurité — pistes de correction</h2><table><thead><tr><th>OSV / CVE</th><th>Dépendance</th><th>Source / priorité</th><th>Versions 'fixed' citées</th><th>Résumé source</th></tr></thead><tbody>");
@@ -65,7 +85,7 @@ public final class HtmlReport {
         b.append("</tbody></table><h2>Inventaire des composants</h2><table><thead><tr><th>Groupe</th><th>Artefact</th><th>Version</th></tr></thead><tbody>");
         for (Component c : scan.components()) b.append("<tr><td>").append(escape(c.group())).append("</td><td>")
                 .append(escape(c.name())).append("</td><td>").append(escape(c.version())).append("</td></tr>");
-        b.append("</tbody></table><p class='muted'>LegacyGuard V0.2 · Export HTML autonome imprimable en PDF · Les informations OSV peuvent évoluer après le scan.</p></body></html>");
+        b.append("</tbody></table><p class='muted'>LegacyGuard V0.3 · Export HTML autonome imprimable en PDF · Les informations OSV peuvent évoluer après le scan.</p></body></html>");
         return b.toString();
     }
     private static int order(String triage) { return switch (triage) { case "P0" -> 0; case "P1" -> 1; case "P2" -> 2; case "P3" -> 3; default -> 4; }; }

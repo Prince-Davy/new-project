@@ -1,4 +1,4 @@
-# LegacyGuard v0.2.1 — Local Java/Spring Remediation Intelligence
+# LegacyGuard v0.3 — Local Java/Spring Remediation Intelligence
 
 **Java 21, zero external runtime dependencies, local web dashboard.** Import CycloneDX JSON SBOMs, optionally query OSV for Maven advisories, inspect advisory details and source-declared severity, identify candidate fixed versions from affected Maven ranges, plan upgrades, compare consecutive checked scans, export HTML and CSV.
 
@@ -38,6 +38,16 @@ From the root of a **trusted, authorized Maven repository** (not an employer's p
 
 Import its `target/bom.json` file in the interface. Limit: 2 MiB / 10,000 component entries. Maven and its plugins **execute build code**, so generating an SBOM from an untrusted repository requires a sandbox. LegacyGuard itself **only reads** uploaded JSON.
 
+## Nouveautés V0.3 — Remediation Engine
+
+- Fiches de remédiation **groupées par coordonnées Maven et version installée** ; indicateurs de métadonnées OSV manquantes.
+- Versions candidates issues des événements `fixed` OSV, filtrées pour éviter les rétrogradations et les préversions évidentes ; classement heuristique de changements patch/mineur/majeur (PAS une garantie de compatibilité).
+- API JSON dédiée `/api/v1/scans/{id}/remediations`, export CSV `/api/v1/scans/{id}/remediations.csv`, section du rapport HTML et vue web.
+- Checklist de validation (exposition, graphe Maven, versions cibles, tests, rescan, revue humaine), **aucune modification automatique**.
+- Historique V0.1/V0.2 compatible ; tests régressifs pour candidats, informations incomplètes, avis retirés, exports et injections HTML.
+
+Consultez [docs/REMEDIATION_V03.md](docs/REMEDIATION_V03.md) pour les limites détaillées. Aucune version n'est "safe", corrigée ou approuvée par le simple fait d'apparaître ici.
+
 ## Features implemented in 0.2
 
 - Dependency inventory, Java/Spring Boot discovery and reproducible local scans.
@@ -61,6 +71,8 @@ Import its `target/bom.json` file in the interface. Limit: 2 MiB / 10,000 compon
 | `GET` | `/api/v1/scans/{id}/report` | Printable HTML report |
 | `GET` | `/api/v1/scans/{id}/vulnerabilities.csv` | Spreadsheet-safe CSV findings |
 | `GET` | `/api/v1/scans/{id}/compare` | Delta with previous checked scan of same project when available |
+| `GET` | `/api/v1/scans/{id}/remediations` | JSON remediation worksheet (unverified) |
+| `GET` | `/api/v1/scans/{id}/remediations.csv` | CSV remediation worksheet (unverified) |
 | `DELETE` | `/api/v1/scans/{id}` | Delete local report |
 
 CLI: `bash ./run.sh --scan samples/demo-sbom.json [--online]` prints JSON to standard output.

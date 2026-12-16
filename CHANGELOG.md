@@ -1,3 +1,14 @@
+# Changelog
+
+## 0.3.0 — Remediation Engine (conservative)
+
+- Group OSV advisories by exact installed Maven component/version; rank source-declared severity labels.
+- Publish only unverified candidate fixed versions from matching OSV records with visible evidence gaps.
+- Add patch/minor/major heuristic classification, mandatory verification checklist, and no-autofix safety warnings.
+- New JSON and CSV remediation endpoints; HTML report and dashboard sections.
+- Backward compatibility and expanded Java/JS regressions.
+- The service remains bound to localhost, without login, not production-ready.
+
 ## v0.2.1 — Portfolio metrics clarification
 
 - Count distinct applications by normalized project name instead of counting reports.

@@ -41,3 +41,11 @@
 .migration-list li small{font-size:10px;color:#7fe0bf}
 
 .metric-note{color:#91a0b7;font-size:11px;line-height:1.55;margin:10px 0 -7px;padding:0 3px}.metric-note strong{color:#c4cdeb}
+
+/* V0.3: remediation worksheets */
+.remediation-group{border:1px solid #354460;border-radius:10px;margin:9px 0;background:#19253b;overflow:hidden}
+.remediation-group>summary{cursor:pointer;padding:14px 15px;color:#dfe8ff;font-size:12px;line-height:1.55}
+.remediation-group[open]>summary{border-bottom:1px solid #394963}
+.remediation-body{padding:10px 16px 18px;font-size:11px;line-height:1.7;color:#bdcbe1}
+.remediation-body em{color:#e4bd7d;font-style:normal}
+.remediation-body .recs{margin-bottom:10px}

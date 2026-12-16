@@ -151,3 +151,22 @@ test('dashboard counts different applications separately and excludes unverified
   assert.equal(e.nodes.get('m-vulns').textContent,'25');
   assert.equal(e.nodes.get('m-checked').textContent,'2');
 });
+
+
+test('remediation worksheet renders unverified candidates and safe text', () => {
+  const e=environment();
+  e.ctx.sample={...reports[0],remediationPlan:{plans:[{
+    component:'com.example:<script>alert(1)</script>',currentVersion:'1.0',priority:'P0',advisoryCount:2,
+    evidenceStatus:'INCOMPLETE_METADATA',warning:'Review every advisory <img src=x>',
+    candidates:[{version:'1.1',changeType:'MINOR',citedByCount:1}],checklist:['Re-scan & test']
+  }]}};
+  vm.runInContext('renderDetail(sample)',e.ctx);
+  const html=e.nodes.get('detail-panel').innerHTML;
+  assert.match(html,/Moteur de remédiation V0.3/);
+  assert.match(html,/Non testée/);
+  assert.match(html,/Métadonnées incomplètes/);
+  assert.match(html,/1.1/);
+  assert.match(html,/Plan de remédiation CSV/);
+  assert.ok(!html.includes('<script>alert(1)</script>'));
+  assert.ok(!html.includes('<img src=x>'));
+});
