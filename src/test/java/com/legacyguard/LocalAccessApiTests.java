@@ -81,6 +81,25 @@ public final class LocalAccessApiTests {
             expect(200,client.send(req(base,admin,"/api/v1/session").DELETE().build(),HttpResponse.BodyHandlers.ofString()),"logout");
             expect(401,client.send(req(base,admin,"/api/v1/scans").GET().build(),HttpResponse.BodyHandlers.ofString()),"revocation");
             expect(200,client.send(HttpRequest.newBuilder(URI.create(base+"/access.js")).GET().build(),HttpResponse.BodyHandlers.ofString()),"access javascript served");
+            // All static JS assets declared in index.html must actually be served.
+            // Prevents the V1.2 regression where locale-fr.js was referenced but HTTP 404.
+            var page=client.send(HttpRequest.newBuilder(URI.create(base+"/")).GET().build(),HttpResponse.BodyHandlers.ofString());
+            expect(200,page,"dashboard html served");
+            var scripts=java.util.regex.Pattern.compile("src=\"(/[^\"]+\\.js)\"")
+                    .matcher(page.body());
+            int scriptCount=0;
+            while(scripts.find()) {
+                String scriptPath=scripts.group(1);
+                var script=client.send(HttpRequest.newBuilder(URI.create(base+scriptPath)).GET().build(),HttpResponse.BodyHandlers.ofString());
+                expect(200,script,"referenced script "+scriptPath+" is served");
+                if(!script.headers().firstValue("Content-Type").orElse("").startsWith("application/javascript"))
+                    throw new AssertionError("Wrong Content-Type for "+scriptPath);
+                if(scriptPath.equals("/locale-fr.js") && !script.body().contains("LegacyGuardFrench"))
+                    throw new AssertionError("French translation module missing");
+                scriptCount++;
+            }
+            if(scriptCount<5)throw new AssertionError("Expected five dashboard JavaScript assets, found "+scriptCount);
+
         }
         System.out.println("PASS "+n+" local session and role HTTP checks");
     }

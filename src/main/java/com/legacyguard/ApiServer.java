@@ -232,6 +232,7 @@ public final class ApiServer implements AutoCloseable {
                 case "/maven-evidence.js" -> "web/maven-evidence.js";
                 case "/evidence-review.js" -> "web/evidence-review.js";
                 case "/access.js" -> "web/access.js";
+                case "/locale-fr.js" -> "web/locale-fr.js";
                 case "/styles.css" -> "web/styles.css";
                 case "/sample" -> "samples/demo-sbom.json";
                 default -> "";
