@@ -55,6 +55,30 @@ public final class HtmlReport {
         }
         b.append("<p class='muted'>Ces compteurs portent seulement sur l'inventaire SBOM et les recherches OSV. ")
                 .append("Ils ne garantissent pas l'exhaustivité du SBOM, l'absence de failles ni l'exploitabilité ou la correction des avis.</p>");
+        b.append("<h2>Dépendances non interrogées par OSV — diagnostic V1.4</h2>");
+        var diagnostics = scan.osvDiagnostics();
+        if (!diagnostics.available()) {
+            b.append("<div class='notice'>Motifs indisponibles pour ce rapport historique. Les raisons ne peuvent pas être reconstituées à partir des seuls compteurs.</div>");
+        } else if (diagnostics.gaps().isEmpty()) {
+            b.append("<p>Aucune entrée non interrogée enregistrée dans ce diagnostic. Cela ne garantit ni l'exhaustivité du SBOM ni la complétude des métadonnées des avis.</p>");
+        } else {
+            var gaps = diagnostics.gaps();
+            b.append("<p>").append(gaps.size()).append(" entrée(s) non interrogée(s). ")
+                    .append("Motifs déduits des vérifications effectuées au moment du scan, sans inférence sur leur sécurité.</p>")
+                    .append("<table><thead><tr><th>Entrée SBOM</th><th>Composant et version</th><th>Motif</th><th>Action recommandée</th></tr></thead><tbody>");
+            int display = Math.min(100, gaps.size());
+            for (int i = 0; i < display; i++) {
+                var gap = gaps.get(i);
+                b.append("<tr><td>").append(gap.index() + 1).append("</td><td>")
+                        .append(escape(gap.component())).append(" @ ").append(escape(gap.version()))
+                        .append("</td><td>").append(escape(gap.title()))
+                        .append("</td><td>").append(escape(gap.action())).append("</td></tr>");
+            }
+            b.append("</tbody></table>");
+            if (gaps.size() > display)
+                b.append("<p class='notice'>Aperçu de ").append(display).append(" / ").append(gaps.size())
+                        .append(" entrées : exporter le CSV des dépendances non interrogées pour la liste complète.</p>");
+        }
         b.append("<h2>Plan d'action proposé</h2><ol>");
         for (String rec : scan.recommendations()) b.append("<li>").append(escape(rec)).append("</li>");
         b.append("</ol><h2>Plan de migration séquencé</h2><table><thead><tr><th>Étape</th><th>Action</th><th>Justification</th><th>Critère de vérification</th></tr></thead><tbody>");
