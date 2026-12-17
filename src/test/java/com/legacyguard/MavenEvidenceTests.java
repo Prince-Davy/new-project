@@ -158,6 +158,23 @@ public final class MavenEvidenceTests {
             ok(Boolean.TRUE.equals(audit.get("issuesTruncated")),"preview must signal truncation");
             ok(Json.array(audit.get("issues")).size()==120,"preview must cap at 120 rows");
         });
+        test("V1.5 bounds SBOM version variants retained per issue",()->{
+            var versions=new java.util.ArrayList<Object>();
+            for(int i=0;i<80;i++)
+                versions.add(Map.of("group","example","name","lib","version","1."+i,
+                        "purl","pkg:maven/example/lib@1."+i));
+            var scan=Map.<String,Object>of("project","app","components",versions);
+            var tree=Map.of("groupId","example","artifactId","app","version","1",
+                    "children",List.of(Map.of("groupId","example","artifactId","lib",
+                            "version","9.99","scope","runtime","children",List.of())));
+            var audit=Json.object(MavenEvidence.analyze(scan,Map.of("dependencyTree",tree)).get("inventoryReconciliation"));
+            var stats=Json.object(audit.get("summary"));
+            ok(stats.get("versionDrifts").equals(1),"tree version mismatch must remain counted");
+            ok(stats.get("sbomOnlyEntries").equals(80),"every distinct SBOM version remains counted");
+            var issue=Json.object(Json.array(audit.get("issues")).get(0));
+            ok(Json.array(issue.get("sbomVersions")).size()==8,"only eight variant versions may be retained");
+            ok(issue.get("extraSbomVersions").equals(72),"truncated variant count must be explicit");
+        });
         test("V1.5 sample graph-demo reconciles without mutating V0.6 counts",()->{
             try {
                 var demo=Json.object(Json.parse(Files.readString(Path.of("samples/graph-demo-sbom.json"))));
