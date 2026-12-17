@@ -1,3 +1,11 @@
+## 1.6.0 — Contrôle d'identité des preuves Maven et empreintes de contenu
+
+- Comparaison du projet sélectionné et de l'artifactId racine de l'arbre Maven lors de chaque importation ; refus serveur par défaut si noms différents.
+- Dérogation multi-module possible uniquement après confirmation et justification explicites enregistrées.
+- Empreintes SHA-256 locales des contenus Maven reçus, racine du module, révision Git déclarative facultative et absence explicite d'attestation.
+- Alerte renforcée sur les comparaisons historiques entre projets différents, sans modifier les rapports sauvegardés.
+- Tests API Java et frontend ; mise en garde sur les limites d'authenticité et guide d'utilisation.
+
 ## 1.5.0 — Concordance bidirectionnelle des inventaires Maven et SBOM
 
 - Ajout d'une réconciliation conservatrice `inventoryReconciliation` aux diagnostics Maven : correspondances exactes, absences côté SBOM, dérives de version et entrées présentes uniquement dans le SBOM.

@@ -176,3 +176,14 @@ button:disabled{opacity:.5;cursor:not-allowed!important}
 .maven-v15-issues summary{cursor:pointer;color:#c9b8ff;font-size:12px;font-weight:650}
 .maven-v15-issues .recs{max-height:460px;overflow:auto;overflow-wrap:anywhere;padding-right:10px}
 .maven-v15-issues .recs li{font-size:12px;line-height:1.7;margin-bottom:10px}
+
+/* V1.6: required acknowledgement of cross-module imports and local content trace. */
+.maven-mismatch-note,.maven-identity-warning{padding:10px 12px;border:1px solid #a87b45;background:#30271f;color:#f0d7b4;border-radius:8px;font-size:12px;line-height:1.6}
+.maven-mismatch-note[hidden]{display:none}
+.maven-mismatch-approval{display:flex;align-items:flex-start;gap:8px;font-size:12px;line-height:1.6;color:#d9def0;padding:8px 0}
+.maven-mismatch-approval input[type=checkbox]{margin-top:4px;accent-color:#927bdf}
+.maven-evidence-panel input[type=text]{box-sizing:border-box;display:block;width:100%;margin-top:8px;background:#1a2539;color:#edf2fc;border:1px solid #485c79;border-radius:8px;padding:10px}
+.maven-import-trace{border:1px solid #344562;border-radius:9px;padding:14px;margin-top:16px;background:#172238}
+.maven-import-trace h4{margin-top:0}
+.maven-import-trace p{font-size:12px;line-height:1.6;overflow-wrap:anywhere}
+.maven-trace-hash{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px!important;color:#c7d7e9;word-break:break-all}

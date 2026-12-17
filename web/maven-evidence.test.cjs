@@ -50,7 +50,7 @@ test('Maven diagnosis renders human labels for version and dependencyManagement 
 });
 
 
-async function renderMavenReconciliationFixture(audit) {
+async function renderMavenReconciliationFixture(audit, trace) {
   const node=tag=>({tag,children:[],textContent:'',className:'',append(...kids){this.children.push(...kids);},replaceChildren(...kids){this.children=kids;}});
   const panel=node('div');
   const section={isConnected:true,querySelector(q){
@@ -62,6 +62,7 @@ async function renderMavenReconciliationFixture(audit) {
     summary:{uniqueResolvedEntries:2,matchedSbom:1,versionMismatches:1,missingFromSbom:0,managedVersionDifferences:0},
     components:[],warnings:[]};
   if(audit !== undefined) result.inventoryReconciliation=audit;
+  if(trace !== undefined) result.importTrace=trace;
   const dom={getElementById:()=>detail,createElement:node};
   const isolate=vm.createContext({window:{},document:dom,
     fetch:async()=>({ok:true,status:200,json:async()=>result}),encodeURIComponent,Blob});
@@ -120,4 +121,66 @@ test('V1.5 renders untrusted component names as text nodes, not HTML',async()=>{
   assert.match(r.text,/<img src=x onerror=alert\(1\)>/);
   function traverse(n){return [n,...(n.children||[]).flatMap(traverse)];}
   assert.equal(traverse(r.panel).filter(n=>n.tag==='img').length,0);
+});
+
+test('V1.6 marks historical cross-project comparison as uncertain', async()=>{
+  const audit={status:'GAPS_FOUND',summary:{resolvedTreeEntries:5,sbomMavenEntries:5,exactMatches:0,
+    treeMissingFromSbom:5,versionDrifts:0,sbomOnlyEntries:5,issueCount:10},
+    context:{projectNameConsistency:'REVIEW'},issues:[]};
+  const r=await renderMavenReconciliationFixture(audit);
+  assert.match(r.text,/les noms du rapport SBOM et de l’arbre Maven sont différents/);
+  assert.match(r.text,/deux projets distincts/);
+});
+
+test('V1.6 shows local artifact SHA-256 content fingerprints as unverified, not as attestation',async()=>{
+  const trace={scanProject:'graph-demo',mavenRoot:'example:graph-demo',mavenRootVersion:'1.0',
+    dependencyTreeContentSha256:'a'.repeat(64),effectivePomTextSha256:'b'.repeat(64),
+    declaredGitCommit:'abcdef123456',crossModuleAcknowledged:false,
+    artifactOriginVerified:false,sameRevisionVerified:false};
+  const r=await renderMavenReconciliationFixture(undefined,trace);
+  assert.match(r.text,/Traçabilité des artefacts importés/);
+  assert.match(r.text,/example:graph-demo/);
+  assert.match(r.text,/Commit Git déclaré par l’utilisateur \(non vérifié\)/);
+  assert.match(r.text,/pas l’authenticité des fichiers/);
+  assert.match(r.text,/a{64}/);
+  assert.match(r.text,/b{64}/);
+});
+
+test('V1.6 UI blocks mismatched tree until explicit explanation, then sends audited override',async()=>{
+  const node=tag=>({tag,children:[],textContent:'',className:'',append(...kids){this.children.push(...kids);},replaceChildren(...kids){this.children=kids;}});
+  const panel=node('div'), status=node('div'), notice={hidden:true,textContent:''};
+  const ack={checked:false}, reason={value:''}, commit={value:'abcdef1234567'};
+  const treeFile={size:200,text:async()=>JSON.stringify({groupId:'example',artifactId:'graph-demo',version:'1.0',children:[]})};
+  const action={disabled:false,handler:null,addEventListener(ev,fn){if(ev==='click')this.handler=fn;}};
+  const section={isConnected:true,querySelector(q){
+    return ({
+      '.maven-result':panel,'.maven-import-button':action,'.maven-import-status':status,
+      '.maven-tree-file':{files:[treeFile]},'.maven-pom-file':{files:[]},
+      '.maven-mismatch-note':notice,'.maven-mismatch-ack':ack,
+      '.maven-mismatch-reason':reason,'.maven-git-commit':commit
+    })[q]||null;
+  }};
+  const detail={querySelector(q){return q==='.detail-body'?node('div'):q==='#maven-evidence-v06'?section:null;}};
+  const outgoing=[];
+  const fetch=async(url, options)=>{
+    if(!options) return {ok:true,status:200,json:async()=>({status:'NOT_IMPORTED'})};
+    outgoing.push(JSON.parse(options.body));
+    return {ok:true,status:200,json:async()=>({status:'TREE_ONLY',summary:{},components:[],warnings:[]})};
+  };
+  const ctx=vm.createContext({window:{},document:{getElementById:()=>detail,createElement:node},
+    fetch,encodeURIComponent,Blob});
+  vm.runInContext(source,ctx);
+  await ctx.window.LegacyGuardMavenEvidence.mount('123','legacy-payment-api');
+  await action.handler();
+  assert.equal(outgoing.length,0,'unauthorized comparison must not be posted');
+  assert.equal(notice.hidden,false);
+  assert.match(notice.textContent,/legacy-payment-api/);
+  assert.match(status.textContent,/Confirmez le cas multi-module/);
+  ack.checked=true;
+  reason.value='Sous-module réellement lié au même dépôt et même commit.';
+  await action.handler();
+  assert.equal(outgoing.length,1);
+  assert.equal(outgoing[0].acknowledgeProjectMismatch,true);
+  assert.equal(outgoing[0].projectMismatchReason,reason.value);
+  assert.equal(outgoing[0].declaredGitCommit,commit.value);
 });

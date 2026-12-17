@@ -1,8 +1,16 @@
-# LegacyGuard v1.5.0 — rapprochement des inventaires Maven et SBOM
+# LegacyGuard v1.6.0 — traçabilité Maven et protection contre les imports entre projets
 
 **Java 21, zero external runtime dependencies, local web dashboard.** Import CycloneDX JSON SBOMs, optionally query OSV for Maven advisories, inspect advisory details and source-declared severity, identify candidate fixed versions from affected Maven ranges, plan upgrades, compare consecutive checked scans, export HTML and CSV.
 
 > **Scope:** working **local prototype**, not a production SaaS, vulnerability verification, exploitability assessment or compliance certificate. The service binds to **127.0.0.1 only**, uses **ephemeral local role codes (not enterprise identity)**, and must NEVER be exposed to the Internet or another computer. Existing v0.1 scan files remain readable.
+
+## V1.6.0 — Vérifier l'identité des fichiers Maven importés
+
+- Une importation dont le nom de projet du rapport CycloneDX diffère de l'`artifactId` racine Maven est **bloquée par défaut côté serveur**. Pour un cas multi-module légitime, la confirmation et la justification explicites (12–240 caractères) sont enregistrées.
+- Des empreintes SHA-256 du **contenu JSON ressérialisé par LegacyGuard** et du texte du POM fourni (si présent) sont stockées avec le résultat dérivé, de même qu'un SHA Git facultatif **déclaré mais non vérifié**. Cela n'atteste aucune provenance ni révision commune.
+- Les anciens diagnostics restent lisibles. Un résultat antérieur avec des noms de projets différents affiche une mise en garde renforcée ; rien n'est effacé ou corrigé sans réimportation volontaire.
+
+[Guide V1.6 et reproduction de l'erreur d'association de projets](docs/MAVEN_EVIDENCE_V16.md).
 
 ## V1.5.0 — Concordance Maven ↔ CycloneDX
 

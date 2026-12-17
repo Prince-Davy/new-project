@@ -74,6 +74,9 @@
     const identity = context.projectNameConsistency === 'MATCH' ? 'Noms de projets concordants'
       : context.projectNameConsistency === 'REVIEW' ? 'Noms de projets différents : vérifier le module'
       : 'Identité des modules non déterminée';
+    if (context.projectNameConsistency === 'REVIEW') {
+      area.append(text('p','Attention : les noms du rapport SBOM et de l’arbre Maven sont différents. Les chiffres peuvent comparer deux projets distincts ; vérifiez les artefacts avant toute conclusion.', 'maven-identity-warning'));
+    }
     area.append(text('p',identity+' · Composants explicitement non-Maven exclus : '+(s.nonMavenExcluded ?? 0)
       +' · PURL Maven manquants : '+(s.assumedMavenWithoutPurl ?? 0)+' · Entrées SBOM incomplètes : '
       +((Number(s.missingCoordinates)||0)+(Number(s.missingVersions)||0))+'.', 'vuln-hint'));
@@ -133,6 +136,21 @@
     details.append(ul);
     panel.append(details);
     renderReconciliation(panel, data.inventoryReconciliation);
+    const trace=data.importTrace;
+    if (trace && typeof trace==='object') {
+      const t=document.createElement('section');t.className='maven-import-trace';
+      t.append(text('h4','Traçabilité des artefacts importés · V1.6', 'detail-subheading'));
+      t.append(text('p','Arbre Maven : '+(trace.mavenRoot || 'inconnu')+' @ '+(trace.mavenRootVersion || '?')+
+        ' · Projet SBOM : '+(trace.scanProject || 'inconnu')+'.','vuln-hint'));
+      t.append(text('p','Empreinte SHA-256 du contenu JSON reçu : '+(trace.dependencyTreeContentSha256 || 'indisponible')+
+        ' · Empreinte du texte POM reçu : '+(trace.effectivePomTextSha256 || 'POM absent')+'.','maven-trace-hash'));
+      if (trace.declaredGitCommit)
+        t.append(text('p','Commit Git déclaré par l’utilisateur (non vérifié) : '+trace.declaredGitCommit,'vuln-hint'));
+      if (trace.crossModuleAcknowledged)
+        t.append(text('p','Différence de module explicitement acceptée : '+(trace.crossModuleReason || 'motif manquant'), 'maven-identity-warning'));
+      t.append(text('p','Ces empreintes attestent uniquement le contenu reçu localement, pas l’authenticité des fichiers ni leur provenance Git. Aucune révision commune n’est vérifiée.','risk-caveat'));
+      panel.append(t);
+    }
     if (data.componentsTruncated || issues.length > 60) panel.append(text('p','Aperçu limité : consultez les statistiques complètes et le périmètre du fichier source.','vuln-hint'));
     for (const warning of (Array.isArray(data.warnings)?data.warnings:[]).slice(0,4))
       panel.append(text('p',warningText(warning),'vuln-hint'));
@@ -144,7 +162,7 @@
     if(!response.ok) throw new Error(body.error||`HTTP ${response.status}`);
     return body;
   }
-  async function mount(id) {
+  async function mount(id, scanProject = "") {
     const detail=document.getElementById('detail-panel');
     if(!detail) return;
     const body=detail.querySelector('.detail-body');
@@ -154,10 +172,15 @@
       section=document.createElement('section');
       section.id=sectionId;
       section.className='maven-evidence-panel';
-      section.innerHTML=`<h4 class="detail-subheading">Diagnostic Maven V0.6 / V1.5</h4>
+      section.innerHTML=`<h4 class="detail-subheading">Diagnostic Maven V0.6 / V1.5 / V1.6</h4>
         <p class="vuln-hint">Importez des sorties Maven générées depuis le même projet, module et profil que le SBOM. Aucun plugin Maven n'est exécuté par LegacyGuard. Les informations sont locales et ne prouvent pas la compatibilité des correctifs.</p>
         <label class="maven-file-label">Arbre résolu (JSON requis) <input type="file" class="maven-tree-file" accept=".json,application/json"></label>
         <label class="maven-file-label">POM effectif (XML facultatif) <input type="file" class="maven-pom-file" accept=".xml,application/xml,text/xml"></label>
+        <label class="maven-file-label">Commit Git déclaré (facultatif, non vérifié) <input type="text" class="maven-git-commit" maxlength="40" placeholder="SHA Git de 7 à 40 caractères"></label>
+        <div class="maven-mismatch-note" hidden role="alert"></div>
+        <label class="maven-mismatch-approval"><input type="checkbox" class="maven-mismatch-ack"> J'ai vérifié qu'il s'agit d'un cas multi-module légitime et j'accepte explicitement cette comparaison si les noms des projets diffèrent.</label>
+        <label class="maven-file-label">Justification d'une comparaison entre modules différents (12 à 240 caractères)
+          <input type="text" class="maven-mismatch-reason" maxlength="240" placeholder="Ex. Sous-module Maven du même projet et de la même révision"></label>
         <button type="button" class="maven-import-button">Importer le diagnostic Maven</button>
         <div class="maven-import-status" role="status" aria-live="polite"></div>
         <div class="maven-result"></div>`;
@@ -176,11 +199,30 @@
       if(!tree){status.textContent='Choisissez un fichier dependency-tree.json.';return;}
       if(tree.size>LIMIT||pom?.size>LIMIT){status.textContent='Fichier trop volumineux (2 Mio au maximum pour la requête).';return;}
       action.disabled=true;
-      status.textContent='Import du diagnostic en cours…';
+      status.textContent='Vérification du périmètre Maven…';
       try {
         const source=JSON.parse(await tree.text());
         if(!source || typeof source!=='object' || Array.isArray(source)) throw new Error('Arbre Maven JSON invalide.');
-        const payload=JSON.stringify({dependencyTree:source, effectivePom:pom?await pom.text():''});
+        const artifact=String(source.artifactId || '').trim();
+        const project=String(scanProject || '').trim();
+        const mismatched=project && project!=='Imported SBOM' && artifact &&
+          project.toLocaleLowerCase('fr-FR')!==artifact.toLocaleLowerCase('fr-FR');
+        const notice=section.querySelector('.maven-mismatch-note');
+        if (notice) {
+          notice.hidden=!mismatched;
+          if(mismatched) notice.textContent='Projet SBOM « '+project+' » ≠ module Maven « '+artifact+' ». Import bloqué par défaut : vérifier les fichiers ou justifier explicitement le cas multi-module.';
+        }
+        const ack=section.querySelector('.maven-mismatch-ack')?.checked === true;
+        const reason=String(section.querySelector('.maven-mismatch-reason')?.value || '').trim();
+        if (mismatched && (!ack || reason.length<12 || reason.length>240))
+          throw new Error('Les noms des projets diffèrent. Confirmez le cas multi-module et indiquez une justification de 12 à 240 caractères.');
+        const gitCommit=String(section.querySelector('.maven-git-commit')?.value || '').trim();
+        if(gitCommit && !/^[a-fA-F0-9]{7,40}$/.test(gitCommit))
+          throw new Error('SHA Git invalide : 7 à 40 caractères hexadécimaux attendus.');
+        const payload=JSON.stringify({dependencyTree:source, effectivePom:pom?await pom.text():'',
+          declaredGitCommit:gitCommit,
+          ...(mismatched?{acknowledgeProjectMismatch:true, projectMismatchReason:reason}:{})});
+        status.textContent='Import du diagnostic en cours…';
         if(new Blob([payload]).size>LIMIT) throw new Error('L’ensemble des fichiers dépasse 2 Mio.');
         const options={method:'POST',headers:{'Content-Type':'application/json'},body:payload};
         const response=await fetch(`${api}/${encodeURIComponent(id)}/maven-evidence`,window.LegacyGuardAuth?window.LegacyGuardAuth.withAuth(options):options);

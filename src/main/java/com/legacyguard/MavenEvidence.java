@@ -1,6 +1,11 @@
 package com.legacyguard;
 
 import java.io.StringReader;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
+import java.util.HexFormat;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -47,6 +52,25 @@ public final class MavenEvidence {
         String rootGroup = shortString(tree.get("groupId")), rootArtifact = shortString(tree.get("artifactId"));
         if (rootGroup.isBlank() || rootArtifact.isBlank())
             throw new IllegalArgumentException("Maven dependency tree root must have groupId and artifactId");
+        // Project/module names alone are not proof of shared provenance. If clearly different,
+        // refuse to store a misleading comparison until the operator explicitly acknowledges it.
+        String scanProject = Json.string(scan.get("project")).trim();
+        boolean namedProject = !scanProject.isBlank() && !"Imported SBOM".equals(scanProject);
+        boolean differentProject = namedProject && !scanProject.equalsIgnoreCase(rootArtifact);
+        boolean acknowledged = false;
+        String mismatchReason = "";
+        if (differentProject) {
+            acknowledged = Boolean.TRUE.equals(input.get("acknowledgeProjectMismatch"));
+            mismatchReason = Json.string(input.get("projectMismatchReason")).strip();
+            if (!acknowledged)
+                throw new IllegalArgumentException("Le projet SBOM et l'artifactId racine Maven sont différents ; "
+                        + "comparaison bloquée jusqu'à une confirmation explicite du cas multi-module.");
+            if (mismatchReason.length() < 12 || mismatchReason.length() > 240)
+                throw new IllegalArgumentException("Préciser une justification de 12 à 240 caractères pour le rapprochement de modules différents.");
+        }
+        String declaredCommit = Json.string(input.get("declaredGitCommit")).strip();
+        if (!declaredCommit.isBlank() && !declaredCommit.matches("[a-fA-F0-9]{7,40}"))
+            throw new IllegalArgumentException("Git commit déclaré : 7 à 40 caractères hexadécimaux attendus.");
         record Pending(Map<String,Object> node, String parent, int depth) {}
         ArrayDeque<Pending> queue = new ArrayDeque<>();
         for (Object child : Json.arrayOrEmpty(tree.get("children")))
@@ -118,6 +142,23 @@ public final class MavenEvidence {
         response.put("treeRoot",rootGroup+":"+rootArtifact);
         response.put("source","MAVEN_USER_GENERATED_ARTIFACTS");
         response.put("verifiedCompatibility",false);
+        // Fingerprints of the exact JSON value/XML text received by this local importer,
+        // not signed provenance nor evidence that SBOM and Maven outputs share a revision.
+        Map<String,Object> trace = new LinkedHashMap<>();
+        trace.put("scanProject",scanProject);
+        trace.put("mavenRoot",rootGroup + ":" + rootArtifact);
+        trace.put("mavenRootVersion",shortString(tree.get("version")));
+        trace.put("projectIdentity",!namedProject?"UNKNOWN":differentProject?"DIFFERENT":"NAME_MATCH");
+        trace.put("crossModuleAcknowledged",acknowledged);
+        trace.put("crossModuleReason",mismatchReason);
+        trace.put("declaredGitCommit",declaredCommit);
+        trace.put("declaredGitCommitVerified",false);
+        trace.put("dependencyTreeContentSha256",digest(Json.stringify(tree)));
+        trace.put("effectivePomTextSha256",pom.isBlank()?"":digest(pom));
+        trace.put("importedAt",Instant.now().toString());
+        trace.put("artifactOriginVerified",false);
+        trace.put("sameRevisionVerified",false);
+        response.put("importTrace",trace);
         // V1.5: separate, two-way inventory observations. Existing V0.6 fields stay stable.
         response.put("inventoryReconciliation",
                 InventoryReconciliation.analyze(scan, selected, rootArtifact));
@@ -132,6 +173,15 @@ public final class MavenEvidence {
                 "Aucun build, test, rescan OSV ou controle de compatibilite de version cible n'a ete execute par LegacyGuard."
         ));
         return response;
+    }
+
+    private static String digest(String text) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(text.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 unavailable", ex);
+        }
     }
 
     private static Map<String,String> effectivePomManagement(String xml) {
