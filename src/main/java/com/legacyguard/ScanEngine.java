@@ -23,12 +23,13 @@ public final class ScanEngine {
         if (online) {
             var result = osv.check(inventory.components());
             vulnerabilities = result.vulnerabilities();
-            if (result.queried() > 0) {
-                status = result.warning().isBlank() ? "CHECKED" : "PARTIAL";
-                if (status.equals("CHECKED")) score = Math.min(100, vulnerabilities.size() * 15);
-            } else status = "PARTIAL";
+            // A successful OSV response for only a subset is not a fully checked inventory.
+            // Keep the volumetric score unavailable until every inventory entry was queried.
+            long skipped = Math.max(0, inventory.components().size() - result.queried());
+            boolean fullyChecked = result.queried() > 0 && skipped == 0 && result.warning().isBlank();
+            status = fullyChecked ? "CHECKED" : "PARTIAL";
+            if (fullyChecked) score = Math.min(100, vulnerabilities.size() * 15);
             if (!result.warning().isBlank()) warnings.add(result.warning());
-            long skipped = inventory.components().size() - result.queried();
             if (skipped > 0) warnings.add(skipped + " composants non contrôlés par OSV (coordonnées incomplètes ou non prises en charge)");
         } else warnings.add("Mode hors ligne : les vulnérabilités n’ont PAS été vérifiées. Zéro résultat ne garantit pas la sécurité.");
         warnings.add("Un inventaire de dépendances ne détecte pas les failles de logique applicative, de configuration ou d’exécution.");
