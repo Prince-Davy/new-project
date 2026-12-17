@@ -1,5 +1,5 @@
 'use strict';
-/* V1.1: localhost-only ephemeral three-role session bootstrap. No token in localStorage. */
+/* V1.2: local roles, HTTP-only session cookie and expiry-aware browser interaction. */
 (() => {
   let session = null;
   const rank = {VIEWER:0,REVIEWER:1,ADMIN:2};
@@ -27,7 +27,7 @@
     return new Promise(resolve => {
       const layer=document.createElement('div');
       layer.id='local-login-overlay'; layer.className='local-login-overlay';
-      layer.innerHTML=`<form class="local-login-card"><div class="local-login-logo">L</div><h2>LegacyGuard · accès local</h2><p>Choisissez un rôle et saisissez le code temporaire affiché dans le terminal PowerShell au démarrage.</p><label>Rôle<select name="role"><option value="VIEWER">Lecteur · consultation</option><option value="REVIEWER">Validateur · vérification des preuves</option><option value="ADMIN">Administrateur · gestion des scans</option></select></label><label>Code d’accès temporaire<input name="code" type="password" autocomplete="off" required placeholder="Code affiché dans le terminal"></label><button class="primary" type="submit">Ouvrir la session locale</button><div class="local-login-error" role="alert" aria-live="polite"></div><small>Accès valable au plus 8 heures. Aucune identité d’entreprise vérifiée. Le serveur reste exclusivement sur 127.0.0.1.</small></form>`;
+      layer.innerHTML=`<form class="local-login-card"><div class="local-login-logo">L</div><h2>LegacyGuard · accès local</h2><p>Choisissez un rôle et saisissez le code temporaire affiché dans le terminal PowerShell au démarrage.</p><label>Rôle<select name="role"><option value="VIEWER">Lecteur · consultation</option><option value="REVIEWER">Validateur · vérification des preuves</option><option value="ADMIN">Administrateur · gestion des scans</option></select></label><label>Code d’accès temporaire<input name="code" type="password" autocomplete="off" required placeholder="Code affiché dans le terminal"></label><button class="primary" type="submit">Ouvrir la session locale</button><div class="local-login-error" role="alert" aria-live="polite"></div><small>Accès limité à 8 heures, avec déconnexion après 30 minutes sans activité. Aucune identité d’entreprise vérifiée. Le serveur reste exclusivement sur 127.0.0.1.</small></form>`;
       document.body.appendChild(layer);
       const form=layer.querySelector('form'),status=layer.querySelector('.local-login-error');
       form.addEventListener('submit',async e=>{
@@ -49,10 +49,16 @@
     return loginOverlay();
   }
   async function logout() {
-    if(session) {
-      try{await fetch('/api/v1/session',withAuth({method:'DELETE'}));}catch{/* Session ends locally regardless. */}
-    }
-    session=null;window.location.reload();
+    if (!session) return;
+    const response=await fetch('/api/v1/session',withAuth({method:'DELETE'}));
+    if (!response.ok) throw new Error('Déconnexion non confirmée par le serveur ; réessayez.');
+    session=null;
+    window.location.reload();
   }
-  window.LegacyGuardAuth={start,withAuth,can,applyRoleUI,logout,getRole:()=>session?.role||null};
+  function expired() {
+    if (!session) return;
+    session=null;
+    window.location.reload();
+  }
+  window.LegacyGuardAuth={start,withAuth,can,applyRoleUI,logout,expired,getRole:()=>session?.role||null};
 })();

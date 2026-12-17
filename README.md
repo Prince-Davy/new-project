@@ -1,8 +1,17 @@
-# LegacyGuard v1.1 — local three-role access, public VM worker admission and evidence review
+# LegacyGuard v1.2 — ergonomie, messages français et sessions locales renforcées
 
 **Java 21, zero external runtime dependencies, local web dashboard.** Import CycloneDX JSON SBOMs, optionally query OSV for Maven advisories, inspect advisory details and source-declared severity, identify candidate fixed versions from affected Maven ranges, plan upgrades, compare consecutive checked scans, export HTML and CSV.
 
-> **Scope:** working **local prototype**, not a production SaaS, vulnerability verification, exploitability assessment or compliance certificate. The service binds to **127.0.0.1 only**, has **no authentication**, and must NEVER be exposed to the Internet or another computer. Existing v0.1 scan files remain readable.
+> **Scope:** working **local prototype**, not a production SaaS, vulnerability verification, exploitability assessment or compliance certificate. The service binds to **127.0.0.1 only**, uses **ephemeral local role codes (not enterprise identity)**, and must NEVER be exposed to the Internet or another computer. Existing v0.1 scan files remain readable.
+
+## V1.2 — Tableau de bord en français, rôles lisibles et sessions expirables
+
+- **Présentation** : le nom du rôle est maintenant sur une ligne distincte du badge LOCAL, menus et intitulés principaux harmonisés en français. La version d'application est **1.2.0**, tandis que les anciens modules gardent leur numéro technique.
+- **Historique préservé** : les nouveaux avertissements et recommandations sont enregistrés en français ; les messages connus des rapports anciens sont traduits **uniquement à l'écran**, sans réécriture des JSON persistés. Les messages tiers ou inconnus restent inchangés.
+- **Sessions durcies** : timeout serveur après **30 minutes d'inactivité** ou **8 heures maximum**, indépendamment de l'activité ; cookies en mémoire, en-têtes Cookie/CSRF dupliqués rejetés, rechargement sur expiration 401, déconnexion confirmée par le serveur. Les codes sont renouvelés à chaque démarrage.
+- **Portée** : application locale uniquement ; aucun SSO, signature d'artefacts, code client arbitraire ou worker cloud privé.
+
+[Guide et critères de test V1.2](docs/UX_SECURITY_V12.md).
 
 ## V1.1 — Session locale, droits et démonstration de worker VM public
 

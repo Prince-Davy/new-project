@@ -30,6 +30,10 @@ async function request(path, options = {}) {
   const response = await fetch(path, (typeof window !== 'undefined' && window.LegacyGuardAuth) ? window.LegacyGuardAuth.withAuth(options) : options);
   let body;
   try { body = await response.json(); } catch { body = {}; }
+  if (response.status === 401 && typeof window !== 'undefined' && window.LegacyGuardAuth?.expired) {
+    window.LegacyGuardAuth.expired();
+    throw new Error('Session expirée : reconnectez-vous avec un code temporaire.');
+  }
   if (!response.ok) throw new Error(body.error || `Erreur HTTP ${response.status}`);
   return body;
 }
@@ -294,7 +298,7 @@ function setup() {
     } catch (err) { showToast(err.message, true); }
     finally { button.disabled = false; button.textContent = 'Analyser le SBOM ↗'; }
   });
-  const logout = el('logout-local'); if(logout && typeof window !== 'undefined' && window.LegacyGuardAuth) logout.addEventListener('click',()=>window.LegacyGuardAuth.logout());
+  const logout = el('logout-local'); if(logout && typeof window !== 'undefined' && window.LegacyGuardAuth) logout.addEventListener('click',()=>window.LegacyGuardAuth.logout().catch(err=>showToast(err.message,true)));
   refresh();
 }
 document.addEventListener('DOMContentLoaded', () => {

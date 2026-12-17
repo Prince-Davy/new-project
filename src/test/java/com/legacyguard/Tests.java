@@ -51,7 +51,7 @@ public final class Tests {
             ok(offline.status().equals("NOT_CHECKED"), "unexpected status");
             ok(offline.riskScore() == null, "offline risk must not be a fake zero");
             ok(offline.vulnerabilities().isEmpty(), "offline findings must be empty");
-            ok(offline.warnings().stream().anyMatch(x -> x.contains("NOT checked")), "offline warning missing");
+            ok(offline.warnings().stream().anyMatch(x -> x.contains("PAS été vérifiées")), "offline warning missing");
             ok(!offline.recommendations().isEmpty(), "no recommendations");
         });
         test("HTML injection is escaped", () -> {

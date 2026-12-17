@@ -54,6 +54,7 @@
   async function get(id) {
     const response=await fetch(`${api}/${encodeURIComponent(id)}/maven-evidence`);
     const body=await response.json();
+    if(response.status===401 && window.LegacyGuardAuth?.expired)window.LegacyGuardAuth.expired();
     if(!response.ok) throw new Error(body.error||`HTTP ${response.status}`);
     return body;
   }
@@ -98,6 +99,7 @@
         const options={method:'POST',headers:{'Content-Type':'application/json'},body:payload};
         const response=await fetch(`${api}/${encodeURIComponent(id)}/maven-evidence`,window.LegacyGuardAuth?window.LegacyGuardAuth.withAuth(options):options);
         const result=await response.json();
+        if(response.status===401 && window.LegacyGuardAuth?.expired)window.LegacyGuardAuth.expired();
         if(!response.ok)throw new Error(result.error||`HTTP ${response.status}`);
         if(!section.isConnected)return;
         render(section,result);

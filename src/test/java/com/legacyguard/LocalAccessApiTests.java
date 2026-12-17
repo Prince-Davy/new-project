@@ -23,6 +23,10 @@ public final class LocalAccessApiTests {
         var res=client.send(req,HttpResponse.BodyHandlers.ofString());expect(200,res,"login "+role);
         String cookie=res.headers().firstValue("Set-Cookie").orElseThrow().split(";",2)[0];
         String csrf=Json.string(Json.object(Json.parse(res.body())).get("csrfToken"));
+        Map<String,Object> info=Json.object(Json.parse(res.body()));
+        if(((Number)info.getOrDefault("idleTimeoutMinutes",0)).intValue()!=30
+            || ((Number)info.getOrDefault("absoluteTimeoutHours",0)).intValue()!=8)
+            throw new AssertionError("Session expiration metadata missing");
         return new Session(cookie,csrf,role.name());
     }
     static HttpRequest.Builder req(String base,Session session,String path){return HttpRequest.newBuilder(URI.create(base+path))
@@ -61,6 +65,13 @@ public final class LocalAccessApiTests {
                     .header("Origin","https://evil.example").header("Cookie",admin.cookie())
                     .header("X-CSRF-Token",admin.csrf()).header("Content-Type","application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(sample)).build(),HttpResponse.BodyHandlers.ofString()),"origin mismatch");
+            expect(403,client.send(HttpRequest.newBuilder(URI.create(base+"/api/v1/scans"))
+                    .header("Cookie",admin.cookie()).header("Origin",base).header("X-CSRF-Token",admin.csrf())
+                    .header("X-CSRF-Token",admin.csrf()).header("Content-Type","application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(sample)).build(),HttpResponse.BodyHandlers.ofString()),"duplicate csrf rejected");
+            expect(401,client.send(HttpRequest.newBuilder(URI.create(base+"/api/v1/scans"))
+                    .header("Cookie",admin.cookie()).header("Cookie",admin.cookie()).GET()
+                    .build(),HttpResponse.BodyHandlers.ofString()),"duplicate session cookie rejected");
             var created=client.send(target.POST(HttpRequest.BodyPublishers.ofString(sample)).build(),HttpResponse.BodyHandlers.ofString());
             expect(201,created,"admin scan creation");
             String id=Json.string(Json.object(Json.parse(created.body())).get("id"));

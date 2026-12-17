@@ -8,9 +8,12 @@ import java.time.Duration;
 import java.util.Base64;
 import java.util.EnumMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongSupplier;
 
-/** Ephemeral localhost-only access control: no disk passwords or customer identities. */
+/** Ephemeral localhost-only access: possession codes are NOT business identities. */
 final class LocalAccess {
     enum Role { VIEWER, REVIEWER, ADMIN;
         static Role read(String value) {
@@ -19,27 +22,38 @@ final class LocalAccess {
         }
         boolean allows(Role required) { return ordinal() >= required.ordinal(); }
     }
-    record Session(String token, String csrf, Role role, long expiresAt) { }
+    record Session(String token, String csrf, Role role, long expiresAt, AtomicLong lastActivityAt) { }
     private static final long SESSION_MS = Duration.ofHours(8).toMillis();
+    private static final long IDLE_MS = Duration.ofMinutes(30).toMillis();
     private static final int MAX_SESSIONS = 128;
     private final SecureRandom rng = new SecureRandom();
     private final Map<Role,String> codes = new EnumMap<>(Role.class);
     private final ConcurrentHashMap<String,Session> sessions = new ConcurrentHashMap<>();
+    private final LongSupplier clock;
     private int failedLogins;
-    private long failureWindowStart = System.currentTimeMillis();
+    private long failureWindowStart;
 
-    LocalAccess() { for (Role role : Role.values()) codes.put(role, random(24)); }
+    LocalAccess() { this(System::currentTimeMillis); }
+    /** Clock injection is test-only; timeouts remain entirely server-enforced. */
+    LocalAccess(LongSupplier clock) {
+        this.clock = Objects.requireNonNull(clock);
+        this.failureWindowStart = clock.getAsLong();
+        for (Role role : Role.values()) codes.put(role, random(24));
+    }
     private String random(int n) { byte[] bytes = new byte[n]; rng.nextBytes(bytes); return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes); }
-    String consoleHelp() { return "\nLegacyGuard V1.1 : acces local temporaire (8 h max, renouvele au redemarrage).\n"
-         + "VISITEUR : " + codes.get(Role.VIEWER) + "\n"
+    String consoleHelp() { return "\nLegacyGuard V1.2 : acces local temporaire (8 h max, 30 min d'inactivite).\n"
+         + "LECTEUR : " + codes.get(Role.VIEWER) + "\n"
          + "VALIDATEUR : " + codes.get(Role.REVIEWER) + "\n"
          + "ADMIN : " + codes.get(Role.ADMIN) + "\n"
          + "Ces codes restent sur cet ordinateur ; ne pas partager le terminal.\n"; }
-    // Used by local HTTP integration tests, not exposed by any HTTP endpoint.
-    String testCode(Role role) { return codes.get(role); }
+    String testCode(Role role) { return codes.get(role); } // Not an HTTP endpoint.
+
     synchronized Session signIn(String requested, String code) {
-        long now = System.currentTimeMillis();
-        if (now - failureWindowStart >= 60_000L) { failureWindowStart = now; failedLogins = 0; }
+        long now = clock.getAsLong();
+        if (now - failureWindowStart >= 60_000L || now < failureWindowStart) {
+            failureWindowStart = now;
+            failedLogins = 0;
+        }
         if (failedLogins >= 10) throw new IllegalArgumentException("Too many login attempts; try later");
         Role role;
         try { role = Role.read(requested); }
@@ -49,14 +63,19 @@ final class LocalAccess {
             failedLogins++; throw new IllegalArgumentException("Invalid credentials");
         }
         failedLogins = 0;
-        sessions.entrySet().removeIf(entry -> entry.getValue().expiresAt() < now);
+        sessions.entrySet().removeIf(entry -> expired(entry.getValue(),now));
         if (sessions.size() >= MAX_SESSIONS) throw new IllegalArgumentException("Session capacity exceeded");
-        Session session = new Session(random(32),random(24),role,now + SESSION_MS);
+        Session session = new Session(random(32),random(24),role,now + SESSION_MS,new AtomicLong(now));
         sessions.put(session.token(),session);
         return session;
     }
+    private static boolean expired(Session session, long now) {
+        return now >= session.expiresAt() || now - session.lastActivityAt().get() >= IDLE_MS;
+    }
     Session current(HttpExchange exchange) {
-        String cookie = exchange.getRequestHeaders().getFirst("Cookie");
+        var headers = exchange.getRequestHeaders().get("Cookie");
+        if (headers == null || headers.size() != 1) return null;
+        String cookie = headers.get(0);
         if (cookie == null || cookie.length() > 4096) return null;
         String token = null;
         for (String part : cookie.split(";")) {
@@ -66,9 +85,15 @@ final class LocalAccess {
                 token = trimmed.substring("LG_SESSION=".length());
             }
         }
-        if (token == null || token.length() != 43) return null;
+        if (token == null || !token.matches("[A-Za-z0-9_-]{43}")) return null;
         Session session = sessions.get(token);
-        if (session != null && session.expiresAt() <= System.currentTimeMillis()) { sessions.remove(token); return null; }
+        if (session == null) return null;
+        long now = clock.getAsLong();
+        if (expired(session,now)) {
+            sessions.remove(token,session);
+            return null;
+        }
+        session.lastActivityAt().accumulateAndGet(now,Math::max);
         return session;
     }
     void signOut(Session session) { if(session != null) sessions.remove(session.token()); }
@@ -79,8 +104,10 @@ final class LocalAccess {
         return origins != null && origins.size() == 1 && ("http://127.0.0.1:"+port).equals(origins.get(0));
     }
     static boolean csrf(HttpExchange x, Session session) {
-        String supplied=x.getRequestHeaders().getFirst("X-CSRF-Token");
-        return supplied != null && supplied.length() == 32 &&
+        var headers=x.getRequestHeaders().get("X-CSRF-Token");
+        if (headers == null || headers.size() != 1) return false;
+        String supplied=headers.get(0);
+        return supplied != null && supplied.matches("[A-Za-z0-9_-]{32}") &&
             MessageDigest.isEqual(supplied.getBytes(StandardCharsets.UTF_8),session.csrf().getBytes(StandardCharsets.UTF_8));
     }
 }

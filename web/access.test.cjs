@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const {test} = require('node:test');
 const source = fs.readFileSync(__dirname + '/access.js','utf8');
 
-function context(role) {
+function context(role, {logoutFails=false}={}) {
   const requests=[];
   const ctx=vm.createContext({
     window:{location:{reload(){ requests.push('reload'); }}},
@@ -13,6 +13,7 @@ function context(role) {
     fetch:async (url,options={})=>{
       requests.push({url,options});
       if(url==='/api/v1/session' && (!options.method||options.method==='GET'))return {ok:true,json:async()=>({role,csrfToken:'x'.repeat(32)})};
+      if(url==='/api/v1/session' && options.method==='DELETE' && logoutFails)return {ok:false,status:500,json:async()=>({error:'error'})};
       return {ok:true,json:async()=>({authenticated:false})};
     }
   });
@@ -51,4 +52,18 @@ test('reviewer cannot administer and admin can perform all roles',async()=>{
   assert.equal(admin.requests.at(-2).options.method,'DELETE');
   assert.equal(admin.requests.at(-2).options.headers['X-CSRF-Token'],'x'.repeat(32));
   assert.equal(admin.requests.at(-1),'reload');
+});
+test('server-side logout error must not falsely invalidate the UI session',async()=>{
+  const {api,requests}=context('ADMIN',{logoutFails:true});
+  await api.start();
+  await assert.rejects(api.logout(),/Déconnexion non confirmée/);
+  assert.equal(api.can('ADMIN'),true);
+  assert.notEqual(requests.at(-1),'reload');
+});
+test('expired session clears local role and reloads for a fresh login',async()=>{
+  const {api,requests}=context('REVIEWER');
+  await api.start();
+  api.expired();
+  assert.equal(api.can('VIEWER'),false);
+  assert.equal(requests.at(-1),'reload');
 });

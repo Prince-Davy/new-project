@@ -2,6 +2,16 @@
 
 A fully featured commercial security product cannot safely be described as "complete" simply because its dashboard runs. The following gates must be passed before any public deployment or customer data handling.
 
+## V1.2 — Ergonomie, localisation et cycle de vie des sessions
+
+- [x] Présentation distincte du rôle et de l'espace LOCAL ; écrans principaux en français.
+- [x] Recommandations futures en français, messages historiques connus traduits seulement à l'affichage.
+- [x] Déconnexion après 30 minutes d'inactivité et durée maximale de 8 heures, appliquées côté serveur.
+- [x] Rejet des duplications d'en-têtes Cookie/CSRF et gestion du rechargement après expiration.
+- [x] Tests Java HTTP / horloge contrôlée et tests frontend.
+- [ ] Authentification SSO/OIDC entreprise et approbation par une tierce personne réelle.
+- [ ] Worker éphémère à isolation réseau auditée pour projets clients, signé et sans secrets.
+
 ## V1.1 — Local role-based access and pinned public VM demonstration
 
 - [x] Mandatory ephemeral local login with VIEWER/REVIEWER/ADMIN roles and server-side read/write separation.
