@@ -53,6 +53,29 @@ public final class MavenEvidenceTests {
             String evil="<!DOCTYPE project [<!ENTITY xxe SYSTEM \"file:///etc/passwd\">]><project><name>&xxe;</name></project>";
             reject(()->MavenEvidence.analyze(sampleScan(),Map.of("dependencyTree",Json.parse(TREE),"effectivePom",evil)));
         });
+        test("Wrong SBOM or wrapped JSON produces actionable Maven import errors",()->{
+            var sbom=Map.<String,Object>of("bomFormat","CycloneDX","components",List.of());
+            try {
+                MavenEvidence.analyze(sampleScan(),Map.of("dependencyTree",sbom));
+                throw new AssertionError("CycloneDX should not be accepted as Maven dependency tree");
+            } catch (IllegalArgumentException ex) {
+                ok(ex.getMessage().contains("CycloneDX") && ex.getMessage().contains("maven-demo-tree.json"),
+                        "SBOM error must indicate the correct Maven example");
+            }
+            try {
+                MavenEvidence.analyze(sampleScan(),Map.of("dependencyTree",Map.of("dependencyTree",Json.parse(TREE))));
+                throw new AssertionError("Wrapped JSON should not silently be treated as a Maven tree");
+            } catch (IllegalArgumentException ex) {
+                ok(ex.getMessage().contains("encapsulé"), "wrapped JSON must explain how to fix the format");
+            }
+            try {
+                MavenEvidence.analyze(sampleScan(),Map.of("dependencyTree",Map.of("groupId","example","children",List.of())));
+                throw new AssertionError("Missing artifactId should be rejected");
+            } catch (IllegalArgumentException ex) {
+                ok(ex.getMessage().contains("artifactId") && ex.getMessage().contains("racine"),
+                        "missing root field must be named");
+            }
+        });
         test("Reject malformed tree and excessive depth",()->{
             reject(()->MavenEvidence.analyze(sampleScan(),Map.of("dependencyTree",Map.of("children",List.of()))));
             reject(()->MavenEvidence.analyze(sampleScan(),Map.of("dependencyTree",Map.of("groupId","g","artifactId","a","children",List.of(Map.of("groupId","g","artifactId","x"))))));
