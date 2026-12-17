@@ -87,6 +87,92 @@ public final class MavenEvidenceTests {
                 ok(stats.get("managedVersionDifferences").equals(1),"fixture management override");
             } catch(java.io.IOException e) { throw new RuntimeException(e); }
         });
+        test("V1.5 sees both missing resolved dependencies and SBOM-only versions",()->{
+            var analysis=MavenEvidence.analyze(sampleScan(),Map.of("dependencyTree",Json.parse(TREE),"effectivePom",POM));
+            var audit=Json.object(analysis.get("inventoryReconciliation"));
+            var stats=Json.object(audit.get("summary"));
+            ok("GAPS_FOUND".equals(audit.get("status")),"gaps must be visible");
+            ok(stats.get("resolvedTreeEntries").equals(3),"three resolved packages");
+            ok(stats.get("exactMatches").equals(1),"one exact package");
+            ok(stats.get("versionDrifts").equals(1),"one drift");
+            ok(stats.get("treeMissingFromSbom").equals(1),"one Maven-only entry");
+            ok(stats.get("sbomOnlyEntries").equals(2),"two SBOM versions not found in tree");
+            ok(!Boolean.TRUE.equals(audit.get("verified")),"comparison cannot attest build provenance");
+            var context=Json.object(audit.get("context"));
+            ok("MATCH".equals(context.get("projectNameConsistency")),"same apparent module name");
+            ok(!Boolean.TRUE.equals(context.get("sameRevisionVerified")),"no SHA proof in supplied artifacts");
+        });
+        test("V1.5 reports observed alignment without claiming validated build or security",()->{
+            var scan=Map.<String,Object>of("project","app","components",List.of(
+                    Map.of("group","example","name","lib","version","1.0",
+                            "purl","pkg:maven/example/lib@1.0")));
+            var tree=Map.of("groupId","example","artifactId","app","version","1",
+                    "children",List.of(Map.of("groupId","example","artifactId","lib",
+                            "version","1.0","scope","compile","children",List.of())));
+            var audit=Json.object(MavenEvidence.analyze(scan,Map.of("dependencyTree",tree)).get("inventoryReconciliation"));
+            ok("NO_GAPS_OBSERVED".equals(audit.get("status")),"exact matching files should show no observed gaps");
+            ok(Json.array(audit.get("issues")).isEmpty(),"no issues expected");
+            var context=Json.object(audit.get("context"));
+            ok(!Boolean.TRUE.equals(context.get("buildProvenanceAttested")),"user files cannot attest provenance");
+            ok(!Boolean.TRUE.equals(context.get("sameModuleProfilesScopesVerified")),"scope is not verified");
+            scan=Map.<String,Object>of("project","other-module","components",
+                    List.of(Map.of("group","example","name","lib","version","1.0","purl","pkg:maven/example/lib@1.0")));
+            audit=Json.object(MavenEvidence.analyze(scan,Map.of("dependencyTree",tree)).get("inventoryReconciliation"));
+            ok("CONTEXT_REVIEW".equals(audit.get("status")),"different root identity needs context review");
+            ok("REVIEW".equals(Json.object(audit.get("context")).get("projectNameConsistency")),"root mismatch must be explicit");
+        });
+        test("V1.5 excludes non-Maven SBOM entries from Maven inventory comparison",()->{
+            var scan=Map.<String,Object>of("project","app","components",List.of(
+                    Map.of("group","example","name","lib","version","1.0","purl","pkg:maven/example/lib@1.0"),
+                    Map.of("group","example","name","py-lib","version","9.0","purl","pkg:pypi/py-lib@9.0"),
+                    Map.of("group","example","name","unknown-lib","version","1.0"),
+                    Map.of("name","no-group","version","1.0"),
+                    Map.of("group","example","name","no-version","version","")));
+            var tree=Map.of("groupId","example","artifactId","app","version","1",
+                    "children",List.of(Map.of("groupId","example","artifactId","lib",
+                            "version","1.0","scope","test","children",List.of())));
+            var audit=Json.object(MavenEvidence.analyze(scan,Map.of("dependencyTree",tree)).get("inventoryReconciliation"));
+            var summary=Json.object(audit.get("summary"));
+            ok(summary.get("nonMavenExcluded").equals(1),"explicit non-Maven package must be excluded");
+            ok(summary.get("assumedMavenWithoutPurl").equals(1),"missing purl must be flagged as assumption");
+            ok(summary.get("missingCoordinates").equals(1),"bad group must be identified");
+            ok(summary.get("missingVersions").equals(1),"missing version must be identified");
+            ok(summary.get("testScopeTreeEntries").equals(1),"scope provenance should be visible");
+            ok(summary.get("treeMissingFromSbom").equals(0),"all tree packages are represented");
+            ok(summary.get("sbomOnlyEntries").equals(1),"one assumed Maven component not present in the tree");
+        });
+        test("V1.5 preview cap does not hide total reconciliation issues",()->{
+            var children=new java.util.ArrayList<Object>();
+            var components=new java.util.ArrayList<Object>();
+            for(int i=0;i<130;i++) {
+                children.add(Map.of("groupId","g","artifactId","a"+i,"version","2.0","children",List.of()));
+                components.add(Map.of("group","g","name","a"+i,"version","1.0","purl","pkg:maven/g/a"+i+"@1.0"));
+            }
+            var tree=Map.of("groupId","g","artifactId","app","version","1","children",children);
+            var scan=Map.<String,Object>of("project","app","components",components);
+            var audit=Json.object(MavenEvidence.analyze(scan,Map.of("dependencyTree",tree)).get("inventoryReconciliation"));
+            var summary=Json.object(audit.get("summary"));
+            ok(summary.get("versionDrifts").equals(130),"all version drift observations must count");
+            ok(summary.get("sbomOnlyEntries").equals(130),"all SBOM-only counterparts must count");
+            ok(summary.get("issueCount").equals(260),"total issue count must not be truncated");
+            ok(Boolean.TRUE.equals(audit.get("issuesTruncated")),"preview must signal truncation");
+            ok(Json.array(audit.get("issues")).size()==120,"preview must cap at 120 rows");
+        });
+        test("V1.5 sample graph-demo reconciles without mutating V0.6 counts",()->{
+            try {
+                var demo=Json.object(Json.parse(Files.readString(Path.of("samples/graph-demo-sbom.json"))));
+                var tree=Json.parse(Files.readString(Path.of("samples/maven-demo-tree.json")));
+                var analysis=MavenEvidence.analyze(Map.of("project","graph-demo","components",demo.get("components")),
+                        Map.of("dependencyTree",tree));
+                var audit=Json.object(analysis.get("inventoryReconciliation"));
+                var stats=Json.object(audit.get("summary"));
+                ok(stats.get("exactMatches").equals(3),"three matches expected");
+                ok(stats.get("versionDrifts").equals(1),"one drift expected");
+                ok(stats.get("treeMissingFromSbom").equals(1),"one tree-only dependency");
+                ok(stats.get("sbomOnlyEntries").equals(2),"two SBOM-only versions");
+                ok("MATCH".equals(Json.object(audit.get("context")).get("projectNameConsistency")),"root should match");
+            } catch(java.io.IOException ex) {throw new RuntimeException(ex);}
+        });
         System.out.println("MAVEN_EVIDENCE_TESTS="+passed);
     }
 }
