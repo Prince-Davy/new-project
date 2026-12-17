@@ -38,8 +38,24 @@ public final class HtmlReport {
                 .append("<h2>Synthèse dirigeant</h2><p>Un inventaire CycloneDX a été importé. Le résultat de recherche couvre uniquement les composants Maven interrogeables et les données disponibles à la date du scan. ")
                 .append("Les correspondances OSV nécessitent une qualification humaine de leur exploitabilité et du plan de remédiation. Aucune mise à jour automatique n'a été exécutée.</p>")
                 .append("<p>Java : <strong>").append(escape(nonBlank(scan.javaVersion()))).append("</strong> · Spring Boot : <strong>")
-                .append(escape(nonBlank(scan.springBootVersion()))).append("</strong></p>")
-                .append("<h2>Plan d'action proposé</h2><ol>");
+                .append(escape(nonBlank(scan.springBootVersion()))).append("</strong></p>");
+        b.append("<h2>Couverture de la recherche OSV</h2>");
+        var coverage = scan.osvCoverage();
+        if (coverage.available()) {
+            b.append("<p><strong>").append(coverage.queried()).append(" / ")
+                    .append(coverage.total()).append("</strong> composants interrogés avec une réponse de recherche OSV complète ; ")
+                    .append(coverage.total() - coverage.queried()).append(" composant(s) non interrogé(s).</p>");
+            if ("NOT_CHECKED".equals(scan.status())) {
+                b.append("<p>Recherche OSV non demandée.</p>");
+            } else if ("PARTIAL".equals(scan.status())) {
+                b.append("<div class='notice'>Couverture partielle ou métadonnées incomplètes ; examiner les avertissements avant toute conclusion.</div>");
+            }
+        } else {
+            b.append("<div class='notice'>Couverture OSV non mesurée dans cet ancien rapport. Le statut historique ne prouve pas une vérification complète.</div>");
+        }
+        b.append("<p class='muted'>Ces compteurs portent seulement sur l'inventaire SBOM et les recherches OSV. ")
+                .append("Ils ne garantissent pas l'exhaustivité du SBOM, l'absence de failles ni l'exploitabilité ou la correction des avis.</p>");
+        b.append("<h2>Plan d'action proposé</h2><ol>");
         for (String rec : scan.recommendations()) b.append("<li>").append(escape(rec)).append("</li>");
         b.append("</ol><h2>Plan de migration séquencé</h2><table><thead><tr><th>Étape</th><th>Action</th><th>Justification</th><th>Critère de vérification</th></tr></thead><tbody>");
         for (var item : MigrationPlanner.forScan(scan)) {
