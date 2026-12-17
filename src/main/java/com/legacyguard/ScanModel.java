@@ -69,13 +69,49 @@ public final class ScanModel {
         }
     }
 
+    /** OSV coverage describes confirmed query responses against SBOM inventory entries.
+     * It is NOT a measure of application security or SBOM completeness. */
+    public record OsvCoverage(boolean available, int total, int queried) {
+        public OsvCoverage {
+            if (total < 0 || total > 10_000 || queried < 0 || queried > total)
+                throw new IllegalArgumentException("Invalid OSV coverage counts");
+            if (!available && (total != 0 || queried != 0))
+                throw new IllegalArgumentException("Unavailable OSV coverage cannot carry counts");
+        }
+        public static OsvCoverage unavailable() { return new OsvCoverage(false, 0, 0); }
+        public Map<String,Object> toMap() {
+            return Map.of("available", available, "total", total,
+                    "queried", queried, "notQueried", total - queried);
+        }
+        public static OsvCoverage fromMap(Object value) {
+            if (!(value instanceof Map<?,?> raw) || !Boolean.TRUE.equals(raw.get("available")))
+                return unavailable(); // Pre-V1.3 scans lack measurements; never invent coverage.
+            if (!(raw.get("total") instanceof Number t) || !(raw.get("queried") instanceof Number q))
+                return unavailable();
+            long total = t.longValue(), queried = q.longValue();
+            if (total < 0 || total > 10_000 || queried < 0 || queried > total
+                    || t.doubleValue() != total || q.doubleValue() != queried)
+                return unavailable();
+            return new OsvCoverage(true, (int) total, (int) queried);
+        }
+    }
+
     public record Scan(String id, String project, String createdAt, String status, Integer riskScore,
                        String springBootVersion, String javaVersion,
                        List<Component> components, List<Vulnerability> vulnerabilities,
                        List<String> recommendations, List<String> warnings,
-                       DependencyGraph.Data graph) {
+                       DependencyGraph.Data graph, OsvCoverage osvCoverage) {
         public Scan {
             graph = graph == null ? DependencyGraph.Data.empty() : graph;
+            osvCoverage = osvCoverage == null ? OsvCoverage.unavailable() : osvCoverage;
+        }
+        /** Retains source compatibility for existing graph-aware test and scan factories. */
+        public Scan(String id, String project, String createdAt, String status, Integer riskScore,
+                    String springBootVersion, String javaVersion,
+                    List<Component> components, List<Vulnerability> vulnerabilities,
+                    List<String> recommendations, List<String> warnings, DependencyGraph.Data graph) {
+            this(id, project, createdAt, status, riskScore, springBootVersion, javaVersion,
+                    components, vulnerabilities, recommendations, warnings, graph, OsvCoverage.unavailable());
         }
         /** Retains source compatibility for existing tests and legacy scan factories. */
         public Scan(String id, String project, String createdAt, String status, Integer riskScore,
@@ -93,6 +129,7 @@ public final class ScanModel {
             data.put("componentCount", components.size()); data.put("vulnerabilityCount", vulnerabilities.size());
             data.put("vulnerabilities", vulnerabilities.stream().map(Vulnerability::toMap).toList());
             data.put("recommendations", recommendations); data.put("warnings", warnings);
+            data.put("osvCoverage", osvCoverage.toMap());
             if (includeComponents) {
                 data.put("migrationPlan", MigrationPlanner.forScan(this));
                 data.put("remediationPlan", RemediationPlanner.forScan(this));
@@ -117,7 +154,8 @@ public final class ScanModel {
                     score instanceof Number n ? n.intValue() : null,
                     Json.string(data.get("springBootVersion")), Json.string(data.get("javaVersion")),
                     List.copyOf(cs), List.copyOf(vs), List.copyOf(recs), List.copyOf(warns),
-                    DependencyGraph.Data.fromMap(data.get("dependencyGraph")));
+                    DependencyGraph.Data.fromMap(data.get("dependencyGraph")),
+                    OsvCoverage.fromMap(data.get("osvCoverage")));
         }
     }
 }
