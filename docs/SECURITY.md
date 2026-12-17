@@ -1,5 +1,11 @@
 # Security boundaries — local MVP and V0.7 experiment
 
+## V0.8 constrained offline replay: defense in depth, NOT a customer sandbox
+
+The pinned public PetClinic candidate is recompiled and partially retested inside Docker after dependency prefetch and compilation on the trusted GitHub runner host. Docker runs `--network=none --read-only --cap-drop=ALL --security-opt=no-new-privileges`, non-root, resource limits and Maven `-o`; evidence is persisted and V0.8 fails closed when the Docker replay fails.
+
+**Important:** this does not authorize client repositories. Dependency prefetch still executes project Maven build code outside the container, Docker shares the host Linux kernel, outbound access is available to other host workflow steps, and the image is resolved from a tag at runtime (its immutable image ID is recorded for the specific run). Before processing untrusted customer projects, use a dedicated ephemeral VM, no host prebuild, reviewed pinned image digests, restricted egress, isolated identity, short-lived storage and audit controls. See [SANDBOX_V08.md](SANDBOX_V08.md).
+
 ## V0.7 public-source build experiment (outside the local server)
 
 The V0.7 GitHub Actions workflow executes Maven only on a **known pinned public PetClinic commit** inside a temporary GitHub-hosted runner. The checkout uses `persist-credentials: false`; the workflow token has `contents: read`, no deployment secrets are referenced, and no patch is pushed to the original repository. The CLI helper only edits a whitelisted property of a verified POM.

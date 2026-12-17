@@ -38,6 +38,18 @@ From the root of a **trusted, authorized Maven repository** (not an employer's p
 
 Import its `target/bom.json` file in the interface. Limit: 2 MiB / 10,000 component entries. Maven and its plugins **execute build code**, so generating an SBOM from an untrusted repository requires a sandbox. LegacyGuard itself **only reads** uploaded JSON.
 
+## Nouveautés V0.8 — Revalidation Docker hors ligne (GitHub Actions uniquement)
+
+La V0.8 complète la preuve de mise à jour V0.7 par un **second test Maven dans un conteneur Docker sans réseau**, limité à la copie candidate d'une révision publique et épinglée de Spring PetClinic.
+
+- Le conteneur utilise `--network=none`, `mvn -o`, un système de fichiers racine en lecture seule, un processus non-root, zéro capacité supplémentaire, `no-new-privileges` et des quotas CPU/mémoire/PIDs.
+- Les dépendances Maven ont été récupérées au préalable sur le runner GitHub hôte depuis le **projet public connu** : ne jamais réutiliser cette phase avec du code client non fiable.
+- Le verdict `OFFLINE_CONSTRAINED_REPLAY_PASS` nécessite la réussite effective de la revalidation dans Docker. Un échec ou un timeout bloque la validation finale, tout en conservant les preuves.
+- Le contrôle d'inventaire exige qu'une seule coordonnée de dépendance ait changé ; toute autre variation provoque un échec.
+- **Un conteneur Docker n'est pas une VM isolée du noyau hôte.** Ce n'est pas un moteur de build SaaS prêt pour du code tiers.
+
+[Contraintes de sécurité et utilisation V0.8](docs/SANDBOX_V08.md). L'application locale conserve la version d'interface **0.6.0** ; il n'y a pas de nouvel écran en V0.8.
+
 ## Nouveautés V0.7 — Pipeline de validation de mise à jour (GitHub Actions uniquement)
 
 **V0.7 est une preuve technique séparée de l'interface locale V0.6**, qui ne change pas pour l'instant.

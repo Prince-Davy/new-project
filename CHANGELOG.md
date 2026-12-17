@@ -1,3 +1,12 @@
+## 0.8.0 — Offline constrained Docker replay (expérimental)
+
+- Revalidation du candidat PetClinic épinglé dans un conteneur Docker Maven sans réseau et en mode Maven offline.
+- Restrictions de capacités, privilèges, filesystem racine, UID non-root, CPU, mémoire, PIDs et timeout ; image exécutée par ID SHA256 local et identifiée dans les preuves.
+- Ajout des tests de refus pour contexte non-GitHub, révision non approuvée, symlinks, image mutable et commandes non autorisées.
+- Contrôle de comparaison du SBOM strict : aucune dépendance autre que la version WebJar explicitement autorisée ne peut changer sans faire échouer le pipeline.
+- Verdict distinct pour le conteneur ; échec fail-closed même si les tests hôtes réussissent.
+- **Non adapté au code client non fiable :** Maven s'exécute encore sur l'hôte durant la préparation, et Docker partage le noyau hôte.
+
 ## 0.7.0 (pipeline expérimental, interface locale 0.6 inchangée)
 
 - Preuve de validation sur deux copies indépendantes de PetClinic, révision publique épinglée.

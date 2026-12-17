@@ -167,8 +167,13 @@ def build_report(args: argparse.Namespace) -> dict:
         if before.get(name, set()) != after.get(name, set()):
             changed.append({'coordinate': name, 'before': sorted(before.get(name, set())),
                             'after': sorted(after.get(name, set()))})
+    # A passing build alone is insufficient if unrelated package versions drift.
+    expected_change = [{'coordinate': COORDINATE, 'before': [BEFORE_VERSION],
+                        'after': [AFTER_VERSION]}]
+    if changed != expected_change:
+        issues.append('Unapproved additional or missing component changes in SBOM comparison')
     report = {
-        'schemaVersion': '0.7', 'source': 'spring-projects/spring-petclinic', 'sourceCommit': SOURCE_SHA,
+        'schemaVersion': '0.8', 'source': 'spring-projects/spring-petclinic', 'sourceCommit': SOURCE_SHA,
         'scope': 'pinned public PetClinic checkout, GitHub-hosted ephemeral runner',
         'patch': {'coordinate': COORDINATE, 'property': PROPERTY, 'from': BEFORE_VERSION, 'to': AFTER_VERSION,
                   'customerRepositoryModified': False},

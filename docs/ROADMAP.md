@@ -2,6 +2,15 @@
 
 A fully featured commercial security product cannot safely be described as "complete" simply because its dashboard runs. The following gates must be passed before any public deployment or customer data handling.
 
+## V0.8 — Safety controls for a trusted pinned public build
+
+- [x] Offline, no-network Docker replay of selected Maven tests in an ephemeral workspace.
+- [x] Non-root execution, resource bounds, read-only container root, capability drop and no-new-privileges.
+- [x] Fail-closed gate when offline container replay fails or has no result.
+- [x] Reject extra SBOM dependency mutations beyond the approved one-coordinate patch.
+- [ ] **Hard gate for customer code**: dedicated per-job VM, isolated cache provisioning, image digest preapproval, no Maven execution on a shared host, attested evidence, authorization and deletion controls.
+- [ ] Security review/penetration testing of build isolation before connecting to any private source.
+
 ## V0.7 — Prototype de validation en copie (pas un moteur SaaS)
 
 - [x] Deux copies indépendantes d'un commit officiel épinglé de PetClinic sur runner éphémère

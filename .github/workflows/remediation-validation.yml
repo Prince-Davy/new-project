@@ -1,4 +1,4 @@
-name: Pinned PetClinic remediation validation V0.7
+name: Pinned PetClinic remediation validation V0.8
 
 # Deliberately NEVER runs on pull_request, issue comments, or arbitrary repo URLs.
 # Only a reviewed push to this repository or an explicit manual dispatch.
@@ -8,6 +8,8 @@ on:
     paths:
       - '.github/workflows/remediation-validation.yml'
       - 'tools/remediation_pipeline.py'
+      - 'tools/offline_sandbox.py'
+      - 'tests/test_offline_sandbox.py'
       - 'tests/test_remediation_pipeline.py'
 
 permissions:
@@ -21,7 +23,7 @@ jobs:
   validate:
     name: Isolated public PetClinic upgrade proof
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 40
     steps:
       - name: Checkout LegacyGuard read-only
         uses: actions/checkout@v7
@@ -108,6 +110,16 @@ jobs:
             '-DoutputFormat=json'
           test -s target/bom.json
 
+      - name: V0.8 constrained offline Docker replay of patched PetClinic
+        id: sandbox
+        continue-on-error: true
+        shell: bash
+        run: |
+          mkdir -p artifacts
+          python3 tools/offline_sandbox.py run \
+            --output artifacts/sandbox-validation.json \
+            --log artifacts/sandbox-build.log
+
       - name: Compare inventories, test results and opt-in OSV scope
         if: always()
         shell: bash
@@ -129,7 +141,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: petclinic-v07-remediation-evidence
+          name: petclinic-v08-remediation-evidence
           path: |
             artifacts/*.json
             artifacts/*.patch
@@ -143,3 +155,6 @@ jobs:
 
       - name: Enforce build, tests and inventory gates
         run: python3 tools/remediation_pipeline.py gate --report artifacts/remediation-validation.json
+
+      - name: Enforce V0.8 no-network container replay gate
+        run: python3 tools/offline_sandbox.py gate --report artifacts/sandbox-validation.json

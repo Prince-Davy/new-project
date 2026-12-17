@@ -87,6 +87,15 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(result['security']['status'],'NOT_CHECKED')
         self.assertEqual(json.loads(args.output.read_text())['buildAndInventoryGate'],'PASS')
 
+    def test_other_modified_dependency_blocks_gate(self):
+        args=self.report_args()
+        report=json.loads(args.after_sbom.read_text())
+        report['components'][1]['version']='999.0'
+        args.after_sbom.write_text(json.dumps(report))
+        result=engine.build_report(args)
+        self.assertEqual(result['buildAndInventoryGate'], 'FAIL')
+        self.assertTrue(any('Unapproved' in x for x in result['issues']))
+
     def test_test_failure_forces_gate_failure(self):
         args=self.report_args(candidate='failure')
         result=engine.build_report(args)
