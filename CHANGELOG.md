@@ -1,3 +1,12 @@
+## 0.7.0 (pipeline expérimental, interface locale 0.6 inchangée)
+
+- Preuve de validation sur deux copies indépendantes de PetClinic, révision publique épinglée.
+- Upgrade conservateur démontré : Bootstrap WebJar 5.3.8 → 5.3.9, patch d'une seule propriété POM.
+- Builds/tests de chaque copie, deux CycloneDX SBOM, comparaison JSON et interrogation OSV bornée.
+- Garde-fou CI : aucun résultat positif si compilation, tests ou inventaire attendus échouent ; artefacts conservés même en cas d'échec.
+- Workflow sans accès écriture au dépôt, sans secrets de déploiement, sans projet arbitraire ou modification de sources clients.
+- Ne prouve ni remédiation CVE ni compatibilité de production, et n'est pas un sandbox sécurisé pour code inconnu.
+
 ## 0.6.0 — Diagnostic Maven depuis les artefacts résolus
 
 - Import local de `dependency:tree` au format JSON et du `effective-pom` XML facultatif, sans lancement de Maven.
