@@ -1,8 +1,16 @@
-# LegacyGuard v1.2 — ergonomie, messages français et sessions locales renforcées
+# LegacyGuard v1.2.1 — diagnostics Maven lisibles, rapport élargi et historique préservé
 
 **Java 21, zero external runtime dependencies, local web dashboard.** Import CycloneDX JSON SBOMs, optionally query OSV for Maven advisories, inspect advisory details and source-declared severity, identify candidate fixed versions from affected Maven ranges, plan upgrades, compare consecutive checked scans, export HTML and CSV.
 
 > **Scope:** working **local prototype**, not a production SaaS, vulnerability verification, exploitability assessment or compliance certificate. The service binds to **127.0.0.1 only**, uses **ephemeral local role codes (not enterprise identity)**, and must NEVER be exposed to the Internet or another computer. Existing v0.1 scan files remain readable.
+
+## V1.2.1 — Finition des rapports
+
+Le tableau **Analyses récentes** et le **Détail du rapport** sont maintenant empilés sur toute la largeur, évitant la longue colonne étroite avec du vide à gauche. Les paragraphes techniques ont un espacement et une taille de texte plus lisibles.
+
+Les statuts `DECLARED_GRAPH`, `TREE_AND_EFFECTIVE_POM`, `MISSING_FROM_SBOM`, `VERSION_MISMATCH` et les différences `dependencyManagement` sont présentés sous forme de libellés français dans l'interface et dans les exceptions Maven. Les **codes techniques originaux, rapports et exports ne sont pas modifiés**. Les avertissements historiques connus sont traduits à l'affichage, les textes inconnus sont conservés sans interprétation.
+
+La présentation d'un même rapport remplace son contenu ; une capture longue peut répéter la barre latérale fixe lors de l'assemblage sans qu'il existe plusieurs rapports DOM. Voir les tests de non-régression dans `web/app.test.cjs` et `web/maven-evidence.test.cjs`.
 
 ## V1.2 — Tableau de bord en français, rôles lisibles et sessions expirables
 

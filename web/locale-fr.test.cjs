@@ -21,3 +21,16 @@ test('unknown external text stays unchanged and must be escaped by renderer',()=
   assert.equal(translate(null),'');
   assert.match(translate('Offline mode: vulnerabilities were NOT checked. Zero findings is not a security clearance.'),/hors ligne/);
 });
+test('graph and Maven status labels are French while unknown/source values remain untouched', () => {
+  const label=ctx.window.LegacyGuardFrench.label;
+  assert.equal(label('status','DECLARED_GRAPH'),'Graphe déclaré dans le SBOM');
+  assert.equal(label('status','PARTIAL_GRAPH'),'Graphe partiellement exploitable');
+  assert.equal(label('status','UNAVAILABLE'),'Graphe indisponible');
+  assert.equal(label('status','TREE_AND_EFFECTIVE_POM'),'Arbre Maven et POM effectif importés');
+  assert.equal(label('comparison','MISSING_FROM_SBOM'),'Dépendance absente du SBOM');
+  assert.match(label('management','DIFFERS_REVIEW_OVERRIDE'),/surcharge possible/);
+  assert.equal(label('scope','compile'),'compilation');
+  assert.equal(label('status','CUSTOM_VENDOR_CODE'),'CUSTOM_VENDOR_CODE');
+  assert.equal(label('scope','<img src=x>'),'<img src=x>');
+  assert.match(translate("Un SBOM ne prouve pas l'origine d'une version geree par un BOM Maven ou un parent POM. Utiliser effective-pom et dependency:tree."),/Le SBOM ne permet pas de confirmer/);
+});

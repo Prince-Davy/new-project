@@ -284,3 +284,32 @@ test('historic English recommendations and warnings render in French without cha
   assert.match(html,/&lt;img src=x onerror=alert\(1\)&gt;/);
   assert.equal(e.ctx.sample.recommendations[0],rec,'the original scan is not mutated');
 });
+
+test('graph diagnostic shows understandable French status and translates a known legacy warning', () => {
+  const e=environment();
+  e.ctx.window={};
+  vm.runInContext(fs.readFileSync(__dirname+'/locale-fr.js','utf8'),e.ctx);
+  const oldWarning="Un SBOM ne prouve pas l'origine d'une version geree par un BOM Maven ou un parent POM. Utiliser effective-pom et dependency:tree.";
+  const graph={status:'DECLARED_GRAPH',summary:{directDependencies:2,transitiveDependencies:3},components:[],versionVariants:[],warnings:[oldWarning]};
+  e.ctx.sample={...reports[0],dependencyAnalysis:graph};
+  vm.runInContext('renderDetail(sample)',e.ctx);
+  const html=e.nodes.get('detail-panel').innerHTML;
+  assert.match(html,/Graphe déclaré dans le SBOM/);
+  assert.match(html,/Le SBOM ne permet pas de confirmer l’origine/);
+  assert.ok(!html.includes('>DECLARED_GRAPH<'));
+  assert.ok(!html.includes(oldWarning));
+  assert.equal(graph.status,'DECLARED_GRAPH');
+  assert.equal(graph.warnings[0],oldWarning);
+});
+
+test('re-rendering the same report replaces its HTML instead of duplicating technical sections', () => {
+  const e=environment();
+  e.ctx.sample={...reports[0],dependencyAnalysis:{
+    status:'DECLARED_GRAPH',summary:{},components:[],versionVariants:[],warnings:[]
+  }};
+  vm.runInContext('renderDetail(sample);renderDetail(sample)',e.ctx);
+  const html=e.nodes.get('detail-panel').innerHTML;
+  assert.equal((html.match(/<h4 class="detail-subheading">Graphe Maven V0\.5<\/h4>/g)||[]).length,1);
+  assert.equal((html.match(/<h4 class="detail-subheading">Moteur de remédiation V0\.4<\/h4>/g)||[]).length,1);
+  assert.equal((html.match(/class="report-actions"/g)||[]).length,1);
+});

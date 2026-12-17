@@ -14,6 +14,14 @@
       `${Number(s.missingFromSbom) || 0} absences du SBOM ; ` +
       `${Number(s.managedVersionDifferences) || 0} écarts avec dependencyManagement.`;
   }
+  function label(group, code) {
+    return window.LegacyGuardFrench?.label
+      ? window.LegacyGuardFrench.label(group, code) : String(code ?? '');
+  }
+  function warningText(raw) {
+    return window.LegacyGuardFrench?.message
+      ? window.LegacyGuardFrench.message(raw) : String(raw ?? '');
+  }
   function text(tag, value, className) {
     const el = document.createElement(tag);
     if (className) el.className = className;
@@ -30,7 +38,7 @@
       panel.append(text('p','Exportez dependency:tree en JSON depuis un projet Maven de confiance, puis importez-le ci-dessus.','vuln-hint'));
       return;
     }
-    panel.append(text('p',`Statut : ${String(data.status)} — ${String(data.source || '')}. Aucun correctif ni test de compatibilité réalisé.`, 'risk-caveat'));
+    panel.append(text('p',`Diagnostic : ${label('status',data.status)} · Origine : ${label('source',data.source || 'non précisée')}. Aucun correctif ni test de compatibilité réalisé.`, 'risk-caveat'));
     if (data.summary) {
       const s=data.summary;
       panel.append(text('p',`Directes : ${s.direct ?? 0} · Transitives : ${s.transitive ?? 0} · Entrées SBOM non retrouvées : ${s.sbomEntriesNotMatchedInTree ?? 0} · Versions multiples dans l'arbre : ${s.multipleVersionsInTree ?? 0}.`,'vuln-hint'));
@@ -39,17 +47,17 @@
     const issues = rows.filter(r => r.comparison !== 'MATCH' || r.managementMatch === 'DIFFERS_REVIEW_OVERRIDE');
     const details = document.createElement('details');
     details.className='maven-evidence-issues';
-    details.append(text('summary',`Examiner les écarts et exceptions (${issues.length} lignes affichées)`));
+    details.append(text('summary',`Examiner les écarts et exceptions (${Math.min(issues.length,60)} ligne(s) affichée(s)${issues.length > 60 ? ' sur '+issues.length : ''})`));
     const ul=document.createElement('ul');ul.className='recs';
     for (const row of issues.slice(0,60)) {
-      ul.append(text('li',`${row.component || '?'} @ ${row.resolvedVersion || '?'} — ${row.comparison || 'UNKNOWN'}; ` +
-        `version gérée : ${row.managedVersion || 'inconnue'}; ${row.managementMatch || ''}; portée : ${row.scope || 'non précisée'}.`));
+      ul.append(text('li',`${row.component || '?'} @ ${row.resolvedVersion || '?'} — ${label('comparison',row.comparison || 'UNKNOWN')} ; ` +
+        `version gérée : ${row.managedVersion || 'inconnue'} ; ${label('management',row.managementMatch || 'UNKNOWN')} ; portée : ${label('scope',row.scope || 'non précisée')}.`));
     }
     details.append(ul);
     panel.append(details);
     if (data.componentsTruncated || issues.length > 60) panel.append(text('p','Aperçu limité : consultez les statistiques complètes et le périmètre du fichier source.','vuln-hint'));
     for (const warning of (Array.isArray(data.warnings)?data.warnings:[]).slice(0,4))
-      panel.append(text('p',warning,'vuln-hint'));
+      panel.append(text('p',warningText(warning),'vuln-hint'));
   }
   async function get(id) {
     const response=await fetch(`${api}/${encodeURIComponent(id)}/maven-evidence`);

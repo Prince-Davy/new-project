@@ -1,3 +1,12 @@
+## 1.2.1 — Amélioration de la lisibilité et des diagnostics
+
+- Rapports détaillés empilés sous les analyses récentes, utilisant la largeur disponible plutôt qu'une colonne étroite.
+- États du graphe CycloneDX et diagnostics Maven V0.6 traduits pour la lecture, tout en préservant les identifiants techniques dans les données.
+- Écarts SBOM, versions gérées et portées Maven expliqués en français ; avertissements historiques connus traduits sans modifier les archives.
+- Aperçu des exceptions Maven indique maintenant combien de lignes sont réellement visibles si la liste est tronquée.
+- Tests frontend pour la traduction, les statuts inconnus non modifiés, le rendu des anomalies Maven, la protection des textes inconnus et l'absence de doublons lors d'un nouveau rendu.
+- Aucun changement des API, permissions, bases OSV, inventaires ni moteurs de build ; toujours un prototype localhost.
+
 ## 1.2.0 — Français, UX des rôles et expiration d'inactivité
 
 - Affichage séparé du rôle, sidebar clarifiée, titres statiques de la page d'accueil traduits en français.
