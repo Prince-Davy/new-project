@@ -1,8 +1,15 @@
-# LegacyGuard v1.2.1 — diagnostics Maven lisibles, rapport élargi et historique préservé
+# LegacyGuard v1.3.0 — couverture OSV explicite et rapports vérifiables
 
 **Java 21, zero external runtime dependencies, local web dashboard.** Import CycloneDX JSON SBOMs, optionally query OSV for Maven advisories, inspect advisory details and source-declared severity, identify candidate fixed versions from affected Maven ranges, plan upgrades, compare consecutive checked scans, export HTML and CSV.
 
 > **Scope:** working **local prototype**, not a production SaaS, vulnerability verification, exploitability assessment or compliance certificate. The service binds to **127.0.0.1 only**, uses **ephemeral local role codes (not enterprise identity)**, and must NEVER be exposed to the Internet or another computer. Existing v0.1 scan files remain readable.
+
+## V1.3.0 — Couverture des contrôles OSV
+
+- Chaque nouveau rapport enregistre le nombre de composants de son **inventaire SBOM** et le nombre ayant reçu une réponse complète de recherche OSV. Une couverture de 5/5 n'est **pas** un certificat de sécurité ni une garantie que l'inventaire est exhaustif.
+- Les composants non interrogés, erreurs d'interrogation, métadonnées de vulnérabilité incomplètes ou vérifications volontairement désactivées restent explicitement distingués du statut `CHECKED`.
+- Les écrans et rapports HTML imprimables affichent la mesure de couverture et les limites correspondantes. Les anciens scans sans compteurs affichent « mesure indisponible » plutôt qu'un chiffre inventé. **Aucun rescan d'un rapport historique n'est effectué automatiquement.**
+- Le modèle de sauvegarde local reste rétrocompatible. Tests Java et frontend couvrent scans complets, partiels, hors ligne et archives antérieures.
 
 ## V1.2.1 — Finition des rapports
 
