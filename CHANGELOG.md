@@ -1,3 +1,11 @@
+## 1.3.0 — Visibilité du périmètre OSV et sécurité des conclusions
+
+- Le statut `CHECKED` ne peut plus être attribué si une partie de l'inventaire SBOM n'a pas été interrogée par OSV ; le signal sur 100 reste indisponible en cas de couverture partielle.
+- Enregistrement des compteurs de couverture OSV (total, interrogés, non interrogés) dans chaque nouveau rapport, avec lecture rétrocompatible des rapports historiques.
+- Affichage explicite du périmètre dans le tableau de bord et dans l'export HTML/PDF, avec avertissements sur les limites du SBOM et de la recherche OSV.
+- Tests locaux simulés OSV, persistance, compatibilité archives, impression et affichage frontend.
+- Aucun changement des contrôles d'identité, du périmètre localhost, ni autorisation de build de code client.
+
 ## 1.2.1 — Amélioration de la lisibilité et des diagnostics
 
 - Rapports détaillés empilés sous les analyses récentes, utilisant la largeur disponible plutôt qu'une colonne étroite.
