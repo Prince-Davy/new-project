@@ -1,3 +1,11 @@
+## 1.5.0 — Concordance bidirectionnelle des inventaires Maven et SBOM
+
+- Ajout d'une réconciliation conservatrice `inventoryReconciliation` aux diagnostics Maven : correspondances exactes, absences côté SBOM, dérives de version et entrées présentes uniquement dans le SBOM.
+- Comparaison limitée aux coordonnées Maven, avec exclusions explicites des autres écosystèmes, revue des PURL absents, coordonnées incomplètes, identité apparente du module et scopes Maven.
+- Réconciliation affichée dans le dashboard (120 observations au maximum enregistrées, 60 visibles) avec messages d'action et avertissements sur l'absence de provenance attestée.
+- Anciens résultats Maven V0.6 lisibles sans inventer des données de concordance.
+- Tests Java, API HTTP, frontend et pipeline PetClinic public épinglé, sans exécuter de code client.
+
 ## 1.4.0 — Diagnostic des dépendances non interrogées par OSV
 
 - Chaque entrée SBOM non interrogée reçoit un motif technique contrôlé et une recommandation de vérification, sans la qualifier de vulnérable.
