@@ -2,6 +2,16 @@
 
 A fully featured commercial security product cannot safely be described as "complete" simply because its dashboard runs. The following gates must be passed before any public deployment or customer data handling.
 
+## V1.5 — Contrôle croisé du SBOM et de l'arbre Maven fourni
+
+- [x] Comparer les inventaires Maven ↔ SBOM dans les deux sens et séparer différences de versions, absences et entrées supplémentaires.
+- [x] Exclure les composants explicitement non-Maven et signaler PURL, version ou coordonnées manquantes.
+- [x] Afficher un diagnostic borné, avec état prudent et avertissements sur le contexte module/profils/scopes/révision non attesté.
+- [x] Conserver la compatibilité des anciens imports Maven, sans conserver le POM effectif brut.
+- [x] Tests unitaires, HTTP, frontend et smoke test PetClinic épinglé.
+- [ ] Attestation cryptographique de provenance des artefacts et contrôles d'exhaustivité multimodules selon les profils ciblés.
+- [ ] Export exhaustif des anomalies avec traçabilité et signature des preuves avant toute commercialisation sensible.
+
 ## V1.4 — Diagnostic des recherches manquantes
 
 - [x] Tracer les dépendances non interrogées avec un motif par entrée SBOM et une action indicative.
