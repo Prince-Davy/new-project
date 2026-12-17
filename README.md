@@ -38,6 +38,17 @@ From the root of a **trusted, authorized Maven repository** (not an employer's p
 
 Import its `target/bom.json` file in the interface. Limit: 2 MiB / 10,000 component entries. Maven and its plugins **execute build code**, so generating an SBOM from an untrusted repository requires a sandbox. LegacyGuard itself **only reads** uploaded JSON.
 
+## Nouveautés V0.9 — Vérification indépendante des preuves (deux runners GitHub)
+
+La V0.9 ajoute **un second job GitHub Actions exécuté sur un runner distinct**, après les builds et les tests V0.8. Ce job ne lance ni Maven ni Docker : il contrôle les empreintes SHA-256 des fichiers de preuves, la provenance du projet public épinglé, le patch POM autorisé, les versions dans les deux SBOM, les véritables comptes de tests Surefire et le verdict du replay Docker. Toute divergence bloque la validation finale.
+
+- `workflow_dispatch` demande la phrase explicite `APPROVE_PINNED_PUBLIC_PETCLINIC`. Cette confirmation ne constitue pas une revue indépendante ; les déclenchements `push` restent limités au même projet public figé.
+- Deux artefacts supplémentaires : `petclinic-v09-audit-bundle` et `petclinic-v09-independent-verification`.
+- **Aucun code client, aucune PR automatique, aucune autorisation de dépôt arbitraire**. Les empreintes SHA-256 ne sont pas des signatures cryptographiques ; les deux runners ont du réseau au niveau système pendant leurs étapes GitHub.
+- **L'interface locale reste en V0.6.0.** V0.7–V0.9 enrichissent les workflows de validation, pas le tableau de bord.
+
+[Lire les contrôles et les limites V0.9](docs/INDEPENDENT_EVIDENCE_V09.md).
+
 ## Nouveautés V0.8 — Revalidation Docker hors ligne (GitHub Actions uniquement)
 
 La V0.8 complète la preuve de mise à jour V0.7 par un **second test Maven dans un conteneur Docker sans réseau**, limité à la copie candidate d'une révision publique et épinglée de Spring PetClinic.

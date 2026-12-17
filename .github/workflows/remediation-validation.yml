@@ -1,9 +1,14 @@
-name: Pinned PetClinic remediation validation V0.8
+name: Pinned PetClinic remediation validation V0.9
 
 # Deliberately NEVER runs on pull_request, issue comments, or arbitrary repo URLs.
 # Only a reviewed push to this repository or an explicit manual dispatch.
 on:
   workflow_dispatch:
+    inputs:
+      acknowledgement:
+        description: 'Type APPROVE_PINNED_PUBLIC_PETCLINIC to authorize this public-only test'
+        required: true
+        type: string
   push:
     paths:
       - '.github/workflows/remediation-validation.yml'
@@ -11,6 +16,8 @@ on:
       - 'tools/offline_sandbox.py'
       - 'tests/test_offline_sandbox.py'
       - 'tests/test_remediation_pipeline.py'
+      - 'tools/evidence_audit.py'
+      - 'tests/test_evidence_audit.py'
 
 permissions:
   contents: read
@@ -24,11 +31,21 @@ jobs:
     name: Isolated public PetClinic upgrade proof
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    outputs:
+      manifest_sha256: ${{ steps.seal.outputs.manifest_sha256 }}
     steps:
       - name: Checkout LegacyGuard read-only
         uses: actions/checkout@v7
         with:
           persist-credentials: false
+
+      - name: Require explicit acknowledgement on manual dispatch
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        env:
+          APPROVAL_INPUT: ${{ inputs.acknowledgement }}
+        shell: bash
+        run: |
+          test "$APPROVAL_INPUT" = 'APPROVE_PINNED_PUBLIC_PETCLINIC'
 
       - name: Checkout pinned real PetClinic baseline
         uses: actions/checkout@v7
@@ -159,3 +176,66 @@ jobs:
 
       - name: Enforce V0.8 no-network container replay gate
         run: python3 tools/offline_sandbox.py gate --report artifacts/sandbox-validation.json
+
+      - name: Seal allowlisted public evidence with SHA256 manifest
+        id: seal
+        shell: bash
+        env:
+          APPROVAL_INPUT: ${{ inputs.acknowledgement }}
+        run: |
+          python3 tools/evidence_audit.py seal \
+            --source . --output v09-audit-bundle \
+            --event "$GITHUB_EVENT_NAME" --head-sha "$GITHUB_SHA" \
+            --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" \
+            --acknowledgement "${APPROVAL_INPUT:-}" \
+            --github-output "$GITHUB_OUTPUT"
+
+      - name: Upload allowlisted evidence for independent verification
+        uses: actions/upload-artifact@v6
+        with:
+          name: petclinic-v09-audit-bundle
+          path: v09-audit-bundle/
+          if-no-files-found: error
+          retention-days: 7
+
+  independent-audit:
+    name: Verify evidence on a separate GitHub-hosted runner (no Maven)
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout reviewed verifier only
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Download immutable current-run evidence bundle
+        uses: actions/download-artifact@v7
+        with:
+          name: petclinic-v09-audit-bundle
+          path: audit-input
+
+      - name: Verify pinned public source, manifest, XML test counts and allowed patch
+        shell: bash
+        env:
+          EXPECTED_MANIFEST_SHA256: ${{ needs.validate.outputs.manifest_sha256 }}
+          APPROVAL_INPUT: ${{ inputs.acknowledgement }}
+        run: |
+          python3 tools/evidence_audit.py verify \
+            --bundle audit-input \
+            --expected-sha256 "$EXPECTED_MANIFEST_SHA256" \
+            --event "$GITHUB_EVENT_NAME" --head-sha "$GITHUB_SHA" \
+            --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" \
+            --acknowledgement "${APPROVAL_INPUT:-}" \
+            --receipt independent-audit/verification.json
+
+      - name: Upload independent verification receipt even if rejected
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: petclinic-v09-independent-verification
+          path: independent-audit/verification.json
+          if-no-files-found: warn
+          retention-days: 7
