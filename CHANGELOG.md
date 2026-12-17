@@ -1,3 +1,13 @@
+## 1.2.0 — Français, UX des rôles et expiration d'inactivité
+
+- Affichage séparé du rôle, sidebar clarifiée, titres statiques de la page d'accueil traduits en français.
+- Nouveaux recommandations/avertissements ScanEngine en français et traduction à l'écran des messages reconnus dans les rapports historiques, sans migration de données.
+- Sessions côté serveur : timeout d'inactivité de 30 minutes + limite absolue 8 h, tests déterministes à horloge simulée.
+- Rejet des en-têtes Cookie/CSRF dupliqués et en-têtes de défense supplémentaires.
+- Gestion du retour HTTP 401 pendant une session, déconnexion considérée effective seulement après confirmation serveur.
+- Tests supplémentaires Java (sessions, API HTTP) et JavaScript (traduction, déconnexion, expiration).
+- Pas de changement du worker public épinglé, aucune ouverture vers du code client.
+
 ## 1.1.0 — Local role sessions, public-only VM admission and evidence UX
 
 - Local three-role login with cryptographically random ephemeral codes printed only to startup console, 8-hour HttpOnly/SameSite Strict in-memory sessions, logout, basic login throttling.

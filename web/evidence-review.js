@@ -59,6 +59,7 @@
           method: 'POST', headers: {'Content-Type':'application/zip','X-Manifest-SHA256':expected},body:selected
         });
         const result = await response.json();
+        if(response.status===401 && window.LegacyGuardAuth?.expired)window.LegacyGuardAuth.expired();
         if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
         render(panel,result);
         status.textContent = 'Contrôle terminé : fichiers cohérents avec l’empreinte saisie. Aucune mise à jour appliquée.';

@@ -64,12 +64,12 @@ public final class ApiServer implements AutoCloseable {
                     LocalAccess.Session signed=localAccess.signIn(Json.string(request.get("role")),Json.string(request.get("code")));
                     exchange.getResponseHeaders().set("Set-Cookie",localAccess.cookie(signed));
                     json(exchange, 200, Map.of("authenticated",true,"role",signed.role().name(),"csrfToken",signed.csrf(),
-                            "notice","Local ephemeral access only; no customer identity verification")); return;
+                            "notice","Local ephemeral access only; no customer identity verification","idleTimeoutMinutes",30,"absoluteTimeoutHours",8)); return;
                 }
                 LocalAccess.Session signed=localAccess.current(exchange);
                 if (method.equals("GET")) {
                     if (signed==null) { error(exchange, 401, "Authentication required"); return; }
-                    json(exchange,200,Map.of("authenticated",true,"role",signed.role().name(),"csrfToken",signed.csrf())); return;
+                    json(exchange,200,Map.of("authenticated",true,"role",signed.role().name(),"csrfToken",signed.csrf(),"idleTimeoutMinutes",30,"absoluteTimeoutHours",8)); return;
                 }
                 if (method.equals("DELETE")) {
                     if (signed==null) { error(exchange, 401, "Authentication required"); return; }
@@ -278,6 +278,9 @@ public final class ApiServer implements AutoCloseable {
         headers.set("Referrer-Policy", "no-referrer");
         headers.set("Cache-Control", "no-store");
         headers.set("X-Frame-Options", "DENY");
+        headers.set("Cross-Origin-Resource-Policy", "same-origin");
+        headers.set("Cross-Origin-Opener-Policy", "same-origin");
+        headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
         headers.set("Content-Security-Policy", "default-src 'self'; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
         exchange.sendResponseHeaders(code, bytes.length);
         try (var out = exchange.getResponseBody()) { out.write(bytes); }

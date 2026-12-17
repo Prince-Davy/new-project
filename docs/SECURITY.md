@@ -1,5 +1,11 @@
 # Security boundaries — local MVP and V0.7 experiment
 
+## V1.2 — Local session lifecycle and origin defense
+
+The session server now enforces **30 minutes idle** plus **8 hours absolute** expiry. Each authenticated HTTP request refreshes only the idle deadline. Two `Cookie` headers or duplicate CSRF header values are rejected, and origin verification remains strict on state-changing requests. After a response 401, the dashboard returns to the login flow. Logout is considered successful in the UI only after the server confirms the session revocation.
+
+This remains a loopback-only experiment: `HttpOnly` and `SameSite=Strict` cookies, CSRF, and session expiry cannot replace TLS, enterprise identity, tenant isolation, independent approval or authenticated provenance. No private customer code execution is enabled. Guidance: [UX_SECURITY_V12.md](UX_SECURITY_V12.md); [OWASP Session Management](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html).
+
 ## V1.1 local role sessions / pinned public VM worker
 
 - Local API access now requires an ephemeral, unpredictable per-start role code. Cookie sessions use `HttpOnly; SameSite=Strict; Path=/`, expire within eight hours and are destroyed at logout/restart. All mutating endpoints require a same-origin `Origin` header and a session-specific `X-CSRF-Token`.
