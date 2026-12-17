@@ -1,3 +1,12 @@
+## 1.0.0 — Revue locale des preuves publiques du pipeline
+
+- Nouveau panneau « Examiner les preuves du pipeline » dans le tableau de bord local et version UI V1.0.0.
+- Endpoint local `POST /api/v1/evidence-review`, lecture binaire ZIP + empreinte SHA-256 indépendante obligatoires ; aucun stockage ni exécution de build.
+- Vérification bornée des fichiers de preuves V0.9 : manifeste/empreintes, source publique épinglée, patch POM unique, versions et deltas SBOM, XML Surefire recalculés, drapeaux Docker et statut OSV.
+- Refus fail-closed des archives malveillantes, entrées supplémentaires, chemins ZIP suspects, incohérences, XML DTD et requêtes cross-origin.
+- Tests Java unitaires + HTTP et tests JS ajoutés ; guide de démonstration et limites documentées.
+- **Ce n'est pas** une autorisation de build pour du code tiers, un worker VM sécurisé, une vérification d'identité cryptographique ou un produit client prêt.
+
 ## 0.9.0 — Indépendance des vérifications et admission publique stricte
 
 - Deux jobs GitHub Actions sur des runners distincts : build/test/replay puis vérification des preuves **sans exécution Maven ni Docker**.

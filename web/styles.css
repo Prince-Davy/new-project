@@ -83,3 +83,21 @@
 .maven-evidence-issues { margin: 14px 0; padding: 11px; border: 1px solid #394560; border-radius: 9px; }
 .maven-evidence-issues summary { cursor: pointer; color: #c5b5ff; }
 .maven-evidence-issues li { margin: 7px 0; }
+
+/* V1.0: public evidence review, strictly local and non-persistent. */
+.evidence-review-panel{margin-top:22px;min-height:0;overflow:visible}
+.evidence-review-body{padding:0 24px 23px;color:#b8c5d9;font-size:12px;line-height:1.75}
+.evidence-review-body>p{margin:0 0 15px}
+.evidence-review-body code{color:#d6c6ff;overflow-wrap:anywhere}
+.evidence-fields{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:12px 0}
+.evidence-fields label{font-size:11px;font-weight:650;color:#dce7f8;display:block}
+.evidence-fields input{margin-top:7px;display:block;width:100%;min-width:0;border:1px solid #45516a;border-radius:8px;background:#1a2539;color:#edf2fc;padding:10px;font-size:12px}
+.evidence-fields input[type=file]{padding:9px}
+.evidence-fields .evidence-sha{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px;letter-spacing:.2px}
+.evidence-approval{display:flex;align-items:flex-start;gap:9px;margin:10px 0 16px;font-size:11px;color:#b8c5d9}
+.evidence-approval input{margin-top:4px;accent-color:#9271e6}
+.evidence-status{font-size:11px;line-height:1.5;color:#d5c7ff;margin:12px 0;overflow-wrap:anywhere}
+.evidence-result{display:grid;gap:5px;font-size:11px;overflow-wrap:anywhere}
+.evidence-result:not(:empty){border:1px solid #35556a;background:#112b36;padding:13px;border-radius:8px}
+.evidence-result p{margin:0;color:#d6e9ed}
+@media(max-width:720px){.evidence-fields{grid-template-columns:1fr}.evidence-review-body{padding:0 16px 18px}}

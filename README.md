@@ -1,8 +1,18 @@
-# LegacyGuard v0.6 — Maven evidence reconciliation
+# LegacyGuard v1.0 — local evidence review + pinned public Maven validation
 
 **Java 21, zero external runtime dependencies, local web dashboard.** Import CycloneDX JSON SBOMs, optionally query OSV for Maven advisories, inspect advisory details and source-declared severity, identify candidate fixed versions from affected Maven ranges, plan upgrades, compare consecutive checked scans, export HTML and CSV.
 
 > **Scope:** working **local prototype**, not a production SaaS, vulnerability verification, exploitability assessment or compliance certificate. The service binds to **127.0.0.1 only**, has **no authentication**, and must NEVER be exposed to the Internet or another computer. Existing v0.1 scan files remain readable.
+
+## V1.0 — Première intégration du pipeline dans le tableau de bord
+
+La section **Examiner les preuves du pipeline** permet d'importer **localement** un ZIP `petclinic-v09-audit-bundle` produit sur GitHub Actions et le **SHA-256 de son manifeste obtenu séparément du ZIP** dans les logs du job producteur. LegacyGuard vérifie les empreintes des fichiers, la provenance *déclarée* du projet PetClinic public épinglé, le patch Maven 5.3.8→5.3.9, les deux SBOM, les comptes de tests Surefire recalculés et le verdict Docker. **Aucun code téléchargé n'est exécuté ; aucune preuve n'est enregistrée.**
+
+Un résultat `EVIDENCE_CONSISTENT_UNATTESTED` signifie uniquement que les pièces sont cohérentes avec l'empreinte **saisie par l'utilisateur**. Cela **ne prouve pas** la provenance cryptographiquement signée, l'absence de vulnérabilités, la compatibilité en production, une approbation par une tierce personne ou une autorisation d'exécuter des projets clients.
+
+**Démo réelle** : [workflow public V0.9 réussi](https://github.com/Prince-Davy/new-project/actions/runs/50057068293) → artefact `petclinic-v09-audit-bundle` → empreinte externe du manifeste disponible dans les logs de l'étape *Seal allowlisted public evidence*. Voir [guide V1.0](docs/EVIDENCE_REVIEW_V10.md).
+
+L'application demeure **locale, sans authentification ni multi-tenant**, et **n'est pas un produit SaaS prêt pour des clients**.
 
 ## Windows (PowerShell 5.1+)
 

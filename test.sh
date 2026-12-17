@@ -7,6 +7,7 @@ find src/test/java -name '*.java' -print0 | xargs -0 javac --release 21 -encodin
 java -ea -cp build/classes:build/test-classes com.legacyguard.Tests
 java -ea -cp build/classes:build/test-classes com.legacyguard.MavenEvidenceTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.MavenEvidenceApiTests
-if command -v node >/dev/null 2>&1; then node --check web/app.js; node --check web/maven-evidence.js; node --test web/app.test.cjs web/maven-evidence.test.cjs; fi
+java -ea -cp build/classes:build/test-classes com.legacyguard.EvidenceBundleReviewTests
+if command -v node >/dev/null 2>&1; then node --check web/app.js; node --check web/maven-evidence.js; node --check web/evidence-review.js; node --test web/app.test.cjs web/maven-evidence.test.cjs web/evidence-review.test.cjs; fi
 # Python V0.7 orchestration tests are stdlib-only; no Maven/source build is executed here.
 if command -v python3 >/dev/null 2>&1; then python3 -m unittest discover -s tests -p 'test_*.py' -v; fi
