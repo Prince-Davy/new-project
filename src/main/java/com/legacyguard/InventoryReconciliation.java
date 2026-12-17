@@ -75,7 +75,9 @@ public final class InventoryReconciliation {
                     issue.put("type", type);
                     issue.put("component", component);
                     issue.put("treeVersion", version);
-                    issue.put("sbomVersions", List.copyOf(sbom.getOrDefault(component, Set.of())));
+                    var versions = sbom.getOrDefault(component, Set.of());
+                    issue.put("sbomVersions", versions.stream().limit(8).toList());
+                    issue.put("extraSbomVersions", Math.max(0, versions.size() - 8));
                     issue.put("scope", scope);
                     issues.add(issue);
                 }
