@@ -141,3 +141,15 @@ button:disabled{opacity:.5;cursor:not-allowed!important}
 @media(max-width:690px){
   .content-grid .detail-panel .detail-body{padding:0 16px 18px}
 }
+
+/* V1.3: explicitly separate OSV query coverage from the security finding count. */
+.osv-coverage{margin:18px 0 15px;padding:15px 17px;border:1px solid #33425a;border-radius:10px;background:#172134;color:#d4deed}
+.osv-coverage h4{font-size:13px;font-weight:750;margin:0 0 9px;color:#f0f3fb}
+.osv-coverage-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.osv-coverage-head strong{font-size:14px;font-variant-numeric:tabular-nums;color:#f0e9ff}
+.osv-coverage-meter{display:block;width:100%;height:11px;margin:10px 0;border-radius:7px;overflow:hidden;accent-color:#927bdf}
+.osv-coverage-meter::-webkit-progress-bar{background:#2b384e;border-radius:7px}
+.osv-coverage-meter::-webkit-progress-value{background:#927bdf;border-radius:7px}
+.osv-coverage-meter::-moz-progress-bar{background:#927bdf;border-radius:7px}
+.osv-coverage p{font-size:12px;line-height:1.6;margin:6px 0}
+.osv-coverage p.osv-coverage-limit{color:#99a9c2;font-size:11px}
