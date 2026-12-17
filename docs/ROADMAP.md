@@ -2,6 +2,16 @@
 
 A fully featured commercial security product cannot safely be described as "complete" simply because its dashboard runs. The following gates must be passed before any public deployment or customer data handling.
 
+## V0.9 — Evidence integrity and separate verification runner (public PetClinic only)
+
+- [x] Separate GitHub-hosted runner verifies CI evidence; no project build, Maven or Docker on the verification runner.
+- [x] Fail-closed SHA-256 manifest cross-checked against producer job output and allowlisted file paths.
+- [x] Recheck test counts against Surefire XML, POM diff, SBOM versions, original source SHA and sandbox result.
+- [x] Exact acknowledgement required on manual dispatch for the public fixed demo.
+- [ ] **Strong client authorization:** protected GitHub environment with independent reviewers, scoped OAuth/GitHub App consent and audit trails.
+- [ ] Per-client ephemeral worker VM isolation and egress policies enforced at network boundary; build never runs in shared host.
+- [ ] Signed provenance/attestations, immutable reviewed OCI image digests, retention/privacy policy and independent security audit.
+
 ## V0.8 — Safety controls for a trusted pinned public build
 
 - [x] Offline, no-network Docker replay of selected Maven tests in an ephemeral workspace.

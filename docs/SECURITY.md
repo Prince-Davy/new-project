@@ -1,5 +1,11 @@
 # Security boundaries — local MVP and V0.7 experiment
 
+## V0.9 independent verifier (two GitHub-hosted runners)
+
+Only a fixed publicly available and approved PetClinic commit is tested. The first runner still executes Maven with network access before the constrained Docker replay; the second runner **never runs project code**, and independently checks SHA-256 digests, the previous job's manifest digest, source coordinates, test XML totals and allowlisted dependency patch. Manual launches must explicitly acknowledge the **public-only** scope.
+
+This is **not** a signed attestation, a proof of hypervisor isolation, a VM-level firewall or a hardened client-code execution service. A SHA-256 manifest transmitted via workflow job outputs proves consistency within the workflow trust model; a compromised GitHub workflow or runner can invalidate that model. Acknowledgement text is not an independent authorization or protected-environment reviewer. No customer build, private source, secret or network credential should be introduced into these workflows. See [INDEPENDENT_EVIDENCE_V09.md](INDEPENDENT_EVIDENCE_V09.md).
+
 ## V0.8 constrained offline replay: defense in depth, NOT a customer sandbox
 
 The pinned public PetClinic candidate is recompiled and partially retested inside Docker after dependency prefetch and compilation on the trusted GitHub runner host. Docker runs `--network=none --read-only --cap-drop=ALL --security-opt=no-new-privileges`, non-root, resource limits and Maven `-o`; evidence is persisted and V0.8 fails closed when the Docker replay fails.

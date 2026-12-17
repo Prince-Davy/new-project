@@ -1,3 +1,12 @@
+## 0.9.0 — Indépendance des vérifications et admission publique stricte
+
+- Deux jobs GitHub Actions sur des runners distincts : build/test/replay puis vérification des preuves **sans exécution Maven ni Docker**.
+- Manifeste SHA-256 relié à la sortie du job producteur ; fichiers limités, chemins autorisés, hash, taille et contexte GitHub vérifiés.
+- Revalidation des rapports JSON, de la modification POM unique, des versions dans les SBOM et des statistiques Surefire XML d'origine.
+- Accusé de réception obligatoire pour tout lancement manuel sur le scénario public épinglé.
+- Tests de refus : corruption, symlinks, mauvais projet, modifications additionnelles, rapports falsifiés et faux verdict Docker.
+- Ni worker VM client durci, ni approbation indépendante activée, ni preuve cryptographique de provenance.
+
 ## 0.8.0 — Offline constrained Docker replay (expérimental)
 
 - Revalidation du candidat PetClinic épinglé dans un conteneur Docker Maven sans réseau et en mode Maven offline.
