@@ -309,6 +309,52 @@ public final class Tests {
             String csv = ReportExports.osvGapsCsv(scan);
             ok(csv.contains("\"'=HYPERLINK("), "CSV formula injection not blocked");
         });
+        test("OSV caps live queries at 1000 and explicitly records each excess component", () -> {
+            var mock = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+            mock.createContext("/v1/querybatch", exchange -> {
+                var query = Json.object(Json.parse(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)));
+                var responses = new java.util.ArrayList<Object>();
+                for (Object ignored : Json.array(query.get("queries"))) responses.add(Map.of());
+                byte[] bytes = Json.stringify(Map.of("results", responses)).getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, bytes.length);
+                exchange.getResponseBody().write(bytes);
+                exchange.close();
+            });
+            mock.start();
+            try {
+                var components = new java.util.ArrayList<com.legacyguard.ScanModel.Component>();
+                for (int i = 0; i < 1001; i++)
+                    components.add(new com.legacyguard.ScanModel.Component("artifact-" + i, "example", "1.0",
+                            "pkg:maven/example/artifact-" + i + "@1.0", "library"));
+                var result = new OsvClient(URI.create("http://127.0.0.1:" + mock.getAddress().getPort() + "/v1/querybatch"))
+                        .checkIds(components);
+                ok(result.queried() == 1000, "1000 components should have complete OSV responses");
+                ok(result.gaps().size() == 1 && result.gaps().get(0).index() == 1000
+                        && result.gaps().get(0).reason().equals("QUERY_LIMIT"),
+                        "the skipped component must have the QUERY_LIMIT reason");
+            } finally { mock.stop(0); }
+        });
+        test("malformed OSV batch leaves every affected component classified as unqueried", () -> {
+            var mock = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+            mock.createContext("/v1/querybatch", exchange -> {
+                exchange.getRequestBody().readAllBytes();
+                byte[] bytes = "{\"results\":[]}".getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, bytes.length);
+                exchange.getResponseBody().write(bytes);
+                exchange.close();
+            });
+            mock.start();
+            try {
+                var scan = new ScanEngine(new SbomParser(),
+                        new OsvClient(URI.create("http://127.0.0.1:" + mock.getAddress().getPort() + "/v1/querybatch")))
+                        .scan(sample, true);
+                ok(scan.status().equals("PARTIAL") && scan.osvCoverage().queried() == 0,
+                        "malformed batch cannot count as checked");
+                ok(scan.osvDiagnostics().gaps().size() == 5
+                        && scan.osvDiagnostics().gaps().stream().allMatch(g -> g.reason().equals("OSV_INVALID_RESPONSE")),
+                        "every malformed response must have a precise gap cause");
+            } finally { mock.stop(0); }
+        });
         test("Legacy 0.1 scan compatibility with new metadata", () -> {
             var old = offline.toMap(true);
             var v = Map.of("id", "GHSA-old-0001", "component", "example:legacy", "version", "1.0", "sourceUrl", "https://osv.dev/vulnerability/GHSA-old-0001");
