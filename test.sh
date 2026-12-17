@@ -9,4 +9,4 @@ java -ea -cp build/classes:build/test-classes com.legacyguard.MavenEvidenceTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.MavenEvidenceApiTests
 if command -v node >/dev/null 2>&1; then node --check web/app.js; node --check web/maven-evidence.js; node --test web/app.test.cjs web/maven-evidence.test.cjs; fi
 # Python V0.7 orchestration tests are stdlib-only; no Maven/source build is executed here.
-if command -v python3 >/dev/null 2>&1; then python3 -m unittest discover -s tests -p 'test_remediation_pipeline.py' -v; fi
+if command -v python3 >/dev/null 2>&1; then python3 -m unittest discover -s tests -p 'test_*.py' -v; fi
