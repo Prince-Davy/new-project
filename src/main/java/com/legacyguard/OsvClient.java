@@ -217,6 +217,7 @@ public final class OsvClient {
         }
     }
     private static void warning(StringBuilder b, String value) {
+        if (b.indexOf(value) >= 0 || b.length() > 3500) return; // Avoid repeated provider errors inflating stored reports.
         if (!b.isEmpty()) b.append("; ");
         b.append(value);
     }
