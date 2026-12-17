@@ -1,8 +1,16 @@
-# LegacyGuard v1.4.0 — diagnostics OSV actionnables par dépendance
+# LegacyGuard v1.5.0 — rapprochement des inventaires Maven et SBOM
 
 **Java 21, zero external runtime dependencies, local web dashboard.** Import CycloneDX JSON SBOMs, optionally query OSV for Maven advisories, inspect advisory details and source-declared severity, identify candidate fixed versions from affected Maven ranges, plan upgrades, compare consecutive checked scans, export HTML and CSV.
 
 > **Scope:** working **local prototype**, not a production SaaS, vulnerability verification, exploitability assessment or compliance certificate. The service binds to **127.0.0.1 only**, uses **ephemeral local role codes (not enterprise identity)**, and must NEVER be exposed to the Internet or another computer. Existing v0.1 scan files remain readable.
+
+## V1.5.0 — Concordance Maven ↔ CycloneDX
+
+Le panneau **Diagnostic Maven V0.6 / V1.5** compare les dépendances résolues dans un arbre `dependency:tree` fourni par l'utilisateur avec les composants du SBOM de la même application. Il affiche les **correspondances exactes**, les dépendances absentes du SBOM, les versions divergentes et les entrées présentes seulement dans le SBOM, avec des actions de vérification. Les composants explicitement non-Maven sont exclus de ce nouveau rapprochement.
+
+Ce résultat **ne prouve pas** que les deux fichiers viennent du même commit, profil, module ou scope. Les statuts V1.5 décrivent uniquement des différences observées entre les artefacts fournis : aucune certification de sécurité ou de conformité n'est délivrée. L'aperçu conserve au maximum 120 anomalies, dont 60 visibles dans le navigateur, et les totaux portent sur toutes les entrées comparées. Les anciens diagnostics restent lisibles.
+
+[Guide et démonstration V1.5](docs/MAVEN_EVIDENCE_V15.md).
 
 ## V1.4.0 — Pourquoi chaque dépendance n'a-t-elle pas été contrôlée ?
 
