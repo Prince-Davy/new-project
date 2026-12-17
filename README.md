@@ -1,8 +1,16 @@
-# LegacyGuard v1.6.0 — traçabilité Maven et protection contre les imports entre projets
+# LegacyGuard v1.6.1 — validation guidée des fichiers Maven importés
 
 **Java 21, zero external runtime dependencies, local web dashboard.** Import CycloneDX JSON SBOMs, optionally query OSV for Maven advisories, inspect advisory details and source-declared severity, identify candidate fixed versions from affected Maven ranges, plan upgrades, compare consecutive checked scans, export HTML and CSV.
 
 > **Scope:** working **local prototype**, not a production SaaS, vulnerability verification, exploitability assessment or compliance certificate. The service binds to **127.0.0.1 only**, uses **ephemeral local role codes (not enterprise identity)**, and must NEVER be exposed to the Internet or another computer. Existing v0.1 scan files remain readable.
+
+## V1.6.1 — Éviter la confusion entre SBOM et arbre Maven
+
+Le champ **Arbre résolu (JSON Maven requis)** attend un arbre brut `dependency:tree` dont la racine contient `groupId` et `artifactId`. Ne pas y sélectionner un SBOM CycloneDX (avec `bomFormat` et `components`), un POM XML, ni une requête API enveloppée dans `dependencyTree`.
+
+Le navigateur bloque ces erreurs avant l'envoi au serveur et indique comment sélectionner le bon fichier. Le serveur fournit également une erreur 400 explicite pour les appels directs. L'importation incorrecte n'écrase aucun diagnostic Maven existant.
+
+**Test rapide :** nouvelle analyse avec `samples/graph-demo-sbom.json`, puis sur le rapport `graph-demo` choisir `samples/maven-demo-tree.json` dans **Arbre résolu** et `samples/maven-demo-effective-pom.xml` dans **POM effectif**.
 
 ## V1.6.0 — Vérifier l'identité des fichiers Maven importés
 
