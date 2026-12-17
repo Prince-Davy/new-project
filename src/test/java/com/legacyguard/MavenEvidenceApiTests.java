@@ -37,6 +37,29 @@ public final class MavenEvidenceApiTests {
             ok(saved.statusCode()==200 && saved.body().contains("TREE_ONLY"),"Maven evidence persistence");
             ok(saved.body().contains("inventoryReconciliation") && saved.body().contains("GAPS_FOUND"),
                     "derived reconciliation must survive local storage without raw POM");
+            Map<String,Object> foreignTree=Map.of("groupId","other","artifactId","another-project","version","1.0",
+                    "children",java.util.List.of(Map.of("groupId","org.acme","artifactId","core","version","1.0","children",java.util.List.of())));
+            var blocked=client.send(AuthTestClient.builder(server,evidence).header("Content-Type","application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(Json.stringify(Map.of("dependencyTree",foreignTree)))).build(),
+                    HttpResponse.BodyHandlers.ofString());
+            ok(blocked.statusCode()==400 && blocked.body().contains("confirmation explicite"),
+                    "cross-project Maven import must be blocked by API");
+            var unchanged=client.send(AuthTestClient.builder(server,evidence).GET().build(),HttpResponse.BodyHandlers.ofString());
+            ok(unchanged.body().contains("graph-demo") && !unchanged.body().contains("another-project"),
+                    "rejected evidence must not overwrite previously stored evidence");
+            var accepted=client.send(AuthTestClient.builder(server,evidence).header("Content-Type","application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(Json.stringify(Map.of(
+                            "dependencyTree",foreignTree,"acknowledgeProjectMismatch",true,
+                            "projectMismatchReason","Cas multi-module vérifié manuellement dans le même dépôt.",
+                            "declaredGitCommit","abcdef1234567890"))).build(),HttpResponse.BodyHandlers.ofString());
+            ok(accepted.statusCode()==200 && accepted.body().contains("another-project"),
+                    "explicit cross-module import must be possible with a reason");
+            var trace=Json.object(Json.object(Json.parse(accepted.body())).get("importTrace"));
+            ok(Boolean.TRUE.equals(trace.get("crossModuleAcknowledged"))
+                    && "abcdef1234567890".equals(trace.get("declaredGitCommit")),
+                    "import trace must retain explicit human context");
+            ok(!Boolean.TRUE.equals(trace.get("artifactOriginVerified")),
+                    "trace must not claim verified source provenance");
             var bad=client.send(AuthTestClient.builder(server,evidence).header("Content-Type","application/json")
                     .POST(HttpRequest.BodyPublishers.ofString("{\"dependencyTree\":{}}" )).build(),HttpResponse.BodyHandlers.ofString());
             ok(bad.statusCode()==400,"invalid tree must be rejected");
