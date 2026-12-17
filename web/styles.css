@@ -166,3 +166,13 @@ button:disabled{opacity:.5;cursor:not-allowed!important}
 .osv-gaps td:nth-child(1),.osv-gaps th:nth-child(1){min-width:85px;width:95px}
 .osv-gaps td small{display:block;color:#aab8cb;margin-top:4px}
 .osv-gaps-limit{font-size:11px!important;color:#9daec6}
+
+/* V1.5: visible, bounded, and explicitly non-attested Maven/SBOM inventory comparison. */
+.maven-inventory-v15{margin:18px 0;padding:16px;border:1px solid #3a4765;border-radius:11px;background:#152034}
+.maven-inventory-v15 h4{margin:0 0 11px;font-size:13px}
+.maven-inventory-v15 p{font-size:12px;line-height:1.75;margin:10px 0;overflow-wrap:anywhere}
+.maven-inventory-v15 .maven-summary{color:#e6dcff}
+.maven-v15-issues{margin-top:12px;border:1px solid #384764;border-radius:9px;padding:12px}
+.maven-v15-issues summary{cursor:pointer;color:#c9b8ff;font-size:12px;font-weight:650}
+.maven-v15-issues .recs{max-height:460px;overflow:auto;overflow-wrap:anywhere;padding-right:10px}
+.maven-v15-issues .recs li{font-size:12px;line-height:1.7;margin-bottom:10px}

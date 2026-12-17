@@ -118,6 +118,9 @@ public final class MavenEvidence {
         response.put("treeRoot",rootGroup+":"+rootArtifact);
         response.put("source","MAVEN_USER_GENERATED_ARTIFACTS");
         response.put("verifiedCompatibility",false);
+        // V1.5: separate, two-way inventory observations. Existing V0.6 fields stay stable.
+        response.put("inventoryReconciliation",
+                InventoryReconciliation.analyze(scan, selected, rootArtifact));
         response.put("summary",summary);
         response.put("components",rows.subList(0,Math.min(rows.size(),MAX_DISPLAY)));
         response.put("componentsTruncated",rows.size()>MAX_DISPLAY);

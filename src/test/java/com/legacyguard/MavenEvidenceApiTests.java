@@ -30,8 +30,13 @@ public final class MavenEvidenceApiTests {
             var upload=client.send(AuthTestClient.builder(server,evidence).header("Content-Type","application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(Json.stringify(Map.of("dependencyTree",tree)))).build(),HttpResponse.BodyHandlers.ofString());
             ok(upload.statusCode()==200 && upload.body().contains("TREE_ONLY"),"Maven import response "+upload.body());
+            var reconciliation=Json.object(Json.object(Json.parse(upload.body())).get("inventoryReconciliation"));
+            ok("GAPS_FOUND".equals(reconciliation.get("status")),"V1.5 must report missing Maven dependencies");
+            ok(!Boolean.TRUE.equals(reconciliation.get("verified")),"V1.5 cannot attest Maven build provenance");
             var saved=client.send(AuthTestClient.builder(server,evidence).GET().build(),HttpResponse.BodyHandlers.ofString());
             ok(saved.statusCode()==200 && saved.body().contains("TREE_ONLY"),"Maven evidence persistence");
+            ok(saved.body().contains("inventoryReconciliation") && saved.body().contains("GAPS_FOUND"),
+                    "derived reconciliation must survive local storage without raw POM");
             var bad=client.send(AuthTestClient.builder(server,evidence).header("Content-Type","application/json")
                     .POST(HttpRequest.BodyPublishers.ofString("{\"dependencyTree\":{}}" )).build(),HttpResponse.BodyHandlers.ofString());
             ok(bad.statusCode()==400,"invalid tree must be rejected");

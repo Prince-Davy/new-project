@@ -48,3 +48,76 @@ test('Maven diagnosis renders human labels for version and dependencyManagement 
   assert.ok(!actual.includes('VERSION_MISMATCH'));
   assert.ok(!actual.includes('DIFFERS_REVIEW_OVERRIDE'));
 });
+
+
+async function renderMavenReconciliationFixture(audit) {
+  const node=tag=>({tag,children:[],textContent:'',className:'',append(...kids){this.children.push(...kids);},replaceChildren(...kids){this.children=kids;}});
+  const panel=node('div');
+  const section={isConnected:true,querySelector(q){
+    return q==='.maven-result'?panel:q==='.maven-import-button'?{disabled:false,addEventListener(){}}:
+      q==='.maven-import-status'?node('div'):null;
+  }};
+  const detail={querySelector(q){return q==='.detail-body'?node('div'):q==='#maven-evidence-v06'?section:null;}};
+  const result={status:'TREE_ONLY',source:'MAVEN_USER_GENERATED_ARTIFACTS',
+    summary:{uniqueResolvedEntries:2,matchedSbom:1,versionMismatches:1,missingFromSbom:0,managedVersionDifferences:0},
+    components:[],warnings:[]};
+  if(audit !== undefined) result.inventoryReconciliation=audit;
+  const dom={getElementById:()=>detail,createElement:node};
+  const isolate=vm.createContext({window:{},document:dom,
+    fetch:async()=>({ok:true,status:200,json:async()=>result}),encodeURIComponent,Blob});
+  vm.runInContext(source,isolate);
+  await isolate.window.LegacyGuardMavenEvidence.mount('123');
+  const flatten=x=>[x.textContent,...(x.children||[]).flatMap(flatten)].join(' ');
+  return {text:flatten(panel), panel, api:isolate.window.LegacyGuardMavenEvidence};
+}
+
+test('V1.5 explains bidirectional Maven/SBOM inventory gaps without security claims',async()=>{
+  const audit={status:'GAPS_FOUND',verified:false,
+    summary:{resolvedTreeEntries:2,sbomMavenEntries:3,exactMatches:1,treeMissingFromSbom:0,
+      versionDrifts:1,sbomOnlyEntries:2,nonMavenExcluded:1,assumedMavenWithoutPurl:0,
+      missingCoordinates:0,missingVersions:0,issueCount:3},
+    context:{projectNameConsistency:'MATCH'},
+    issues:[{type:'VERSION_DRIFT',component:'example:serializer',treeVersion:'3.1',
+      sbomVersions:['3.0'],scope:'compile'},
+      {type:'SBOM_ONLY',component:'example:serializer',treeVersion:'',sbomVersions:['3.0'],scope:''}],
+    issuesTruncated:false};
+  const r=await renderMavenReconciliationFixture(audit);
+  assert.match(r.text,/Concordance de l’inventaire Maven/);
+  assert.match(r.text,/Écarts à examiner/);
+  assert.match(r.text,/Versions divergentes : 1/);
+  assert.match(r.text,/Entrées seulement dans le SBOM : 2/);
+  assert.match(r.text,/Version Maven différente du SBOM/);
+  assert.match(r.text,/Comparer les versions réellement résolues/);
+  assert.match(r.text,/scopes non attestés/);
+  assert.ok(!r.text.includes('NO_GAPS_OBSERVED'));
+});
+
+test('V1.5 old Maven evidence remains readable without fabricated reconciliation',async()=>{
+  const r=await renderMavenReconciliationFixture(undefined);
+  assert.match(r.text,/Réconciliation V1.5 indisponible pour ce diagnostic historique/);
+  assert.doesNotMatch(r.text,/Aucun écart observé dans les fichiers fournis/);
+});
+
+test('V1.5 caps issue display to 60 lines while reporting full counts',async()=>{
+  const issues=Array.from({length:130},(_,i)=>({type:'TREE_MISSING_SBOM',
+    component:'group:missing-'+i,treeVersion:'1',sbomVersions:[],scope:'runtime'}));
+  const audit={status:'GAPS_FOUND',summary:{resolvedTreeEntries:130,sbomMavenEntries:0,
+    exactMatches:0,treeMissingFromSbom:130,versionDrifts:0,sbomOnlyEntries:0,
+    issueCount:130},context:{projectNameConsistency:'REVIEW'},issues,issuesTruncated:true};
+  const r=await renderMavenReconciliationFixture(audit);
+  assert.match(r.text,/60 ligne\(s\) affichée\(s\) sur 130/);
+  assert.match(r.text,/statistiques comptabilisent aussi les écarts non affichés/);
+  assert.ok(!r.text.includes('group:missing-100'));
+});
+
+test('V1.5 renders untrusted component names as text nodes, not HTML',async()=>{
+  const audit={status:'GAPS_FOUND',summary:{resolvedTreeEntries:1,sbomMavenEntries:0,
+    exactMatches:0,treeMissingFromSbom:1,versionDrifts:0,sbomOnlyEntries:0,issueCount:1},
+    context:{projectNameConsistency:'UNKNOWN'},
+    issues:[{type:'TREE_MISSING_SBOM',component:'<img src=x onerror=alert(1)>',
+      treeVersion:'1',sbomVersions:[],scope:'runtime'}]};
+  const r=await renderMavenReconciliationFixture(audit);
+  assert.match(r.text,/<img src=x onerror=alert\(1\)>/);
+  function traverse(n){return [n,...(n.children||[]).flatMap(traverse)];}
+  assert.equal(traverse(r.panel).filter(n=>n.tag==='img').length,0);
+});
