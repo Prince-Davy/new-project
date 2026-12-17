@@ -113,26 +113,26 @@ public final class EvidenceBundleReviewTests {
          HttpClient client = HttpClient.newHttpClient()) {
       server.start();
       URI uri=URI.create("http://127.0.0.1:"+server.port()+"/api/v1/evidence-review");
-      var base=HttpRequest.newBuilder(uri).header("Content-Type","application/zip")
+      var base=AuthTestClient.builder(server,uri).header("Content-Type","application/zip")
           .header("X-Manifest-SHA256",digest);
       var response=client.send(base.POST(HttpRequest.BodyPublishers.ofByteArray(valid)).build(),HttpResponse.BodyHandlers.ofString());
       if(response.statusCode()!=200 || !response.body().contains("EVIDENCE_CONSISTENT_UNATTESTED"))
         throw new AssertionError("Expected HTTP 200: "+response.statusCode()+" "+response.body());
       checks++;
-      response=client.send(HttpRequest.newBuilder(uri).header("Content-Type","application/zip")
+      response=client.send(AuthTestClient.builder(server,uri).header("Content-Type","application/zip")
           .header("X-Manifest-SHA256","c".repeat(64)).POST(HttpRequest.BodyPublishers.ofByteArray(valid)).build(),HttpResponse.BodyHandlers.ofString());
       if(response.statusCode()!=400)throw new AssertionError("Wrong digest should return HTTP 400");checks++;
-      response=client.send(HttpRequest.newBuilder(uri).header("Content-Type","application/zip")
+      response=client.send(AuthTestClient.builder(server,uri).header("Content-Type","application/zip")
           .header("Origin","https://evil.example").header("X-Manifest-SHA256",digest)
           .POST(HttpRequest.BodyPublishers.ofByteArray(valid)).build(),HttpResponse.BodyHandlers.ofString());
       if(response.statusCode()!=403)throw new AssertionError("Cross-origin evidence submission should return HTTP 403");checks++;
-      response=client.send(HttpRequest.newBuilder(uri).header("Content-Type","application/json")
+      response=client.send(AuthTestClient.builder(server,uri).header("Content-Type","application/json")
           .header("X-Manifest-SHA256",digest).POST(HttpRequest.BodyPublishers.ofByteArray(valid)).build(),HttpResponse.BodyHandlers.ofString());
       if(response.statusCode()!=415)throw new AssertionError("Non-ZIP content type should return HTTP 415");checks++;
-      response=client.send(HttpRequest.newBuilder(uri).header("Content-Type","application/zip")
+      response=client.send(AuthTestClient.builder(server,uri).header("Content-Type","application/zip")
           .header("X-Manifest-SHA256",digest).POST(HttpRequest.BodyPublishers.ofByteArray(new byte[2*1024*1024+1])).build(),HttpResponse.BodyHandlers.ofString());
       if(response.statusCode()!=413)throw new AssertionError("Oversize ZIP should return HTTP 413");checks++;
-      response=client.send(HttpRequest.newBuilder(uri).GET().build(),HttpResponse.BodyHandlers.ofString());
+      response=client.send(AuthTestClient.builder(server,uri).GET().build(),HttpResponse.BodyHandlers.ofString());
       if(response.statusCode()!=405)throw new AssertionError("GET should return HTTP 405");checks++;
     } finally { /* Ephemeral test data is intentionally left only in OS temp directory. */ }
     if(args.length>0){

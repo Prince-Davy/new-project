@@ -101,3 +101,19 @@
 .evidence-result:not(:empty){border:1px solid #35556a;background:#112b36;padding:13px;border-radius:8px}
 .evidence-result p{margin:0;color:#d6e9ed}
 @media(max-width:720px){.evidence-fields{grid-template-columns:1fr}.evidence-review-body{padding:0 16px 18px}}
+
+/* V1.1: local session gate, role indicators and clear validation evidence. */
+.local-login-overlay{position:fixed;inset:0;z-index:9999;background:#080e1cf2;display:grid;place-items:center;padding:20px}
+.local-login-card{width:min(450px,100%);background:#152034;border:1px solid #485277;border-radius:18px;padding:31px;color:#e9f1fb;box-shadow:0 12px 60px #000b}
+.local-login-logo{height:48px;width:48px;display:grid;place-items:center;border-radius:12px;background:linear-gradient(130deg,#a775ec,#6750bc);font-size:26px;font-weight:800;font-style:italic}
+.local-login-card h2{font-size:21px;margin:17px 0 7px}.local-login-card p,.local-login-card small{font-size:12px;line-height:1.75;color:#b9c9dc}
+.local-login-card label{display:block;font-size:12px;font-weight:700;margin:16px 0}
+.local-login-card input,.local-login-card select{box-sizing:border-box;display:block;width:100%;margin-top:7px;background:#1a293e;border:1px solid #485c79;border-radius:8px;color:#eff4ff;padding:11px}
+.local-login-card button{width:100%;padding:12px;margin:6px 0}.local-login-error{color:#ffb4bb;min-height:1.5em;font-size:12px}
+.access-role-label{color:#cdb6ff;display:block;font-size:10px;margin-top:8px}
+.logout-button{background:#242d44;color:#dfcfff;border:1px solid #475171;border-radius:7px;padding:8px 10px;font-size:10px;cursor:pointer}
+button:disabled{opacity:.5;cursor:not-allowed!important}
+.evidence-validation-table{width:100%;border-collapse:collapse;font-size:12px;line-height:1.6;margin:11px 0}
+.evidence-validation-table th,.evidence-validation-table td{border-bottom:1px solid #315366;text-align:left;vertical-align:top;padding:7px}
+.evidence-validation-table th{color:#a7d6e0;min-width:145px}.evidence-next-steps{margin-top:10px;color:#b8d7e5}
+.evidence-next-steps ol{margin:8px 0 0 20px;padding:0}.evidence-next-steps li{padding:3px 0}
