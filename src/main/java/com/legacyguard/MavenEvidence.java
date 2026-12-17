@@ -38,6 +38,15 @@ public final class MavenEvidence {
         if (!input.containsKey("dependencyTree") || !(input.get("dependencyTree") instanceof Map<?,?>))
             throw new IllegalArgumentException("dependencyTree JSON object is required; run Maven dependency:tree with outputType=json");
         Map<String,Object> tree = Json.object(input.get("dependencyTree"));
+        // Clear error for accidental CycloneDX uploads; the selected input must be
+        // raw Maven dependency:tree JSON, not the SBOM that was scanned earlier.
+        if ("CycloneDX".equalsIgnoreCase(Json.string(tree.get("bomFormat"))))
+            throw new IllegalArgumentException("Fichier CycloneDX détecté dans « Arbre résolu ». "
+                    + "Ce champ attend dependency:tree au format JSON Maven, par exemple samples/maven-demo-tree.json, "
+                    + "et non un SBOM CycloneDX.");
+        if (tree.get("dependencyTree") instanceof Map<?,?>)
+            throw new IllegalArgumentException("Arbre Maven encapsulé dans « dependencyTree ». "
+                    + "Sélectionner le fichier JSON brut généré par Maven (groupId et artifactId à la racine).");
         String pom = Json.string(input.get("effectivePom"));
         if (pom.length() > 1_500_000) throw new IllegalArgumentException("Effective POM XML exceeds 1.5 million characters");
         Map<String,String> managed = pom.isBlank() ? Map.of() : effectivePomManagement(pom);
@@ -50,8 +59,13 @@ public final class MavenEvidence {
             if (!ga.isBlank() && !version.isBlank()) sbom.computeIfAbsent(ga, k -> new LinkedHashSet<>()).add(version);
         }
         String rootGroup = shortString(tree.get("groupId")), rootArtifact = shortString(tree.get("artifactId"));
-        if (rootGroup.isBlank() || rootArtifact.isBlank())
-            throw new IllegalArgumentException("Maven dependency tree root must have groupId and artifactId");
+        if (rootGroup.isBlank() || rootArtifact.isBlank()) {
+            String missing = rootGroup.isBlank() && rootArtifact.isBlank()
+                    ? "groupId et artifactId" : rootGroup.isBlank() ? "groupId" : "artifactId";
+            throw new IllegalArgumentException("Arbre Maven invalide : " + missing
+                    + " absent(s) à la racine du fichier JSON. "
+                    + "Vérifier que le fichier provient de Maven dependency:tree avec -DoutputType=json.");
+        }
         // Project/module names alone are not proof of shared provenance. If clearly different,
         // refuse to store a misleading comparison until the operator explicitly acknowledges it.
         String scanProject = Json.string(scan.get("project")).trim();
