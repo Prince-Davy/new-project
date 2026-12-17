@@ -2,6 +2,16 @@
 
 A fully featured commercial security product cannot safely be described as "complete" simply because its dashboard runs. The following gates must be passed before any public deployment or customer data handling.
 
+## V0.7 — Prototype de validation en copie (pas un moteur SaaS)
+
+- [x] Deux copies indépendantes d'un commit officiel épinglé de PetClinic sur runner éphémère
+- [x] Patch explicite et borné d'une seule propriété Maven, sans modification du dépôt source
+- [x] Compilation et tests de contrôle dans chaque copie, comparaison des SBOM et capture des preuves
+- [x] Contrôle OSV borné et indication INCONCLUSIVE en cas d'échec réseau
+- [ ] Worker durci acceptant des dépôts clients autorisés, avec quotas et isolation réseau
+- [ ] Génération de correctifs multi-modules, résolution BOM cible et approbation humaine avant PR
+- [ ] Validation complète des tests de bout en bout, intégrations, performance et vulnérabilités contextuelles
+
 ## Gate 0 — validated local prototype (v0.5)
 
 - [x] CycloneDX JSON intake, bounded parsing, local report persistence

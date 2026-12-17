@@ -38,6 +38,18 @@ From the root of a **trusted, authorized Maven repository** (not an employer's p
 
 Import its `target/bom.json` file in the interface. Limit: 2 MiB / 10,000 component entries. Maven and its plugins **execute build code**, so generating an SBOM from an untrusted repository requires a sandbox. LegacyGuard itself **only reads** uploaded JSON.
 
+## Nouveautés V0.7 — Pipeline de validation de mise à jour (GitHub Actions uniquement)
+
+**V0.7 est une preuve technique séparée de l'interface locale V0.6**, qui ne change pas pour l'instant.
+
+- Workflow `Pinned PetClinic remediation validation V0.7` : compare une ancienne révision officielle et épinglée de Spring PetClinic en deux copies indépendantes sur un runner GitHub-hosted temporaire.
+- Patch strictement contrôlé de `org.webjars.npm:bootstrap` `5.3.8` → `5.3.9` **dans une copie uniquement** ; compilation et tests de chaque copie ; deux SBOM réels ; rapport JSON des différences et des tests.
+- Contrôle OSV borné à ces deux coordonnées de versions publiques ; en cas d'erreur, `INCONCLUSIVE` (sans prétendre que le candidat est sûr).
+- Échec de la validation si tests ou inventaires attendus manquent ; artefacts enregistrés même en cas d'échec.
+- **Aucun code client, aucune PR automatique, aucun déploiement.** Maven exécute du code uniquement dans le runner GitHub pour ce commit public connu, et non dans le serveur LegacyGuard. Les projets non fiables nécessitent une isolation renforcée avant tout pilote.
+
+[Procédure et limites V0.7](docs/REMEDIATION_VALIDATION_V07.md). Pour lancer un test, aller dans **GitHub > Actions > Pinned PetClinic remediation validation V0.7 > Run workflow**.
+
 ## Nouveautés V0.6 — Diagnostic Maven à partir des artefacts du build
 
 Après avoir importé un SBOM CycloneDX, ouvrez le rapport et utilisez **Diagnostic Maven V0.6** : sélectionnez le JSON produit par Maven Dependency Plugin `dependency:tree` (`outputType=json`) et, facultativement, le XML produit par Maven Help Plugin `effective-pom`. LegacyGuard lit les fichiers sans exécuter Maven, rapproche les versions réellement résolues dans l'arbre de celles du SBOM et signale les écarts avec `dependencyManagement`. Les preuves dérivées sont enregistrées localement avec le rapport ; le **POM XML brut n'est pas conservé**.

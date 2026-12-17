@@ -1,0 +1,145 @@
+name: Pinned PetClinic remediation validation V0.7
+
+# Deliberately NEVER runs on pull_request, issue comments, or arbitrary repo URLs.
+# Only a reviewed push to this repository or an explicit manual dispatch.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/remediation-validation.yml'
+      - 'tools/remediation_pipeline.py'
+      - 'tests/test_remediation_pipeline.py'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: legacyguard-remediation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Isolated public PetClinic upgrade proof
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout LegacyGuard read-only
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Checkout pinned real PetClinic baseline
+        uses: actions/checkout@v7
+        with:
+          repository: spring-projects/spring-petclinic
+          ref: 9a5d50cf5343558e12b528f7299af8698fb753fc
+          path: petclinic-baseline
+          persist-credentials: false
+
+      - name: Checkout independent pinned candidate workspace
+        uses: actions/checkout@v7
+        with:
+          repository: spring-projects/spring-petclinic
+          ref: 9a5d50cf5343558e12b528f7299af8698fb753fc
+          path: petclinic-candidate
+          persist-credentials: false
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Verify source hashes and prepare the isolated POM change
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          expected=9a5d50cf5343558e12b528f7299af8698fb753fc
+          test "$(git -C petclinic-baseline rev-parse HEAD)" = "$expected"
+          test "$(git -C petclinic-candidate rev-parse HEAD)" = "$expected"
+          python3 tools/remediation_pipeline.py patch-demo \
+            --project petclinic-candidate --receipt artifacts/patch-receipt.json
+          git -C petclinic-candidate diff -- pom.xml > artifacts/candidate-pom.patch
+          test -s artifacts/candidate-pom.patch
+          test -z "$(git -C petclinic-baseline status --porcelain --untracked-files=no)"
+
+      - name: Compile and run selected baseline unit tests
+        id: baseline_tests
+        continue-on-error: true
+        shell: bash
+        working-directory: petclinic-baseline
+        run: |
+          chmod +x ./mvnw
+          ./mvnw -B -ntp -Dspring.docker.compose.skip=true \
+            -Dtest=ValidatorTests,PetTypeFormatterTests,VetTests test \
+            > ../artifacts/baseline-build.log 2>&1 || { tail -n 100 ../artifacts/baseline-build.log; exit 1; }
+          tail -n 25 ../artifacts/baseline-build.log
+
+      - name: Compile and run selected candidate unit tests
+        id: candidate_tests
+        continue-on-error: true
+        shell: bash
+        working-directory: petclinic-candidate
+        run: |
+          chmod +x ./mvnw
+          ./mvnw -B -ntp -Dspring.docker.compose.skip=true \
+            -Dtest=ValidatorTests,PetTypeFormatterTests,VetTests test \
+            > ../artifacts/candidate-build.log 2>&1 || { tail -n 100 ../artifacts/candidate-build.log; exit 1; }
+          tail -n 25 ../artifacts/candidate-build.log
+
+      - name: Generate original CycloneDX SBOM
+        id: baseline_sbom
+        continue-on-error: true
+        shell: bash
+        working-directory: petclinic-baseline
+        run: |
+          ./mvnw -B -ntp org.cyclonedx:cyclonedx-maven-plugin:2.9.3:makeAggregateBom \
+            '-DoutputFormat=json'
+          test -s target/bom.json
+
+      - name: Generate patched CycloneDX SBOM
+        id: candidate_sbom
+        continue-on-error: true
+        shell: bash
+        working-directory: petclinic-candidate
+        run: |
+          ./mvnw -B -ntp org.cyclonedx:cyclonedx-maven-plugin:2.9.3:makeAggregateBom \
+            '-DoutputFormat=json'
+          test -s target/bom.json
+
+      - name: Compare inventories, test results and opt-in OSV scope
+        if: always()
+        shell: bash
+        env:
+          BASELINE_OUTCOME: ${{ steps.baseline_tests.outcome }}
+          CANDIDATE_OUTCOME: ${{ steps.candidate_tests.outcome }}
+        run: |
+          mkdir -p artifacts
+          python3 tools/remediation_pipeline.py report \
+            --before-sbom petclinic-baseline/target/bom.json \
+            --after-sbom petclinic-candidate/target/bom.json \
+            --before-tests petclinic-baseline/target/surefire-reports \
+            --after-tests petclinic-candidate/target/surefire-reports \
+            --baseline-outcome "${BASELINE_OUTCOME:-skipped}" \
+            --candidate-outcome "${CANDIDATE_OUTCOME:-skipped}" \
+            --osv online --output artifacts/remediation-validation.json
+
+      - name: Save reproducible evidence, even when tests fail
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: petclinic-v07-remediation-evidence
+          path: |
+            artifacts/*.json
+            artifacts/*.patch
+            artifacts/*.log
+            petclinic-baseline/target/bom.json
+            petclinic-candidate/target/bom.json
+            petclinic-baseline/target/surefire-reports/TEST-*.xml
+            petclinic-candidate/target/surefire-reports/TEST-*.xml
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Enforce build, tests and inventory gates
+        run: python3 tools/remediation_pipeline.py gate --report artifacts/remediation-validation.json

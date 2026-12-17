@@ -1,4 +1,12 @@
-# Security boundaries — v0.4 local MVP
+# Security boundaries — local MVP and V0.7 experiment
+
+## V0.7 public-source build experiment (outside the local server)
+
+The V0.7 GitHub Actions workflow executes Maven only on a **known pinned public PetClinic commit** inside a temporary GitHub-hosted runner. The checkout uses `persist-credentials: false`; the workflow token has `contents: read`, no deployment secrets are referenced, and no patch is pushed to the original repository. The CLI helper only edits a whitelisted property of a verified POM.
+
+**This is not a hardened isolation solution for untrusted customer code**: GitHub-hosted runners still execute project build scripts and fetch Maven plugins from the network. A future general-purpose execution service must use dedicated ephemeral sandbox VMs/containers, disable secrets, constrain outbound network access, enforce quotas/timeouts, retain audit logs and request explicit authorization.
+
+V0.7 OSV requests disclose one public package coordinate with its two version strings. OSV may be unavailable; success of the build/inventory gate never means security or CVE remediation has been established. Test logs and SBOMs are uploaded as artifacts of a **public** GitHub repository: never run client/private sources through this demonstration.
 
 **NOT safe for public internet exposure.** The server binds to `127.0.0.1`, uses no authentication, TLS, tenant isolation or CSRF protection. Do not reverse-proxy the server, open port 8080 on the network or run it on a shared workstation. The current storage is not encrypted.
 
