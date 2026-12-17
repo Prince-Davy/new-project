@@ -265,3 +265,22 @@ test('v0.5 graph preview is explicitly bounded, with full CSV export', () => {
   assert.ok(!html.includes('example:lib110'));
   assert.match(html,/Graphe CSV/);
 });
+test('historic English recommendations and warnings render in French without changing or executing source text', () => {
+  const e=environment();
+  e.ctx.window={};
+  vm.runInContext(fs.readFileSync(__dirname+'/locale-fr.js','utf8'), e.ctx);
+  const rec='No Spring Boot core dependency was identified; verify the framework and build configuration manually.';
+  const warning='A dependency inventory cannot detect application logic, configuration, or runtime vulnerabilities.';
+  const unsafe='<img src=x onerror=alert(1)>';
+  e.ctx.sample={...reports[1], recommendations:[rec,'Run build, unit and integration tests after each dependency or framework migration.',unsafe],warnings:[warning]};
+  vm.runInContext('renderDetail(sample)',e.ctx);
+  const html=e.nodes.get('detail-panel').innerHTML;
+  assert.match(html,/Aucune dépendance principale Spring Boot identifiée/);
+  assert.match(html,/tests unitaires et d’intégration/);
+  assert.match(html,/Un inventaire de dépendances ne détecte pas/);
+  assert.ok(!html.includes(rec));
+  assert.ok(!html.includes(warning));
+  assert.ok(!html.includes(unsafe));
+  assert.match(html,/&lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.equal(e.ctx.sample.recommendations[0],rec,'the original scan is not mutated');
+});
