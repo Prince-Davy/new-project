@@ -6,6 +6,14 @@ Read-only diagnostics from user-supplied output of **Maven Dependency Plugin JSO
 
 The output files must correspond to the **same project revision, Maven modules, active profiles and scopes** as the SBOM. The effective POM represents the merged Maven model; it does not reliably identify the parent or imported BOM that introduced a version. An effective POM managed-version mismatch may reflect an intentional override, not a conflict.
 
+## Démonstration sans Maven
+
+1. Dans LegacyGuard, importer `samples/graph-demo-sbom.json` (hors ligne).
+2. Sur ce rapport, importer `samples/maven-demo-tree.json` et `samples/maven-demo-effective-pom.xml`.
+3. Le résultat attendu compte 5 dépendances résolues, 3 correspondances exactes, 1 divergence de version, 1 composant absent du SBOM et 1 divergence de version gérée.
+
+Ces deux fichiers Maven sont **des exemples synthétiques** conçus pour l'interface et les tests ; ils ne prouvent rien concernant une application réelle.
+
 ## Generate evidence (trusted Maven repository only)
 
 From the repository or the selected module, using a local Maven wrapper or `mvn`:

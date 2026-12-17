@@ -47,7 +47,7 @@ Après avoir importé un SBOM CycloneDX, ouvrez le rapport et utilisez **Diagnos
 - Sécurité : limites de taille, XML DTD/entities rejetées, pas de réseau XML, aucune exécution de code du projet.
 - **Limite :** les artefacts fournis doivent provenir du même projet, du même module, des mêmes profils et scopes. Le POM effectif ne prouve pas l'origine d'une version dans un BOM ; aucune compatibilité de correctif n'est démontrée.
 
-Voir [docs/MAVEN_EVIDENCE_V06.md](docs/MAVEN_EVIDENCE_V06.md) pour les commandes exactes et l'interprétation.
+**Démo immédiate sans Maven :** importez `samples/graph-demo-sbom.json` en mode hors ligne, puis dans le rapport V0.6 sélectionnez `samples/maven-demo-tree.json` et, facultativement, `samples/maven-demo-effective-pom.xml`. L'exemple illustre volontairement un écart de version et une dépendance absente du SBOM ; ces fichiers sont des **simulations**, pas la sortie d'un vrai build.\n\nVoir [docs/MAVEN_EVIDENCE_V06.md](docs/MAVEN_EVIDENCE_V06.md) pour les commandes exactes et l'interprétation.
 
 ## Nouveautés V0.5 — Graphe Maven déclaré et impact des remédiations
 

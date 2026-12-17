@@ -1,6 +1,7 @@
 package com.legacyguard;
 
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -70,6 +71,21 @@ public final class MavenEvidenceTests {
                 ok(store.find(id).isEmpty(),"failed to delete");
                 reject(()->{try{store.find("../../bad");}catch(java.io.IOException e){throw new RuntimeException(e);}});
             }catch(java.io.IOException e){throw new RuntimeException(e);}
+        });
+        test("V0.6 shipped graph-demo Maven evidence fixtures",()->{
+            try {
+                var demo=Json.object(Json.parse(Files.readString(Path.of("samples/graph-demo-sbom.json"))));
+                var tree=Json.parse(Files.readString(Path.of("samples/maven-demo-tree.json")));
+                var pom=Files.readString(Path.of("samples/maven-demo-effective-pom.xml"));
+                var result=MavenEvidence.analyze(Map.of("project","graph-demo","components",demo.get("components")),
+                        Map.of("dependencyTree",tree,"effectivePom",pom));
+                var stats=Json.object(result.get("summary"));
+                ok(stats.get("uniqueResolvedEntries").equals(5),"fixture dependency count");
+                ok(stats.get("matchedSbom").equals(3),"fixture matched count");
+                ok(stats.get("versionMismatches").equals(1),"fixture version mismatch");
+                ok(stats.get("missingFromSbom").equals(1),"fixture missing SBOM");
+                ok(stats.get("managedVersionDifferences").equals(1),"fixture management override");
+            } catch(java.io.IOException e) { throw new RuntimeException(e); }
         });
         System.out.println("MAVEN_EVIDENCE_TESTS="+passed);
     }

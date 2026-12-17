@@ -1,0 +1,22 @@
+{
+  "groupId": "example",
+  "artifactId": "graph-demo",
+  "version": "1.0.0",
+  "type": "jar",
+  "scope": "",
+  "children": [
+    {
+      "groupId": "example", "artifactId": "web", "version": "1.0.0", "type": "jar", "scope": "compile",
+      "children": [
+        {"groupId": "example", "artifactId": "serializer", "version": "3.1.0", "type": "jar", "scope": "compile", "children": []},
+        {"groupId": "example", "artifactId": "logging", "version": "1.0.0", "type": "jar", "scope": "runtime", "children": []}
+      ]
+    },
+    {
+      "groupId": "example", "artifactId": "core", "version": "1.0.0", "type": "jar", "scope": "compile",
+      "children": [
+        {"groupId": "example", "artifactId": "utils", "version": "1.1.0", "type": "jar", "scope": "compile", "children": []}
+      ]
+    }
+  ]
+}
