@@ -2,6 +2,16 @@
 
 A fully featured commercial security product cannot safely be described as "complete" simply because its dashboard runs. The following gates must be passed before any public deployment or customer data handling.
 
+## V1.3 — Périmètre mesurable des scans OSV
+
+- [x] Un composant SBOM ignoré rend le statut OSV partiel, même si les autres requêtes réussissent.
+- [x] Compteurs persistés pour les nouveaux scans : total de l'inventaire, interrogés et non interrogés.
+- [x] Rapports historiques sans compteurs explicitement marqués « mesure indisponible ».
+- [x] Affichage clair dans l'interface et les rapports HTML/PDF, sans promesse de sécurité.
+- [x] Tests Java et JavaScript pour la couverture, les limites et la rétrocompatibilité.
+- [ ] Vérifier la complétude d'inventaires multi-écosystèmes, les éléments exclus et les métadonnées partiellement enrichies.
+- [ ] Ajouter un export machine-readable signé et audit externe avant toute prétention de conformité.
+
 ## V1.2 — Ergonomie, localisation et cycle de vie des sessions
 
 - [x] Présentation distincte du rôle et de l'espace LOCAL ; écrans principaux en français.

@@ -49,6 +49,9 @@ public final class Tests {
         Scan offline = engine.scan(sample, false);
         test("Offline does not imply safe", () -> {
             ok(offline.status().equals("NOT_CHECKED"), "unexpected status");
+            ok(offline.osvCoverage().available(), "new offline scans must record known coverage");
+            ok(offline.osvCoverage().total() == 5 && offline.osvCoverage().queried() == 0,
+                    "offline coverage must describe zero queries");
             ok(offline.riskScore() == null, "offline risk must not be a fake zero");
             ok(offline.vulnerabilities().isEmpty(), "offline findings must be empty");
             ok(offline.warnings().stream().anyMatch(x -> x.contains("PAS été vérifiées")), "offline warning missing");
@@ -66,6 +69,9 @@ public final class Tests {
             ScanStore store = new ScanStore(dir);
             store.save(offline);
             ok(store.find(offline.id()).isPresent(), "saved scan absent");
+            ok(store.find(offline.id()).orElseThrow().osvCoverage().available(), "coverage must survive scan persistence");
+            ok(store.find(offline.id()).orElseThrow().osvCoverage().queried() == 0,
+                    "stored offline coverage must stay zero");
             ok(store.list().size() == 1, "list mismatch");
             reject(() -> { try { store.find("../../etc/passwd"); } catch (java.io.IOException e) { throw new RuntimeException(e); } });
             ok(store.delete(offline.id()), "delete failed");
@@ -139,6 +145,9 @@ public final class Tests {
             try {
                 var checked = new ScanEngine(new SbomParser(), new OsvClient(URI.create("http://127.0.0.1:" + mock.getAddress().getPort() + "/v1/querybatch"))).scan(sample, true);
                 ok(checked.status().equals("CHECKED"), "OSV scan not checked");
+                ok(checked.osvCoverage().available() && checked.osvCoverage().total() == 5
+                        && checked.osvCoverage().queried() == 5, "checked coverage must account for all SBOM entries");
+                ok(HtmlReport.render(checked).contains("5 / 5"), "HTML export must expose OSV coverage");
                 ok(checked.vulnerabilities().size() == 1, "OSV vulnerability missing");
                 ok(checked.riskScore() != null && checked.riskScore() == 15, "OSV score mismatch");
                 var advisory = checked.vulnerabilities().get(0);
@@ -169,6 +178,8 @@ public final class Tests {
                         new OsvClient(URI.create("http://127.0.0.1:" + mock.getAddress().getPort() + "/v1/querybatch")))
                         .scan(partialSbom, true);
                 ok(partial.status().equals("PARTIAL"), "skipped dependencies must not produce CHECKED");
+                ok(partial.osvCoverage().available() && partial.osvCoverage().total() == 5
+                        && partial.osvCoverage().queried() == 4, "partial coverage must persist 4 of 5");
                 ok(partial.riskScore() == null, "partial coverage must not expose a zero risk signal");
                 ok(partial.vulnerabilities().isEmpty(), "mock returns no OSV matches");
                 ok(partial.warnings().stream().anyMatch(x -> x.contains("1 composants non contrôlés par OSV")),
@@ -181,8 +192,12 @@ public final class Tests {
             var old = offline.toMap(true);
             var v = Map.of("id", "GHSA-old-0001", "component", "example:legacy", "version", "1.0", "sourceUrl", "https://osv.dev/vulnerability/GHSA-old-0001");
             old.put("vulnerabilities", java.util.List.of(v));
+            old.remove("osvCoverage"); // Simulate a genuine pre-V1.3 stored report.
             var loaded = Scan.fromMap(old);
             ok(loaded.vulnerabilities().get(0).severity().equals("UNKNOWN"), "legacy unknown severity");
+            ok(!loaded.osvCoverage().available(), "legacy scans must not invent query coverage");
+            ok(HtmlReport.render(loaded).contains("Couverture OSV non mesurée"),
+                    "legacy HTML must explain unavailable coverage");
             ok(!loaded.vulnerabilities().get(0).enriched(), "legacy data cannot be invented");
         });
         test("Unknown CVSS vector does not create guessed categorical severity", () -> {

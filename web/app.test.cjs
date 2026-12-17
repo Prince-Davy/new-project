@@ -70,6 +70,37 @@ test('all 23 OSV advisories displayed in two collapsible component groups, not s
   assert.match(html,/ni un score CVSS/);
 });
 
+test('partial OSV coverage displays verified query counts without implying security clearance', () => {
+  const e=environment();
+  e.ctx.sample={...reports[1],status:'PARTIAL',osvCoverage:{available:true,total:5,queried:4,notQueried:1}};
+  vm.runInContext('renderDetail(sample)',e.ctx);
+  const html=e.nodes.get('detail-panel').innerHTML;
+  assert.match(html,/Couverture de la recherche OSV/);
+  assert.match(html,/4 \/ 5 composants/);
+  assert.match(html,/1 composant non interrogé/);
+  assert.match(html,/Recherche incomplète/);
+  assert.match(html,/ne garantit|ne prouve pas|sans preuve d.exhaustivité/);
+});
+
+test('legacy scan without coverage never displays fabricated zero or complete counts', () => {
+  const e=environment();
+  e.ctx.sample={...reports[0]};
+  vm.runInContext('renderDetail(sample)',e.ctx);
+  const html=e.nodes.get('detail-panel').innerHTML;
+  assert.match(html,/Mesure indisponible pour ce rapport historique/);
+  assert.doesNotMatch(html,/0 \/ 5 composants/);
+});
+
+test('complete OSV coverage is scoped to the imported SBOM', () => {
+  const e=environment();
+  e.ctx.sample={...reports[0],osvCoverage:{available:true,total:5,queried:5,notQueried:0}};
+  vm.runInContext('renderDetail(sample)',e.ctx);
+  const html=e.nodes.get('detail-panel').innerHTML;
+  assert.match(html,/5 \/ 5 composants/);
+  assert.match(html,/0 composants non interrogés/);
+  assert.match(html,/cela ne prouve pas la sécurité de l.application/);
+});
+
 test('untrusted component and advisory IDs are HTML-escaped and advisory links stay on OSV', () => {
   const e=environment();
   e.ctx.sample={...reports[0], vulnerabilityCount:1, vulnerabilities:[{id:'\"><img src=x onerror=alert(1)>',component:'<script>bad()</script>',version:'2.0'}]};
