@@ -1,3 +1,12 @@
+## 1.4.0 — Diagnostic des dépendances non interrogées par OSV
+
+- Chaque entrée SBOM non interrogée reçoit un motif technique contrôlé et une recommandation de vérification, sans la qualifier de vulnérable.
+- Couverture OSV calculée composant par composant, y compris les résultats paginés partiellement complets, les erreurs réseau et la limite de 1 000 requêtes.
+- Nouveau diagnostic détaillé dans le tableau de bord et dans l'export HTML ; export CSV intégral, résistant aux formules.
+- Anciens rapports sans motifs = « diagnostic indisponible ». Persistance compatible et aucun traitement rétroactif.
+- Tests Java HTTP/mocks OSV, bornes, pagination, anciennes versions et sécurité de l'affichage frontend.
+- Prototype toujours strictement local ; pas de scan non-Maven, build ni accès au code client.
+
 ## 1.3.0 — Visibilité du périmètre OSV et sécurité des conclusions
 
 - Le statut `CHECKED` ne peut plus être attribué si une partie de l'inventaire SBOM n'a pas été interrogée par OSV ; le signal sur 100 reste indisponible en cas de couverture partielle.
