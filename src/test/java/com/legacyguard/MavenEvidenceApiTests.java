@@ -51,7 +51,7 @@ public final class MavenEvidenceApiTests {
                     .POST(HttpRequest.BodyPublishers.ofString(Json.stringify(Map.of(
                             "dependencyTree",foreignTree,"acknowledgeProjectMismatch",true,
                             "projectMismatchReason","Cas multi-module vérifié manuellement dans le même dépôt.",
-                            "declaredGitCommit","abcdef1234567890"))).build(),HttpResponse.BodyHandlers.ofString());
+                            "declaredGitCommit","abcdef1234567890")))).build(),HttpResponse.BodyHandlers.ofString());
             ok(accepted.statusCode()==200 && accepted.body().contains("another-project"),
                     "explicit cross-module import must be possible with a reason");
             var trace=Json.object(Json.object(Json.parse(accepted.body())).get("importTrace"));
