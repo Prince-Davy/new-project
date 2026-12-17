@@ -37,6 +37,13 @@ jobs:
           chmod +x ./mvnw
           ./mvnw -B org.cyclonedx:cyclonedx-maven-plugin:2.9.3:makeAggregateBom "-DoutputFormat=json"
           test -s target/bom.json
+      - name: Generate real Maven V0.6 evidence
+        working-directory: petclinic-source
+        run: |
+          ./mvnw -B org.apache.maven.plugins:maven-dependency-plugin:3.9.0:tree "-DoutputType=json" "-DoutputFile=target/dependency-tree.json"
+          ./mvnw -B org.apache.maven.plugins:maven-help-plugin:3.5.2:effective-pom "-Doutput=target/effective-pom.xml"
+          test -s target/dependency-tree.json
+          test -s target/effective-pom.xml
       - name: Analyze SBOM offline with LegacyGuard
         run: |
           bash ./run.sh --scan petclinic-source/target/bom.json > petclinic-scan.json
@@ -58,6 +65,13 @@ jobs:
           print(f"PASS: {result['project']} — {result['componentCount']} components; OSV not checked")
           print(f"GRAPH: {graph['status']}; {stats['directDependencies']} direct, {stats['transitiveDependencies']} transitive, {stats['unresolvedRefs']} missing refs")
           PYVALIDATE
+      - name: Validate V0.6 real Maven evidence
+        run: |
+          mkdir -p build/test-classes
+          javac --release 21 -encoding UTF-8 -cp build/classes -d build/test-classes src/test/java/com/legacyguard/MavenEvidencePetclinicSmoke.java
+          java -ea -cp build/classes:build/test-classes com.legacyguard.MavenEvidencePetclinicSmoke \
+            petclinic-source/target/bom.json petclinic-source/target/dependency-tree.json \
+            petclinic-source/target/effective-pom.xml petclinic-maven-evidence.json
       - name: Save reproducible scan artifacts
         if: always()
         uses: actions/upload-artifact@v6
@@ -66,5 +80,7 @@ jobs:
           path: |
             petclinic-source/target/bom.json
             petclinic-scan.json
+            petclinic-source/target/dependency-tree.json
+            petclinic-maven-evidence.json
           if-no-files-found: warn
           retention-days: 7

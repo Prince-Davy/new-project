@@ -1,3 +1,11 @@
+## 0.6.0 — Diagnostic Maven depuis les artefacts résolus
+
+- Import local de `dependency:tree` au format JSON et du `effective-pom` XML facultatif, sans lancement de Maven.
+- Rapprochement des coordonnées/version du graphe résolu avec le SBOM enregistré, classifications directes/transitives et signalement des écarts de versions.
+- Comparaison indicative avec `dependencyManagement`; origine BOM explicitement inconnue et compatibilité non validée.
+- API `/api/v1/scans/{id}/maven-evidence`, stockage atomique par scan des résultats dérivés sans conserver le POM brut, suppression en cascade.
+- Sécurisation de l'analyse XML (DTD/entités et accès externes interdits), limites de taille et tests Java/HTTP/frontend.
+
 # Changelog LegacyGuard
 
 ## 0.5.0 — Graphe de dépendances déclaré

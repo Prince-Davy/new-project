@@ -1,4 +1,4 @@
-# LegacyGuard v0.5 — Graph-aware Java/Spring Remediation Intelligence
+# LegacyGuard v0.6 — Maven evidence reconciliation
 
 **Java 21, zero external runtime dependencies, local web dashboard.** Import CycloneDX JSON SBOMs, optionally query OSV for Maven advisories, inspect advisory details and source-declared severity, identify candidate fixed versions from affected Maven ranges, plan upgrades, compare consecutive checked scans, export HTML and CSV.
 
@@ -37,6 +37,17 @@ From the root of a **trusted, authorized Maven repository** (not an employer's p
 ```
 
 Import its `target/bom.json` file in the interface. Limit: 2 MiB / 10,000 component entries. Maven and its plugins **execute build code**, so generating an SBOM from an untrusted repository requires a sandbox. LegacyGuard itself **only reads** uploaded JSON.
+
+## Nouveautés V0.6 — Diagnostic Maven à partir des artefacts du build
+
+Après avoir importé un SBOM CycloneDX, ouvrez le rapport et utilisez **Diagnostic Maven V0.6** : sélectionnez le JSON produit par Maven Dependency Plugin `dependency:tree` (`outputType=json`) et, facultativement, le XML produit par Maven Help Plugin `effective-pom`. LegacyGuard lit les fichiers sans exécuter Maven, rapproche les versions réellement résolues dans l'arbre de celles du SBOM et signale les écarts avec `dependencyManagement`. Les preuves dérivées sont enregistrées localement avec le rapport ; le **POM XML brut n'est pas conservé**.
+
+- API : `GET` et `POST /api/v1/scans/{id}/maven-evidence`.
+- Comparaisons : versions identiques ou divergentes, entrées résolues absentes du SBOM, entrées du SBOM absentes de l'arbre, chemins directs/transitifs et indications de versions gérées.
+- Sécurité : limites de taille, XML DTD/entities rejetées, pas de réseau XML, aucune exécution de code du projet.
+- **Limite :** les artefacts fournis doivent provenir du même projet, du même module, des mêmes profils et scopes. Le POM effectif ne prouve pas l'origine d'une version dans un BOM ; aucune compatibilité de correctif n'est démontrée.
+
+Voir [docs/MAVEN_EVIDENCE_V06.md](docs/MAVEN_EVIDENCE_V06.md) pour les commandes exactes et l'interprétation.
 
 ## Nouveautés V0.5 — Graphe Maven déclaré et impact des remédiations
 
