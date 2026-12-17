@@ -88,8 +88,10 @@
       for (const issue of issues.slice(0,60)) {
         const info=issueLabels[issue.type] || {title:'Écart à examiner',action:'Vérifier les artefacts correspondants.'};
         const versions=Array.isArray(issue.sbomVersions) ? issue.sbomVersions.join(', ') : '';
+        const additional=Number.isSafeInteger(issue.extraSbomVersions) && issue.extraSbomVersions>0
+          ? ' (et '+issue.extraSbomVersions+' autre(s) version(s) dans le SBOM)' : '';
         list.append(text('li',info.title+' : '+(issue.component || '?')+' · Version Maven : '
-          +(issue.treeVersion || 'non retrouvée')+' · Versions SBOM : '+(versions || 'absentes')
+          +(issue.treeVersion || 'non retrouvée')+' · Versions SBOM : '+(versions || 'absentes')+additional
           +' · Scope Maven : '+(issue.scope || 'non précisé')+'. '+info.action));
       }
       details.append(list);
