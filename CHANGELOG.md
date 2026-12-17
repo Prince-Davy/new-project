@@ -1,3 +1,10 @@
+## 1.6.1 — Import Maven : messages de validation explicites
+
+- Détection et refus guidés des fichiers CycloneDX, POM XML, JSON enveloppés et arbres sans `groupId`/`artifactId` à la racine.
+- Prévalidation locale du fichier dans l'interface avant l'envoi, même contrôle coté moteur Java et messages d'erreur compréhensibles.
+- Guide de choix des fixtures Maven dans le formulaire et le README.
+- Tests Java, API HTTP et JavaScript pour éviter les erreurs silencieuses et préserver les diagnostics déjà enregistrés.
+
 ## 1.6.0 — Contrôle d'identité des preuves Maven et empreintes de contenu
 
 - Comparaison du projet sélectionné et de l'artifactId racine de l'arbre Maven lors de chaque importation ; refus serveur par défaut si noms différents.

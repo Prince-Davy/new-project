@@ -4,6 +4,22 @@
   const LIMIT = 2 * 1024 * 1024;
   const sectionId = 'maven-evidence-v06';
   const api = '/api/v1/scans';
+  function validateTreeRoot(source) {
+    if (!source || typeof source !== 'object' || Array.isArray(source))
+      throw new Error('Arbre Maven invalide : le fichier JSON doit contenir un objet racine.');
+    if (typeof source.bomFormat === 'string' && source.bomFormat.toLowerCase() === 'cyclonedx')
+      throw new Error('Vous avez choisi un SBOM CycloneDX dans « Arbre résolu ». Sélectionnez plutôt samples/maven-demo-tree.json ou le fichier target/dependency-tree.json généré par Maven.');
+    if (source.dependencyTree && typeof source.dependencyTree === 'object')
+      throw new Error('Ce JSON contient une enveloppe « dependencyTree ». Choisissez le fichier Maven brut dont la racine contient groupId et artifactId.');
+    const group = typeof source.groupId === 'string' ? source.groupId.trim() : '';
+    const artifact = typeof source.artifactId === 'string' ? source.artifactId.trim() : '';
+    if (!group || !artifact) {
+      const missing = !group && !artifact ? 'groupId et artifactId' : !group ? 'groupId' : 'artifactId';
+      throw new Error('Arbre Maven invalide : '+missing+' absent(s) à la racine du JSON. Choisissez un export Maven dependency:tree au format JSON, pas un SBOM.');
+    }
+    return {group, artifact};
+  }
+
 
   function summaryText(result) {
     if (!result || result.status === 'NOT_IMPORTED') return 'Aucune preuve Maven importée pour ce rapport.';
@@ -174,7 +190,8 @@
       section.className='maven-evidence-panel';
       section.innerHTML=`<h4 class="detail-subheading">Diagnostic Maven V0.6 / V1.5 / V1.6</h4>
         <p class="vuln-hint">Importez des sorties Maven générées depuis le même projet, module et profil que le SBOM. Aucun plugin Maven n'est exécuté par LegacyGuard. Les informations sont locales et ne prouvent pas la compatibilité des correctifs.</p>
-        <label class="maven-file-label">Arbre résolu (JSON requis) <input type="file" class="maven-tree-file" accept=".json,application/json"></label>
+        <label class="maven-file-label">Arbre résolu (JSON Maven requis) <input type="file" class="maven-tree-file" accept=".json,application/json"></label>
+        <p class="vuln-hint">Utilisez <code>samples/maven-demo-tree.json</code> (projet graph-demo) ou <code>target/dependency-tree.json</code> généré par Maven. Ne sélectionnez pas le SBOM CycloneDX ici.</p>
         <label class="maven-file-label">POM effectif (XML facultatif) <input type="file" class="maven-pom-file" accept=".xml,application/xml,text/xml"></label>
         <label class="maven-file-label">Commit Git déclaré (facultatif, non vérifié) <input type="text" class="maven-git-commit" maxlength="40" placeholder="SHA Git de 7 à 40 caractères"></label>
         <div class="maven-mismatch-note" hidden role="alert"></div>
@@ -201,9 +218,15 @@
       action.disabled=true;
       status.textContent='Vérification du périmètre Maven…';
       try {
-        const source=JSON.parse(await tree.text());
-        if(!source || typeof source!=='object' || Array.isArray(source)) throw new Error('Arbre Maven JSON invalide.');
-        const artifact=String(source.artifactId || '').trim();
+        const contents = await tree.text();
+        let source;
+        try { source = JSON.parse(contents); }
+        catch {
+          throw new Error(contents.trim().startsWith('<')
+            ? 'Ce fichier semble être du XML. Le POM effectif se sélectionne dans le second champ ; « Arbre résolu » attend du JSON Maven.'
+            : 'Le fichier sélectionné ne contient pas un JSON valide. Générez un arbre Maven avec dependency:tree et -DoutputType=json.');
+        }
+        const {artifact}=validateTreeRoot(source);
         const project=String(scanProject || '').trim();
         const mismatched=project && project!=='Imported SBOM' && artifact &&
           project.toLocaleLowerCase('fr-FR')!==artifact.toLocaleLowerCase('fr-FR');
@@ -242,5 +265,5 @@
       if(section.isConnected) status.textContent=`Diagnostic indisponible : ${err.message}`;
     }
   }
-  window.LegacyGuardMavenEvidence={mount,summaryText,reconciliationSummary};
+  window.LegacyGuardMavenEvidence={mount,summaryText,reconciliationSummary,validateTreeRoot};
 })();
