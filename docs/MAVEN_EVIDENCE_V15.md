@@ -55,7 +55,7 @@ Les noms de projet SBOM et Maven peuvent correspondre sans prouver que les artef
 - Le résultat de réconciliation est dérivé à la demande puis stocké dans le diagnostic Maven local associé au rapport.
 - Le POM effectif brut n'est **pas** stocké.
 - Les statistiques couvrent jusqu'à 10 000 nœuds Maven acceptés par l'analyseur, sous la limite d'import globale.
-- L'aperçu V1.5 conserve au maximum **120 anomalies**, dont **60 affichées** à l'écran ; les totaux portent sur toutes les entrées traitées. Ne considérez pas cet aperçu comme un export exhaustif des anomalies.
+- L'aperçu V1.5 conserve au maximum **120 anomalies**, dont **60 affichées** à l'écran ; les totaux portent sur toutes les entrées traitées. Pour chaque anomalie, les versions SBOM détaillées sont limitées à **8** et le nombre de variantes supplémentaires reste indiqué. Ne considérez pas cet aperçu comme un export exhaustif des anomalies.
 - Les anciens diagnostics Maven V0.6 demeurent lisibles, avec l'indication « Réconciliation V1.5 indisponible » tant que leurs preuves ne sont pas réimportées.
 - Les résultats n'établissent ni provenance cryptographiquement attestée, ni exactitude de l'arbre Maven fourni, ni complétude d'un SBOM multi-module, ni absence de vulnérabilités, ni compatibilité d'une mise à jour.
 
