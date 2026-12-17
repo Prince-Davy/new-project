@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#0a1020">
   <title>LegacyGuard — Application Intelligence</title>
   <link rel="stylesheet" href="/styles.css">
+  <script defer src="/access.js"></script>
   <script defer src="/app.js"></script>
   <script defer src="/maven-evidence.js"></script>
   <script defer src="/evidence-review.js"></script>
@@ -14,7 +15,7 @@
   <div class="shell">
     <aside class="sidebar" aria-label="Menu principal">
       <div class="brand"><div class="brand-icon"><span class="brand-glyph">L</span></div><div><strong>Legacy<span>Guard</span></strong><small>Application Intelligence</small></div></div>
-      <div class="workspace-title">ESPACE <span class="workspace-pill">LOCAL</span></div>
+      <div class="workspace-title">ESPACE <span class="workspace-pill">LOCAL</span><span class="access-role-label" id="access-role-label">Non connecté</span></div>
       <nav class="navigation" aria-label="Navigation">
         <button class="nav-item active" type="button" id="nav-overview"><span class="nav-icon">▦</span> Dashboard</button>
         <button class="nav-item" type="button" id="nav-new"><span class="nav-icon">⬡</span> Nouvelle analyse</button>
@@ -22,7 +23,7 @@
       </nav>
       <div class="sidebar-bottom">
         <div class="security-box"><span class="shield">◈</span><strong>Confidentialité locale</strong><p>Les SBOM restent sur cet ordinateur. Le contrôle OSV en ligne transmet uniquement les coordonnées des dépendances.</p></div>
-        <div class="sidebar-footer"><div class="avatar">LG</div><div><b>LegacyGuard MVP</b><small>Version 1.0.0 · local</small></div><span class="green-dot" title="En service"></span></div>
+        <div class="sidebar-footer"><div class="avatar">LG</div><div><b>LegacyGuard MVP</b><small>Version 1.1.0 · local</small></div><button type="button" class="logout-button" id="logout-local">Quitter</button></div>
       </div>
     </aside>
     <main class="main" id="main">

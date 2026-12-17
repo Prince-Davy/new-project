@@ -77,34 +77,34 @@ public final class Tests {
                 server.start();
                 URI base = URI.create("http://127.0.0.1:" + server.port());
                 HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
-                var health = client.send(HttpRequest.newBuilder(base.resolve("/api/v1/health")).GET().build(), HttpResponse.BodyHandlers.ofString());
+                var health = client.send(AuthTestClient.builder(server,base.resolve("/api/v1/health")).GET().build(), HttpResponse.BodyHandlers.ofString());
                 ok(health.statusCode() == 200, "health HTTP status");
-                var create = client.send(HttpRequest.newBuilder(base.resolve("/api/v1/scans"))
+                var create = client.send(AuthTestClient.builder(server,base.resolve("/api/v1/scans"))
                         .header("Content-Type", "application/json")
                         .POST(HttpRequest.BodyPublishers.ofString(sample)).build(), HttpResponse.BodyHandlers.ofString());
                 ok(create.statusCode() == 201, "POST did not create: " + create.body());
                 String id = Json.string(Json.object(Json.parse(create.body())).get("id"));
-                var report = client.send(HttpRequest.newBuilder(base.resolve("/api/v1/scans/" + id + "/report")).GET().build(), HttpResponse.BodyHandlers.ofString());
+                var report = client.send(AuthTestClient.builder(server,base.resolve("/api/v1/scans/" + id + "/report")).GET().build(), HttpResponse.BodyHandlers.ofString());
                 ok(report.statusCode() == 200 && report.body().contains("legacy-payment-api"), "report response");
-                var csv = client.send(HttpRequest.newBuilder(base.resolve("/api/v1/scans/" + id + "/vulnerabilities.csv")).GET().build(), HttpResponse.BodyHandlers.ofString());
+                var csv = client.send(AuthTestClient.builder(server,base.resolve("/api/v1/scans/" + id + "/vulnerabilities.csv")).GET().build(), HttpResponse.BodyHandlers.ofString());
                 ok(csv.statusCode() == 200 && csv.body().contains("OSV ID,Composant"), "CSV export unavailable");
                 ok(csv.headers().firstValue("Content-Type").orElse("").startsWith("text/csv"), "CSV content type");
-                var remedies = client.send(HttpRequest.newBuilder(base.resolve("/api/v1/scans/" + id + "/remediations")).GET().build(), HttpResponse.BodyHandlers.ofString());
+                var remedies = client.send(AuthTestClient.builder(server,base.resolve("/api/v1/scans/" + id + "/remediations")).GET().build(), HttpResponse.BodyHandlers.ofString());
                 ok(remedies.statusCode() == 200, "remediation endpoint");
                 var remediesBody = Json.object(Json.parse(remedies.body()));
                 ok(remediesBody.get("status").equals("NOT_CHECKED") && Json.array(remediesBody.get("plans")).isEmpty(), "offline plan must not invent fixes");
-                var remedyCsv = client.send(HttpRequest.newBuilder(base.resolve("/api/v1/scans/" + id + "/remediations.csv")).GET().build(), HttpResponse.BodyHandlers.ofString());
+                var remedyCsv = client.send(AuthTestClient.builder(server,base.resolve("/api/v1/scans/" + id + "/remediations.csv")).GET().build(), HttpResponse.BodyHandlers.ofString());
                 ok(remedyCsv.statusCode() == 200 && remedyCsv.body().contains("Version installee"), "remediation CSV endpoint");
                 ok(report.body().contains("Remediation Engine"), "HTML remediation section missing");
-                var compare = client.send(HttpRequest.newBuilder(base.resolve("/api/v1/scans/" + id + "/compare")).GET().build(), HttpResponse.BodyHandlers.ofString());
+                var compare = client.send(AuthTestClient.builder(server,base.resolve("/api/v1/scans/" + id + "/compare")).GET().build(), HttpResponse.BodyHandlers.ofString());
                 ok(compare.statusCode() == 200 && compare.body().contains("comparable"), "Comparison endpoint");
-                var list = client.send(HttpRequest.newBuilder(base.resolve("/api/v1/scans")).GET().build(), HttpResponse.BodyHandlers.ofString());
+                var list = client.send(AuthTestClient.builder(server,base.resolve("/api/v1/scans")).GET().build(), HttpResponse.BodyHandlers.ofString());
                 ok(list.statusCode() == 200 && Json.array(Json.parse(list.body())).size() == 1, "GET scans");
-                var invalid = client.send(HttpRequest.newBuilder(base.resolve("/api/v1/scans/evil-path")).GET().build(), HttpResponse.BodyHandlers.ofString());
+                var invalid = client.send(AuthTestClient.builder(server,base.resolve("/api/v1/scans/evil-path")).GET().build(), HttpResponse.BodyHandlers.ofString());
                 ok(invalid.statusCode() == 400, "invalid id must fail");
-                var remove = client.send(HttpRequest.newBuilder(base.resolve("/api/v1/scans/" + id)).DELETE().build(), HttpResponse.BodyHandlers.ofString());
+                var remove = client.send(AuthTestClient.builder(server,base.resolve("/api/v1/scans/" + id)).DELETE().build(), HttpResponse.BodyHandlers.ofString());
                 ok(remove.statusCode() == 200, "delete endpoint");
-                var homepage = client.send(HttpRequest.newBuilder(base).GET().build(), HttpResponse.BodyHandlers.ofString());
+                var homepage = client.send(AuthTestClient.builder(server,base).GET().build(), HttpResponse.BodyHandlers.ofString());
                 ok(homepage.statusCode() == 200 && homepage.body().contains("LegacyGuard"), "dashboard response");
             }
         });
@@ -355,17 +355,17 @@ public final class Tests {
                 URI endpoint = URI.create("http://127.0.0.1:" + server.port() + "/api/v1/scans/" + scan.id() + "/verify-candidate");
                 HttpClient client = HttpClient.newHttpClient();
                 String valid = Json.stringify(Map.of("component", "group:artifact", "currentVersion", "1.0.0", "candidateVersion", "1.1.0"));
-                var okResponse = client.send(HttpRequest.newBuilder(endpoint).header("Content-Type", "application/json")
+                var okResponse = client.send(AuthTestClient.builder(server,endpoint).header("Content-Type", "application/json")
                         .POST(HttpRequest.BodyPublishers.ofString(valid)).build(), HttpResponse.BodyHandlers.ofString());
                 ok(okResponse.statusCode() == 200, "candidate REST status");
                 ok("INCONCLUSIVE".equals(Json.object(Json.parse(okResponse.body())).get("verdict")), "partial scan must remain inconclusive");
-                var invalid = client.send(HttpRequest.newBuilder(endpoint).header("Content-Type", "application/json")
+                var invalid = client.send(AuthTestClient.builder(server,endpoint).header("Content-Type", "application/json")
                         .POST(HttpRequest.BodyPublishers.ofString(valid.replace("1.1.0", "9.9.9"))).build(), HttpResponse.BodyHandlers.ofString());
                 ok(invalid.statusCode() == 400, "unapproved candidate must be HTTP 400");
-                var wrongType = client.send(HttpRequest.newBuilder(endpoint).header("Content-Type", "text/plain")
+                var wrongType = client.send(AuthTestClient.builder(server,endpoint).header("Content-Type", "text/plain")
                         .POST(HttpRequest.BodyPublishers.ofString(valid)).build(), HttpResponse.BodyHandlers.ofString());
                 ok(wrongType.statusCode() == 415, "verification requires JSON");
-                var tooLarge = client.send(HttpRequest.newBuilder(endpoint).header("Content-Type", "application/json")
+                var tooLarge = client.send(AuthTestClient.builder(server,endpoint).header("Content-Type", "application/json")
                         .POST(HttpRequest.BodyPublishers.ofString("x".repeat(2050))).build(), HttpResponse.BodyHandlers.ofString());
                 ok(tooLarge.statusCode() == 413, "verification request must be bounded");
                 ok(new ScanStore(dir).list().size() == 1, "verification must not create or change persisted scans");
@@ -437,12 +437,12 @@ public final class Tests {
                 server.start();
                 URI base = URI.create("http://127.0.0.1:" + server.port() + "/api/v1/scans/" + scan.id());
                 HttpClient client = HttpClient.newHttpClient();
-                var analysis = client.send(HttpRequest.newBuilder(base.resolve(base.getPath() + "/dependencies")).GET().build(),HttpResponse.BodyHandlers.ofString());
+                var analysis = client.send(AuthTestClient.builder(server,base.resolve(base.getPath() + "/dependencies")).GET().build(),HttpResponse.BodyHandlers.ofString());
                 ok(analysis.statusCode() == 200 && analysis.body().contains("DIRECT_DECLARED"), "dependency endpoint");
-                var csv = client.send(HttpRequest.newBuilder(base.resolve(base.getPath() + "/dependencies.csv")).GET().build(),HttpResponse.BodyHandlers.ofString());
+                var csv = client.send(AuthTestClient.builder(server,base.resolve(base.getPath() + "/dependencies.csv")).GET().build(),HttpResponse.BodyHandlers.ofString());
                 ok(csv.statusCode() == 200 && csv.body().contains("TRANSITIVE_DECLARED"), "CSV graph endpoint");
                 ok(csv.body().contains("UNKNOWN"), "BOM provenance cannot be inferred");
-                var html = client.send(HttpRequest.newBuilder(base.resolve(base.getPath() + "/report")).GET().build(),HttpResponse.BodyHandlers.ofString());
+                var html = client.send(AuthTestClient.builder(server,base.resolve(base.getPath() + "/report")).GET().build(),HttpResponse.BodyHandlers.ofString());
                 ok(html.statusCode() == 200 && html.body().contains("Graphe de dependances"), "HTML graph section missing");
             }
         });

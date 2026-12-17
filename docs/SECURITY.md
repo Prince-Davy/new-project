@@ -1,5 +1,15 @@
 # Security boundaries — local MVP and V0.7 experiment
 
+## V1.1 local role sessions / pinned public VM worker
+
+- Local API access now requires an ephemeral, unpredictable per-start role code. Cookie sessions use `HttpOnly; SameSite=Strict; Path=/`, expire within eight hours and are destroyed at logout/restart. All mutating endpoints require a same-origin `Origin` header and a session-specific `X-CSRF-Token`.
+- Server roles: VIEWER for read-only scan data, REVIEWER additionally for read-only evidence ZIP verification/OSV requests, ADMIN additionally for importing/deleting scans and Maven artifacts. These are **local possession-based role codes**, not verified user identities or business reviewer approval. Secrets are printed in the terminal at startup and must be kept private. No TLS on loopback; **do not expose the HTTP service outside the workstation**.
+- A separate fixed public GitHub Actions VM worker demonstration verifies an admission receipt on a new runner before checking out the exact pinned Spring PetClinic public source. No arbitrary repository, shell input, secrets or customer code are permitted. A GitHub-hosted runner is ephemeral, but **hypervisor firewall egress controls, independent human approval and remote attestation are not implemented**.
+- Static UI resources remain public to display the login page; all scan/evidence API data is guarded. Health check remains public on loopback. A local privileged OS user able to read terminal/OS memory remains outside this prototype's threat model.
+- Always treat signed provenance, enterprise identity, tenant isolation, true two-person review, dedicated VM provisioning, network egress controls, security auditing, storage encryption, and secret lifecycle as **unmet production gates**.
+
+See [LOCAL_ACCESS_VM_V11.md](LOCAL_ACCESS_VM_V11.md).
+
 ## V1.0 local evidence ZIP review
 
 The new `POST /api/v1/evidence-review` on loopback accepts only bounded ZIP files of **fixed public PetClinic V0.9** evidence and a caller-supplied, externally obtained SHA-256 manifest digest. ZIP entries are read in memory, never extracted or executed. The validator rejects unexpected file paths, duplicates, oversized decompressed entries, mismatched SHA-256, contradictory SBOMs, test XML and Docker evidence, and foreign `Origin` headers.

@@ -2,6 +2,16 @@
 
 A fully featured commercial security product cannot safely be described as "complete" simply because its dashboard runs. The following gates must be passed before any public deployment or customer data handling.
 
+## V1.1 — Local role-based access and pinned public VM demonstration
+
+- [x] Mandatory ephemeral local login with VIEWER/REVIEWER/ADMIN roles and server-side read/write separation.
+- [x] CSRF and same-origin checks, HttpOnly cookie session, explicit logout, invalid login throttling.
+- [x] Improved validation evidence table, scoped risk statements and human-action checklist.
+- [x] Admission-only GitHub job and *separate* GitHub-hosted worker job, hardcoded to one public PetClinic commit, fail-closed SHA256 contract.
+- [ ] **True enterprise identity**: SSO/OIDC, user provenance, protected environment and independent reviewer approvals.
+- [ ] **Customer execution**: dedicated short-lived VMs with network egress firewall, no untrusted host-side build, verified images, no client secrets in build, lifecycle audit.
+- [ ] Signed attestations, tenant isolation, encrypted storage, customer consent, contracts, rate limiting/monitoring and independent security assessment.
+
 ## V1.0 — Bounded public evidence review in local dashboard
 
 - [x] Local ZIP evidence import on loopback, with independently supplied manifest digest.

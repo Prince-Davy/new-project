@@ -1,8 +1,18 @@
-# LegacyGuard v1.0 — local evidence review + pinned public Maven validation
+# LegacyGuard v1.1 — local three-role access, public VM worker admission and evidence review
 
 **Java 21, zero external runtime dependencies, local web dashboard.** Import CycloneDX JSON SBOMs, optionally query OSV for Maven advisories, inspect advisory details and source-declared severity, identify candidate fixed versions from affected Maven ranges, plan upgrades, compare consecutive checked scans, export HTML and CSV.
 
 > **Scope:** working **local prototype**, not a production SaaS, vulnerability verification, exploitability assessment or compliance certificate. The service binds to **127.0.0.1 only**, has **no authentication**, and must NEVER be exposed to the Internet or another computer. Existing v0.1 scan files remain readable.
+
+## V1.1 — Session locale, droits et démonstration de worker VM public
+
+La V1.1 ajoute une **connexion locale obligatoire** : le terminal de démarrage affiche trois **codes temporaires différents** (lecteur, validateur, administrateur). Entrez le code correspondant dans le navigateur. Les sessions restent en mémoire, utilisent un cookie HttpOnly/SameSite Strict et un jeton CSRF pour les modifications. **Les rôles sont contrôlés par l'API** : lecteur = consultation, validateur = consultation et revue des preuves/OSV, administrateur = gestion des scans et import Maven. Cliquer **Quitter** révoque la session.
+
+**Attention :** codes éphémères affichés sur un ordinateur local ≠ authentification d'entreprise, SSO, preuve d'identité ou approbation par une tierce personne. Les codes changent à chaque redémarrage. Ne jamais exposer le port 8080 publiquement.
+
+Un workflow supplémentaire, **Pinned public VM worker demo V1.1**, sépare l'**admission** (aucun build) de l'**exécution sur un runner GitHub-hébergé distinct** (six tests Maven sur un commit PetClinic public fixé par SHA). Aucun dépôt client, URL arbitraire, secret de déploiement ou commande libre n'est accepté. Ce n'est pas une VM client durcie ; le réseau sortant du runner n'est pas filtré et aucune approbation humaine indépendante n'est configurée.
+
+Le tableau de bord affiche aussi un bilan de preuves plus lisible et les vérifications humaines à effectuer. Voir [le guide V1.1](docs/LOCAL_ACCESS_VM_V11.md).
 
 ## V1.0 — Première intégration du pipeline dans le tableau de bord
 

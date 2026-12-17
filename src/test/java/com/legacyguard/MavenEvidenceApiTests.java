@@ -18,26 +18,26 @@ public final class MavenEvidenceApiTests {
         try(var server=new ApiServer(0,Path.of("."),dir.resolve("scans"),new ScanEngine())) {
             server.start();
             URI base=URI.create("http://127.0.0.1:"+server.port()+"/api/v1/scans");
-            var create=client.send(HttpRequest.newBuilder(base).header("Content-Type","application/json")
+            var create=client.send(AuthTestClient.builder(server,base).header("Content-Type","application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(sbom)).build(),HttpResponse.BodyHandlers.ofString());
             ok(create.statusCode()==201,"create scan status");
             String id=Json.string(Json.object(Json.parse(create.body())).get("id"));
             URI evidence=URI.create(base+"/"+id+"/maven-evidence");
-            var before=client.send(HttpRequest.newBuilder(evidence).GET().build(),HttpResponse.BodyHandlers.ofString());
+            var before=client.send(AuthTestClient.builder(server,evidence).GET().build(),HttpResponse.BodyHandlers.ofString());
             ok(before.statusCode()==200 && before.body().contains("NOT_IMPORTED"),"initial evidence status");
             Map<String,Object> tree=Map.of("groupId","example","artifactId","graph-demo","version","1.0",
                     "children",java.util.List.of(Map.of("groupId","org.acme","artifactId","core","version","1.0","children",java.util.List.of())));
-            var upload=client.send(HttpRequest.newBuilder(evidence).header("Content-Type","application/json")
+            var upload=client.send(AuthTestClient.builder(server,evidence).header("Content-Type","application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(Json.stringify(Map.of("dependencyTree",tree)))).build(),HttpResponse.BodyHandlers.ofString());
             ok(upload.statusCode()==200 && upload.body().contains("TREE_ONLY"),"Maven import response "+upload.body());
-            var saved=client.send(HttpRequest.newBuilder(evidence).GET().build(),HttpResponse.BodyHandlers.ofString());
+            var saved=client.send(AuthTestClient.builder(server,evidence).GET().build(),HttpResponse.BodyHandlers.ofString());
             ok(saved.statusCode()==200 && saved.body().contains("TREE_ONLY"),"Maven evidence persistence");
-            var bad=client.send(HttpRequest.newBuilder(evidence).header("Content-Type","application/json")
+            var bad=client.send(AuthTestClient.builder(server,evidence).header("Content-Type","application/json")
                     .POST(HttpRequest.BodyPublishers.ofString("{\"dependencyTree\":{}}" )).build(),HttpResponse.BodyHandlers.ofString());
             ok(bad.statusCode()==400,"invalid tree must be rejected");
-            var stillSaved=client.send(HttpRequest.newBuilder(evidence).GET().build(),HttpResponse.BodyHandlers.ofString());
+            var stillSaved=client.send(AuthTestClient.builder(server,evidence).GET().build(),HttpResponse.BodyHandlers.ofString());
             ok(stillSaved.body().contains("TREE_ONLY"),"failed upload must not clobber valid evidence");
-            var delete=client.send(HttpRequest.newBuilder(URI.create(base+"/"+id)).DELETE().build(),HttpResponse.BodyHandlers.ofString());
+            var delete=client.send(AuthTestClient.builder(server,URI.create(base+"/"+id)).DELETE().build(),HttpResponse.BodyHandlers.ofString());
             ok(delete.statusCode()==200,"delete scan");
             ok(Files.list(dir.resolve("maven-evidence")).findAny().isEmpty(),"evidence should be removed with scan");
         }

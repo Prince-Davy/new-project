@@ -1,3 +1,12 @@
+## 1.1.0 — Local role sessions, public-only VM admission and evidence UX
+
+- Local three-role login with cryptographically random ephemeral codes printed only to startup console, 8-hour HttpOnly/SameSite Strict in-memory sessions, logout, basic login throttling.
+- Server-side API authorization: VIEWER, REVIEWER, ADMIN; same-origin and CSRF validation for all modifying requests.
+- Evidence review enhanced with plain-language results, before/after test counts, scope limitations and human-action checklist.
+- New GitHub Actions workflow: admission contract on one runner, fail-closed verification and fixed public PetClinic Maven tests on a **different GitHub-hosted runner**; no arbitrary repositories/commands.
+- Java HTTP tests of role boundaries, unauthorized writes, CSRF, bad origin, logout and regression APIs; JS and Python policy tests.
+- Important: not a production identity provider, not a genuine two-person approval, no private/customer code enabled, no VM egress firewall guarantee.
+
 ## 1.0.0 — Revue locale des preuves publiques du pipeline
 
 - Nouveau panneau « Examiner les preuves du pipeline » dans le tableau de bord local et version UI V1.0.0.

@@ -80,6 +80,9 @@
     }
     const action=section.querySelector('.maven-import-button');
     const status=section.querySelector('.maven-import-status');
+    if (window.LegacyGuardAuth && !window.LegacyGuardAuth.can('ADMIN')) {
+      action.disabled=true;status.textContent='Import réservé au rôle administrateur.';
+    }
     action.addEventListener('click',async()=>{
       const tree=section.querySelector('.maven-tree-file')?.files?.[0];
       const pom=section.querySelector('.maven-pom-file')?.files?.[0];
@@ -92,9 +95,8 @@
         if(!source || typeof source!=='object' || Array.isArray(source)) throw new Error('Arbre Maven JSON invalide.');
         const payload=JSON.stringify({dependencyTree:source, effectivePom:pom?await pom.text():''});
         if(new Blob([payload]).size>LIMIT) throw new Error('L’ensemble des fichiers dépasse 2 Mio.');
-        const response=await fetch(`${api}/${encodeURIComponent(id)}/maven-evidence`,{
-          method:'POST',headers:{'Content-Type':'application/json'},body:payload
-        });
+        const options={method:'POST',headers:{'Content-Type':'application/json'},body:payload};
+        const response=await fetch(`${api}/${encodeURIComponent(id)}/maven-evidence`,window.LegacyGuardAuth?window.LegacyGuardAuth.withAuth(options):options);
         const result=await response.json();
         if(!response.ok)throw new Error(result.error||`HTTP ${response.status}`);
         if(!section.isConnected)return;

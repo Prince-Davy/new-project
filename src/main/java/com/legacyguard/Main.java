@@ -27,6 +27,7 @@ public final class Main {
         ApiServer server = new ApiServer(port, Path.of("."), Path.of(dir), engine);
         Runtime.getRuntime().addShutdownHook(new Thread(server::close));
         server.start();
+        server.printAccessCodes();
         System.out.println("LegacyGuard running on http://127.0.0.1:" + server.port());
         System.out.println("Local-only mode. Do NOT expose this service to the public Internet.");
         Thread.currentThread().join();

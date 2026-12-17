@@ -27,7 +27,7 @@ function showToast(message, error = false) {
   showToast.t = setTimeout(() => { box.className = ''; }, 4800);
 }
 async function request(path, options = {}) {
-  const response = await fetch(path, options);
+  const response = await fetch(path, window.LegacyGuardAuth ? window.LegacyGuardAuth.withAuth(options) : options);
   let body;
   try { body = await response.json(); } catch { body = {}; }
   if (!response.ok) throw new Error(body.error || `Erreur HTTP ${response.status}`);
@@ -153,6 +153,12 @@ function renderDetail(s) {
   const critical = (s.vulnerabilities || []).filter(v => v.triage === 'P0' || v.triage === 'P1').length;
   const suggestions = (s.vulnerabilities || []).filter(v => (v.fixedVersions || []).length).length;
   detail.innerHTML = `<div class="panel-title"><div><span class="eyebrow dark">RAPPORT D'ANALYSE</span><h3>Détail du rapport</h3></div><span class="status ${escapeHtml(s.status)}">${statusText(s.status)}</span></div><div class="detail-body"><h4 class="detail-project">${escapeHtml(s.project)}</h4><div class="detail-caption">Analysé le ${escapeHtml(dateText(s.createdAt))} · Java ${escapeHtml(s.javaVersion || 'non détecté')} · Spring Boot ${escapeHtml(s.springBootVersion || 'non détecté')}</div><div class="detail-stats"><div><span>Composants</span><b>${s.componentCount}</b></div><div><span>Avis OSV</span><b>${s.vulnerabilityCount}</b></div><div><span>Signal /100</span><b>${s.riskScore ?? 'N/A'}</b></div></div><p class="risk-caveat">Le signal /100 est un indicateur volumétrique plafonné à 100. Il ne représente ni un score CVSS, ni une probabilité d'exploitation.</p><div class="insight-grid"><div><strong>${critical}</strong><span>Avis de sévérité déclarée haute ou critique</span></div><div><strong>${suggestions}</strong><span>Avis avec pistes de versions corrigées</span></div></div><h4 class="detail-subheading">Plan d'action recommandé</h4><ol class="recs">${recs}</ol>${migration ? `<h4 class="detail-subheading">Plan de migration séquencé</h4><ol class="migration-list">${migration}</ol>` : ''}${graphSection}${remediationSection}${vulnerabilities ? `<h4 class="detail-subheading">Avis de sécurité identifiés (${s.vulnerabilityCount})</h4><p class="vuln-hint">Regroupés par dépendance et triés par sévérité déclarée. Les propositions de version ne garantissent pas la suppression de toutes les failles.</p><div class="vuln-filters"><label>Rechercher un avis<input id="vuln-search" type="search" placeholder="CVE, GHSA, composant, résumé…" autocomplete="off"></label><label>Sévérité déclarée<select id="vuln-severity"><option value="ALL">Toutes</option><option value="CRITICAL">Critique</option><option value="HIGH">Haute</option><option value="MEDIUM">Moyenne</option><option value="LOW">Basse</option><option value="UNKNOWN">Inconnue</option></select></label></div><p class="vuln-hint" id="vuln-filter-count"></p><div id="vuln-groups">${vulnerabilities}</div>` : '<p class="vuln-hint">Aucun avis répertorié dans le périmètre interrogé. Cela ne constitue pas un certificat de sécurité.</p>'}<div id="scan-comparison" class="comparison-panel"></div><h4 class="detail-subheading">Périmètre et limites</h4>${warns}<div class="report-actions"><a href="${api}/${encodeURIComponent(s.id)}/report" download>↧ Rapport HTML / PDF</a><a href="${api}/${encodeURIComponent(s.id)}/vulnerabilities.csv" download>↧ Export CSV</a><a href="${api}/${encodeURIComponent(s.id)}/remediations.csv" download>↧ Plan de remédiation CSV</a><a href="${api}/${encodeURIComponent(s.id)}/dependencies.csv" download>↧ Graphe CSV</a><button type="button" id="delete-scan">Supprimer</button></div></div>`;
+  if (window.LegacyGuardAuth && !window.LegacyGuardAuth.can('ADMIN')) {
+    const del=detail.querySelector('#delete-scan');if(del){del.disabled=true;del.title='Rôle administrateur requis';}
+  }
+  if (window.LegacyGuardAuth && !window.LegacyGuardAuth.can('REVIEWER')) {
+    detail.querySelectorAll('.verify-candidate').forEach(button=>{button.disabled=true;button.title='Rôle validateur requis';});
+  }
   if (typeof window !== 'undefined' && window.LegacyGuardMavenEvidence) {
     window.LegacyGuardMavenEvidence.mount(s.id);
   }
@@ -288,6 +294,11 @@ function setup() {
     } catch (err) { showToast(err.message, true); }
     finally { button.disabled = false; button.textContent = 'Analyser le SBOM ↗'; }
   });
+  const logout = el('logout-local'); if(logout && window.LegacyGuardAuth) logout.addEventListener('click',()=>window.LegacyGuardAuth.logout());
   refresh();
 }
-document.addEventListener('DOMContentLoaded', setup);
+document.addEventListener('DOMContentLoaded', () => {
+  const auth = window.LegacyGuardAuth;
+  if (auth) auth.start().then(() => { setup(); auth.applyRoleUI(); });
+  else setup();
+});

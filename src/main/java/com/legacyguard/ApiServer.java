@@ -24,6 +24,7 @@ public final class ApiServer implements AutoCloseable {
     private final MavenEvidenceStore mavenEvidenceStore;
     private final ScanEngine engine;
     private final CandidateVerifier candidateVerifier;
+    private final LocalAccess localAccess = new LocalAccess();
     private final Path root;
 
     public ApiServer(int port, Path root, Path data, ScanEngine engine) throws IOException {
@@ -40,6 +41,8 @@ public final class ApiServer implements AutoCloseable {
         server.createContext("/", this::route);
     }
     public int port() { return server.getAddress().getPort(); }
+    public void printAccessCodes() { System.out.println(localAccess.consoleHelp()); }
+    String localCodeForTests(LocalAccess.Role role) { return localAccess.testCode(role); }
     public void start() { server.start(); }
     @Override public void close() { server.stop(0); }
 
@@ -48,15 +51,55 @@ public final class ApiServer implements AutoCloseable {
             String path = exchange.getRequestURI().getPath();
             String method = exchange.getRequestMethod();
             if (path.equals("/api/v1/health") && method.equals("GET")) { json(exchange, 200, Map.of("status", "UP", "mode", "localhost-only")); return; }
+            if (path.equals("/api/v1/session")) {
+                if (method.equals("POST")) {
+                    if (!LocalAccess.sameOrigin(exchange, port())) { error(exchange, 403, "Same-origin login required"); return; }
+                    if (!"application/json".equalsIgnoreCase(String.valueOf(exchange.getRequestHeaders().getFirst("Content-Type")))) {
+                        error(exchange, 415, "Content-Type must be application/json"); return;
+                    }
+                    byte[] bytes;
+                    try (InputStream input=exchange.getRequestBody()) { bytes=input.readNBytes(2049); }
+                    if (bytes.length > 2048) { error(exchange, 413, "Login input too large"); return; }
+                    Map<String,Object> request=Json.object(Json.parse(new String(bytes,StandardCharsets.UTF_8)));
+                    LocalAccess.Session signed=localAccess.signIn(Json.string(request.get("role")),Json.string(request.get("code")));
+                    exchange.getResponseHeaders().set("Set-Cookie",localAccess.cookie(signed));
+                    json(exchange, 200, Map.of("authenticated",true,"role",signed.role().name(),"csrfToken",signed.csrf(),
+                            "notice","Local ephemeral access only; no customer identity verification")); return;
+                }
+                LocalAccess.Session signed=localAccess.current(exchange);
+                if (method.equals("GET")) {
+                    if (signed==null) { error(exchange, 401, "Authentication required"); return; }
+                    json(exchange,200,Map.of("authenticated",true,"role",signed.role().name(),"csrfToken",signed.csrf())); return;
+                }
+                if (method.equals("DELETE")) {
+                    if (signed==null) { error(exchange, 401, "Authentication required"); return; }
+                    if (!LocalAccess.sameOrigin(exchange,port()) || !LocalAccess.csrf(exchange,signed)) {
+                        error(exchange,403,"Invalid session CSRF proof"); return;
+                    }
+                    localAccess.signOut(signed);
+                    exchange.getResponseHeaders().set("Set-Cookie",localAccess.clearCookie());
+                    json(exchange,200,Map.of("authenticated",false)); return;
+                }
+                error(exchange,405,"Method not allowed"); return;
+            }
+            if (path.startsWith("/api/v1/")) {
+                LocalAccess.Session signed=localAccess.current(exchange);
+                if (signed==null) { error(exchange,401,"Authentication required"); return; }
+                LocalAccess.Role required="GET".equals(method) ? LocalAccess.Role.VIEWER
+                        : (path.equals("/api/v1/evidence-review") || path.endsWith("/verify-candidate"))
+                            ? LocalAccess.Role.REVIEWER : LocalAccess.Role.ADMIN;
+                if (!signed.role().allows(required)) { error(exchange,403,"Insufficient local role"); return; }
+                if (!"GET".equals(method) && (!LocalAccess.sameOrigin(exchange,port()) || !LocalAccess.csrf(exchange,signed))) {
+                    error(exchange,403,"Invalid session CSRF proof"); return;
+                }
+            }
             // V1.0: bounded, non-persistent, read-only review of public CI evidence.
             if (path.equals("/api/v1/evidence-review")) {
                 if (!method.equals("POST")) { error(exchange, 405, "Method not allowed"); return; }
                 if (!"application/zip".equalsIgnoreCase(String.valueOf(exchange.getRequestHeaders().getFirst("Content-Type")))) {
                     error(exchange, 415, "Content-Type must be application/zip"); return;
                 }
-                String origin = exchange.getRequestHeaders().getFirst("Origin");
-                String expectedOrigin = "http://127.0.0.1:" + port();
-                if (origin != null && !origin.equals(expectedOrigin)) {
+                if (!LocalAccess.sameOrigin(exchange, port())) {
                     error(exchange, 403, "Cross-origin evidence submission refused"); return;
                 }
                 String expectedDigest = exchange.getRequestHeaders().getFirst("X-Manifest-SHA256");
@@ -188,6 +231,7 @@ public final class ApiServer implements AutoCloseable {
                 case "/app.js" -> "web/app.js";
                 case "/maven-evidence.js" -> "web/maven-evidence.js";
                 case "/evidence-review.js" -> "web/evidence-review.js";
+                case "/access.js" -> "web/access.js";
                 case "/styles.css" -> "web/styles.css";
                 case "/sample" -> "samples/demo-sbom.json";
                 default -> "";

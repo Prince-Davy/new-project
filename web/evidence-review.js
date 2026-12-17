@@ -20,6 +20,23 @@
     out.append(text('p', explain(report)));
     out.append(text('p', `Source publique : ${report.source || '?'} · GitHub run ${report.runId || '?'} · empreinte ${report.manifestSha256 || '?'}.`));
     out.append(text('p', `Modification démontrée : ${report.change?.coordinate || '?'} ${report.change?.before || '?'} → ${report.change?.after || '?'}.`));
+    out.append(text('h4', 'Bilan de validation : COHÉRENCE DOCUMENTAIRE — NON ATTESTÉE'));
+    const table=document.createElement('table');table.className='evidence-validation-table';
+    for (const [label,value] of [
+      ['Contrôle des pièces',String(report.filesVerified || 0)+' fichiers · intégrité concordante'],
+      ['Tests Maven avant/après',String(report.tests?.baseline?.tests || 0)+' / '+String(report.tests?.candidate?.tests || 0)+' tests (sélection ciblée)'],
+      ['Modification autorisée',String(report.change?.coordinate || '?')+' : '+String(report.change?.before || '?')+' → '+String(report.change?.after || '?')],
+      ['Rejeu conteneur',String(report.dockerReplay?.status || '?')+' · réseau : '+String(report.dockerReplay?.network || '?')],
+      ['Couverture de vulnérabilités','OSV '+String(report.osv?.status || '?')+' · contrôle partiel, non certifiant']
+    ]) {
+      const row=document.createElement('tr');row.append(text('th',label),text('td',value));table.append(row);
+    }
+    out.append(table);
+    const steps=document.createElement('div');steps.className='evidence-next-steps';
+    steps.append(text('strong','Prochaines vérifications humaines avant toute correction réelle :'));
+    const list=document.createElement('ol');
+    for (const item of ['Faire confirmer l’authenticité du run GitHub par une attestation signée.', 'Analyser toutes les dépendances et vulnérabilités pertinentes, pas seulement Bootstrap.', 'Tester les chemins fonctionnels et les environnements de production représentatifs.', 'Obtenir une validation indépendante avant de créer ou fusionner une correction.']) list.append(text('li',item));
+    steps.append(list);out.append(steps);
     out.append(text('p', String(report.notice || 'Ce contrôle ne certifie pas la sécurité du projet.')));
   }
   function mount() {
