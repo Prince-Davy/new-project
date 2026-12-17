@@ -152,7 +152,7 @@
       section=document.createElement('section');
       section.id=sectionId;
       section.className='maven-evidence-panel';
-      section.innerHTML=`<h4 class="detail-subheading">Diagnostic Maven V0.6</h4>
+      section.innerHTML=`<h4 class="detail-subheading">Diagnostic Maven V0.6 / V1.5</h4>
         <p class="vuln-hint">Importez des sorties Maven générées depuis le même projet, module et profil que le SBOM. Aucun plugin Maven n'est exécuté par LegacyGuard. Les informations sont locales et ne prouvent pas la compatibilité des correctifs.</p>
         <label class="maven-file-label">Arbre résolu (JSON requis) <input type="file" class="maven-tree-file" accept=".json,application/json"></label>
         <label class="maven-file-label">POM effectif (XML facultatif) <input type="file" class="maven-pom-file" accept=".xml,application/xml,text/xml"></label>
