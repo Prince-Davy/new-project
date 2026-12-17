@@ -60,6 +60,14 @@ public final class MavenEvidenceApiTests {
                     "import trace must retain explicit human context");
             ok(!Boolean.TRUE.equals(trace.get("artifactOriginVerified")),
                     "trace must not claim verified source provenance");
+            var wrongInput=client.send(AuthTestClient.builder(server,evidence).header("Content-Type","application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(Json.stringify(Map.of(
+                            "dependencyTree",Json.parse(sbom))))).build(),HttpResponse.BodyHandlers.ofString());
+            ok(wrongInput.statusCode()==400 && wrongInput.body().contains("CycloneDX"),
+                    "SBOM uploaded as Maven tree must return an explicit 400 error");
+            var afterWrongInput=client.send(AuthTestClient.builder(server,evidence).GET().build(),HttpResponse.BodyHandlers.ofString());
+            ok(afterWrongInput.body().contains("another-project"),
+                    "wrongly selected SBOM must not overwrite previously saved Maven evidence");
             var bad=client.send(AuthTestClient.builder(server,evidence).header("Content-Type","application/json")
                     .POST(HttpRequest.BodyPublishers.ofString("{\"dependencyTree\":{}}" )).build(),HttpResponse.BodyHandlers.ofString());
             ok(bad.statusCode()==400,"invalid tree must be rejected");
