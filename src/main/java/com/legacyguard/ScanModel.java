@@ -249,14 +249,20 @@ public final class ScanModel {
             var warns = new ArrayList<String>();
             for (var x : Json.arrayOrEmpty(data.get("warnings"))) warns.add(Json.string(x));
             Object score = data.get("riskScore");
+            var coverage = OsvCoverage.fromMap(data.get("osvCoverage"));
+            var diagnostics = OsvDiagnostics.fromMap(data.get("osvDiagnostics"));
+            if (diagnostics.available() && (!coverage.available()
+                    || diagnostics.gaps().size() != coverage.total() - coverage.queried()
+                    || diagnostics.gaps().stream().anyMatch(g -> g.index() >= coverage.total()))) {
+                diagnostics = OsvDiagnostics.unavailable(); // Fail closed on inconsistent optional evidence.
+            }
             return new Scan(Json.string(data.get("id")), Json.string(data.get("project")),
                     Json.string(data.get("createdAt")), Json.string(data.get("status")),
                     score instanceof Number n ? n.intValue() : null,
                     Json.string(data.get("springBootVersion")), Json.string(data.get("javaVersion")),
                     List.copyOf(cs), List.copyOf(vs), List.copyOf(recs), List.copyOf(warns),
                     DependencyGraph.Data.fromMap(data.get("dependencyGraph")),
-                    OsvCoverage.fromMap(data.get("osvCoverage")),
-                    OsvDiagnostics.fromMap(data.get("osvDiagnostics")));
+                    coverage, diagnostics);
         }
     }
 }
