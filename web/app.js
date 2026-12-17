@@ -16,6 +16,13 @@ function rememberedSelection() {
   catch { return null; }
 }
 
+// Presentation-only translation of known historical engine messages.
+function localizedReportText(value) {
+  if (typeof window !== 'undefined' && window.LegacyGuardFrench?.message) {
+    return window.LegacyGuardFrench.message(value);
+  }
+  return value;
+}
 function escapeHtml(text) {
   return String(text ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
@@ -105,8 +112,8 @@ function candidateResultText(result) {
 }
 function renderDetail(s) {
   const detail = el('detail-panel');
-  const recs = (s.recommendations || []).map((r) => `<li>${escapeHtml(r)}</li>`).join('');
-  const warns = (s.warnings || []).map((w) => `<div class="warning-list">${escapeHtml(w)}</div>`).join('');
+  const recs = (s.recommendations || []).map((r) => `<li>${escapeHtml(localizedReportText(r))}</li>`).join('');
+  const warns = (s.warnings || []).map((w) => `<div class="warning-list">${escapeHtml(localizedReportText(w))}</div>`).join('');
   const grouped = new Map();
   for (const v of s.vulnerabilities || []) {
     const component = String(v.component || 'Composant inconnu');
