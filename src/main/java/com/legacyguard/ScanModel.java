@@ -145,7 +145,8 @@ public final class ScanModel {
         }
         public static OsvGap fromMap(Map<String,Object> value) {
             Object index = value.get("index");
-            if (!(index instanceof Number n) || n.longValue() != n.doubleValue())
+            if (!(index instanceof Number n) || n.longValue() != n.doubleValue()
+                    || n.longValue() < 0 || n.longValue() >= 10_000)
                 throw new IllegalArgumentException("Invalid OSV gap index");
             return new OsvGap(n.intValue(), Json.string(value.get("component")),
                     Json.string(value.get("version")), Json.string(value.get("reason")));
