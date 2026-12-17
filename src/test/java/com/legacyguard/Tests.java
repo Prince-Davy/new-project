@@ -355,6 +355,18 @@ public final class Tests {
                         "every malformed response must have a precise gap cause");
             } finally { mock.stop(0); }
         });
+        test("inconsistent stored OSV gap metadata fails closed without discarding report", () -> {
+            var stored = offline.toMap(true);
+            var diagnostics = new java.util.LinkedHashMap<String,Object>(Json.object(stored.get("osvDiagnostics")));
+            var gaps = new java.util.ArrayList<Object>(Json.array(diagnostics.get("gaps")));
+            gaps.remove(gaps.size() - 1); // Claims five not queried but only four documented.
+            diagnostics.put("gaps", gaps);
+            stored.put("osvDiagnostics", diagnostics);
+            var restored = Scan.fromMap(stored);
+            ok(!restored.osvDiagnostics().available(), "inconsistent reasons must become unavailable");
+            ok(restored.osvCoverage().available() && restored.osvCoverage().total() == 5,
+                    "malformed diagnostics must not erase the scan or its original coverage");
+        });
         test("Legacy 0.1 scan compatibility with new metadata", () -> {
             var old = offline.toMap(true);
             var v = Map.of("id", "GHSA-old-0001", "component", "example:legacy", "version", "1.0", "sourceUrl", "https://osv.dev/vulnerability/GHSA-old-0001");
