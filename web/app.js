@@ -23,6 +23,12 @@ function localizedReportText(value) {
   }
   return value;
 }
+function localizedCode(group, value) {
+  if (typeof window !== 'undefined' && window.LegacyGuardFrench?.label) {
+    return window.LegacyGuardFrench.label(group, value);
+  }
+  return value;
+}
 function escapeHtml(text) {
   return String(text ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
@@ -144,7 +150,7 @@ function renderDetail(s) {
       return `<li><strong>${escapeHtml(c.version)}</strong> · ${escapeHtml(kind)} · ${Number(c.citedByCount) || 0} fiche(s) OSV citent cette version · <em>Non testée</em><div class="candidate-action"><button type="button" class="verify-candidate" data-component="${escapeHtml(p.component)}" data-installed="${escapeHtml(p.currentVersion)}" data-candidate="${escapeHtml(c.version)}">Contrôler cette version sur OSV</button><div class="candidate-result" role="status" aria-live="polite"></div></div></li>`;
     }).join('');
     const status = p.evidenceStatus === 'COMPLETE_METADATA' ? 'Métadonnées disponibles (pas une validation)' : 'Métadonnées incomplètes';
-    return `<details class="remediation-group"><summary><strong>${escapeHtml(p.component)}</strong> @ ${escapeHtml(p.currentVersion)} · ${Number(p.advisoryCount) || 0} avis · ${escapeHtml(p.priority)}</summary><div class="remediation-body"><p class="vuln-hint">${escapeHtml(status)}. Aucune mise à jour automatique.</p>${versions ? `<p>Versions candidates issues des fiches OSV :</p><ul class="recs">${versions}</ul>` : '<p>Aucune version candidate exploitable dans les fiches sources.</p>'}<p class="graph-impact">Impact du graphe déclaré : ${(p.dependencyImpact?.classifications || []).map(escapeHtml).join(', ') || 'inconnu'} · Parents directs connus : ${Number(p.dependencyImpact?.immediateParents?.length)||0} · Gestion BOM : inconnue.</p><p class="vuln-hint">${escapeHtml(p.warning || '')}</p><ol class="recs">${(p.checklist || []).map(step => `<li>${escapeHtml(step)}</li>`).join('')}</ol></div></details>`;
+    return `<details class="remediation-group"><summary><strong>${escapeHtml(p.component)}</strong> @ ${escapeHtml(p.currentVersion)} · ${Number(p.advisoryCount) || 0} avis · ${escapeHtml(p.priority)}</summary><div class="remediation-body"><p class="vuln-hint">${escapeHtml(status)}. Aucune mise à jour automatique.</p>${versions ? `<p>Versions candidates issues des fiches OSV :</p><ul class="recs">${versions}</ul>` : '<p>Aucune version candidate exploitable dans les fiches sources.</p>'}<p class="graph-impact">Impact du graphe déclaré : ${(p.dependencyImpact?.classifications || []).map(escapeHtml).join(', ') || 'inconnu'} · Parents directs connus : ${Number(p.dependencyImpact?.immediateParents?.length)||0} · Gestion BOM : inconnue.</p><p class="vuln-hint">${escapeHtml(localizedReportText(p.warning || ''))}</p><ol class="recs">${(p.checklist || []).map(step => `<li>${escapeHtml(localizedReportText(step))}</li>`).join('')}</ol></div></details>`;
   }).join('');
   const graph = s.dependencyAnalysis || {status:'UNAVAILABLE', summary:{}, components:[], versionVariants:[], warnings:['Graphe non disponible dans cet ancien rapport.']};
   const graphCounts = graph.summary || {};
@@ -156,8 +162,8 @@ function renderDetail(s) {
   const variantRows = (graph.versionVariants || []).map(v => `<li><b>${escapeHtml(v.component)}</b> : ${escapeHtml((v.versions || []).join(', '))}</li>`).join('');
   const graphSection = `<h4 class="detail-subheading">Graphe Maven V0.5</h4>
     <p class="risk-caveat">Relations directes/transitives selon CycloneDX uniquement. Aucun build exécuté, ni compatibilité Maven ni gestion par BOM validée.</p>
-    <p class="graph-status">État : <strong>${escapeHtml(graph.status)}</strong> · Directes : <strong>${Number(graphCounts.directDependencies)||0}</strong> · Transitives : <strong>${Number(graphCounts.transitiveDependencies)||0}</strong> · Non classées : <strong>${Number(graphCounts.unclassifiedComponents)||0}</strong> · Références inconnues : <strong>${Number(graphCounts.unresolvedRefs)||0}</strong></p>
-    ${(graph.warnings || []).map(w => `<p class="graph-warning">${escapeHtml(w)}</p>`).join('')}
+    <p class="graph-status">État : <strong>${escapeHtml(localizedCode('status',graph.status))}</strong> · Directes : <strong>${Number(graphCounts.directDependencies)||0}</strong> · Transitives : <strong>${Number(graphCounts.transitiveDependencies)||0}</strong> · Non classées : <strong>${Number(graphCounts.unclassifiedComponents)||0}</strong> · Références inconnues : <strong>${Number(graphCounts.unresolvedRefs)||0}</strong></p>
+    ${(graph.warnings || []).map(w => `<p class="graph-warning">${escapeHtml(localizedReportText(w))}</p>`).join('')}
     ${variantRows ? `<details class="graph-variants"><summary>Versions multiples détectées (${(graph.versionVariants||[]).length}) — conflit Maven non prouvé</summary><ul>${variantRows}</ul></details>` : ''}
     ${graphRows ? `<details class="graph-variants"><summary>Explorer les dépendances classées (${(graph.components||[]).length})</summary><div class="graph-table-wrap"><table class="graph-table"><thead><tr><th>Composant</th><th>Version</th><th>Classement</th><th>Chemin exemple</th></tr></thead><tbody>${graphRows}</tbody></table></div>${(graph.components||[]).length > 100 ? '<p class="graph-warning">Aperçu limité aux 100 premières lignes. Export CSV complet disponible ci-dessous.</p>' : ''}</details>` : '<p class="vuln-hint">Aucune relation exploitable : régénérer un SBOM CycloneDX avec sa section dependencies.</p>'}`;
   const remediationSection = `<h4 class="detail-subheading">Moteur de remédiation V0.4</h4><p class="risk-caveat">Cliquez sur « Contrôler cette version sur OSV » pour interroger la version candidate en direct. Des coordonnées Maven seront envoyées à OSV.dev. Le contrôle ne valide pas les dépendances transitives, le BOM, la compilation ou l'exploitabilité. Aucun correctif n'est appliqué automatiquement.</p>${remediations || '<p class="vuln-hint">Aucune proposition disponible : contrôle OSV absent ou sans correspondance.</p>'}`;
@@ -225,7 +231,7 @@ async function showComparison(id) {
     const root = el('scan-comparison');
     if (!root) return;
     if (!diff.comparable) {
-      root.innerHTML = `<h4 class="detail-subheading">Évolution entre analyses</h4><p class="vuln-hint">${escapeHtml(diff.message || 'Comparaison indisponible.')}</p>`;
+      root.innerHTML = `<h4 class="detail-subheading">Évolution entre analyses</h4><p class="vuln-hint">${escapeHtml(localizedReportText(diff.message || 'Comparaison indisponible.'))}</p>`;
       return;
     }
     const added = Array.isArray(diff.newMatches) ? diff.newMatches.length : 0;
@@ -234,7 +240,7 @@ async function showComparison(id) {
   } catch { /* Comparison is a secondary view; never obstruct the scan report. */ }
 }
 function showEmptyDetail() {
-  el('detail-panel').innerHTML = '<div class="panel-title"><div><span class="eyebrow dark">ASSESSMENT DETAILS</span><h3>Détail du rapport</h3></div></div><div class="detail-empty"><div class="empty-icon">⬡</div><h4>Aucun rapport sélectionné</h4><p>Choisissez une analyse pour afficher son état, ses recommandations et son inventaire.</p></div>';
+  el('detail-panel').innerHTML = '<div class="panel-title"><div><span class="eyebrow dark">DÉTAIL DE L’ANALYSE</span><h3>Détail du rapport</h3></div></div><div class="detail-empty"><div class="empty-icon">⬡</div><h4>Aucun rapport sélectionné</h4><p>Choisissez une analyse pour afficher son état, ses recommandations et son inventaire.</p></div>';
 }
 async function refresh() {
   try {
