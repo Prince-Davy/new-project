@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/styles.css">
   <script defer src="/app.js"></script>
   <script defer src="/maven-evidence.js"></script>
+  <script defer src="/evidence-review.js"></script>
 </head>
 <body>
   <div class="shell">
@@ -21,7 +22,7 @@
       </nav>
       <div class="sidebar-bottom">
         <div class="security-box"><span class="shield">◈</span><strong>Confidentialité locale</strong><p>Les SBOM restent sur cet ordinateur. Le contrôle OSV en ligne transmet uniquement les coordonnées des dépendances.</p></div>
-        <div class="sidebar-footer"><div class="avatar">LG</div><div><b>LegacyGuard MVP</b><small>Version 0.6.0</small></div><span class="green-dot" title="En service"></span></div>
+        <div class="sidebar-footer"><div class="avatar">LG</div><div><b>LegacyGuard MVP</b><small>Version 1.0.0 · local</small></div><span class="green-dot" title="En service"></span></div>
       </div>
     </aside>
     <main class="main" id="main">
@@ -37,6 +38,21 @@
         <div class="metric-card"><div class="metric-head"><span>Scans OSV vérifiés</span><span class="metric-symbol green">✓</span></div><div class="metric-number" id="m-checked">0</div><div class="metric-caption">Nombre de contrôles, doublons historiques inclus</div></div>
       </section>
       <p class="metric-note">Les applications et composants utilisent le dernier rapport par nom de projet ; les avis distincts proviennent de <strong>l'historique</strong> des scans OSV vérifiés. Ces chiffres ne certifient pas que les failles sont encore présentes ni corrigées.</p>
+      <section class="panel evidence-review-panel" id="evidence-review-panel" aria-label="Vérification locale de preuves V1.0">
+        <div class="panel-title"><div><span class="eyebrow dark">VALIDATION DES CORRECTIONS · V1.0</span><h3>Examiner les preuves du pipeline</h3></div><span class="panel-count">Lecture seule</span></div>
+        <div class="evidence-review-body">
+          <p>Importez une archive ZIP <code>petclinic-v09-audit-bundle</code> et son <strong>empreinte SHA-256 du manifeste obtenue indépendamment</strong> dans les logs de GitHub Actions. LegacyGuard vérifie les fichiers, les tests, les deux SBOM et les preuves Docker. <strong>Il ne lance aucun build.</strong></p>
+          <div class="evidence-fields">
+            <label>Archive ZIP publique GitHub Actions <input class="evidence-zip" type="file" accept=".zip,application/zip"></label>
+            <label>Empreinte SHA-256 externe du manifeste <input class="evidence-sha" type="text" maxlength="64" spellcheck="false" autocomplete="off" placeholder="64 caractères hexadécimaux"></label>
+          </div>
+          <label class="evidence-approval"><input class="evidence-ack" type="checkbox"> J'autorise uniquement la lecture et la vérification locales de ce ZIP public. Aucun code client ni correctif automatique.</label>
+          <button type="button" class="primary evidence-import-button">Vérifier cette archive</button>
+          <div class="evidence-status" role="status" aria-live="polite"></div>
+          <div class="evidence-result" aria-live="polite"></div>
+          <p class="risk-caveat">Le résultat confirme une cohérence avec l'empreinte <em>saisie</em>, pas la provenance signée de GitHub ni une certification de sécurité. Projet PetClinic public épinglé uniquement. Ne téléversez aucune archive privée.</p>
+        </div>
+      </section>
       <section class="content-grid">
         <div class="panel scan-list"><div class="panel-title"><div><span class="eyebrow dark">VOS PROJETS</span><h3>Analyses récentes</h3></div><span class="panel-count" id="scan-count">0 rapports</span></div><div class="table-wrap"><table><thead><tr><th>Application</th><th>Dépendances</th><th>OSV</th><th>État</th><th>Date</th><th></th></tr></thead><tbody id="scans-body"><tr><td colspan="6"><div class="empty-table">Aucune analyse. Importez un SBOM ou chargez la démo.</div></td></tr></tbody></table></div></div>
         <div class="panel detail-panel" id="detail-panel"><div class="panel-title"><div><span class="eyebrow dark">DÉTAIL DE L’ANALYSE</span><h3>Détail du rapport</h3></div></div><div class="detail-empty"><div class="empty-icon">⬡</div><h4>Aucun rapport sélectionné</h4><p>Choisissez une analyse pour afficher son état, ses recommandations et son inventaire.</p></div></div>

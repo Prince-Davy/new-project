@@ -2,6 +2,16 @@
 
 A fully featured commercial security product cannot safely be described as "complete" simply because its dashboard runs. The following gates must be passed before any public deployment or customer data handling.
 
+## V1.0 — Bounded public evidence review in local dashboard
+
+- [x] Local ZIP evidence import on loopback, with independently supplied manifest digest.
+- [x] Fail-closed checks for pinned public scope, SBOM diff, Surefire evidence, Docker receipt and per-file SHA-256.
+- [x] No code execution, no archive persistence; explicit confirmation of *read-only* public evidence review in UI.
+- [x] Java HTTP/unit and frontend tests plus real V0.9 public archive validation.
+- [ ] **Strong authenticity:** signed artifact provenance and trusted identities/keys, not a user-provided hash alone.
+- [ ] **Customer runtime:** per-job ephemeral VM, reviewed network egress policy, no build outside VM, runtime isolation audit.
+- [ ] Independent human approval, authenticated workspaces, audit logs, encryption, consent and commercial liability controls.
+
 ## V0.9 — Evidence integrity and separate verification runner (public PetClinic only)
 
 - [x] Separate GitHub-hosted runner verifies CI evidence; no project build, Maven or Docker on the verification runner.

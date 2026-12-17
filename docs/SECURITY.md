@@ -1,5 +1,13 @@
 # Security boundaries — local MVP and V0.7 experiment
 
+## V1.0 local evidence ZIP review
+
+The new `POST /api/v1/evidence-review` on loopback accepts only bounded ZIP files of **fixed public PetClinic V0.9** evidence and a caller-supplied, externally obtained SHA-256 manifest digest. ZIP entries are read in memory, never extracted or executed. The validator rejects unexpected file paths, duplicates, oversized decompressed entries, mismatched SHA-256, contradictory SBOMs, test XML and Docker evidence, and foreign `Origin` headers.
+
+**SHA-256 without an authenticated trusted digest is not a signature.** The status `EVIDENCE_CONSISTENT_UNATTESTED` intentionally does not claim that GitHub produced the submitted files; if both the ZIP and supplied digest are tampered with, a self-consistent forged bundle may remain possible. The UI checkbox is only permission to *read* the public archive locally; it does not authorize applying fixes or running client source code.
+
+The loopback app remains unauthenticated and unsafe for any network exposure or shared computer. No VM isolation, reviewed GitHub environment approval, per-tenant access control or real customer build is part of V1.0. See [EVIDENCE_REVIEW_V10.md](EVIDENCE_REVIEW_V10.md).
+
 ## V0.9 independent verifier (two GitHub-hosted runners)
 
 Only a fixed publicly available and approved PetClinic commit is tested. The first runner still executes Maven with network access before the constrained Docker replay; the second runner **never runs project code**, and independently checks SHA-256 digests, the previous job's manifest digest, source coordinates, test XML totals and allowlisted dependency patch. Manual launches must explicitly acknowledge the **public-only** scope.

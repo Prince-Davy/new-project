@@ -48,6 +48,26 @@ public final class ApiServer implements AutoCloseable {
             String path = exchange.getRequestURI().getPath();
             String method = exchange.getRequestMethod();
             if (path.equals("/api/v1/health") && method.equals("GET")) { json(exchange, 200, Map.of("status", "UP", "mode", "localhost-only")); return; }
+            // V1.0: bounded, non-persistent, read-only review of public CI evidence.
+            if (path.equals("/api/v1/evidence-review")) {
+                if (!method.equals("POST")) { error(exchange, 405, "Method not allowed"); return; }
+                if (!"application/zip".equalsIgnoreCase(String.valueOf(exchange.getRequestHeaders().getFirst("Content-Type")))) {
+                    error(exchange, 415, "Content-Type must be application/zip"); return;
+                }
+                String origin = exchange.getRequestHeaders().getFirst("Origin");
+                String expectedOrigin = "http://127.0.0.1:" + port();
+                if (origin != null && !origin.equals(expectedOrigin)) {
+                    error(exchange, 403, "Cross-origin evidence submission refused"); return;
+                }
+                String expectedDigest = exchange.getRequestHeaders().getFirst("X-Manifest-SHA256");
+                if (expectedDigest == null || !expectedDigest.matches("[0-9a-f]{64}")) {
+                    error(exchange, 400, "External manifest SHA-256 required"); return;
+                }
+                byte[] evidenceBytes;
+                try (InputStream input = exchange.getRequestBody()) { evidenceBytes = input.readNBytes(MAX_SBOM_BYTES + 1); }
+                if (evidenceBytes.length > MAX_SBOM_BYTES) { error(exchange, 413, "Evidence ZIP exceeds 2 MiB limit"); return; }
+                json(exchange, 200, EvidenceBundleReview.review(evidenceBytes, expectedDigest)); return;
+            }
             if (path.equals("/api/v1/scans")) {
                 if (method.equals("GET")) {
                     json(exchange, 200, store.list().stream().map(s -> s.toMap(false)).toList()); return;
@@ -167,6 +187,7 @@ public final class ApiServer implements AutoCloseable {
                 case "/", "/index.html" -> "web/index.html";
                 case "/app.js" -> "web/app.js";
                 case "/maven-evidence.js" -> "web/maven-evidence.js";
+                case "/evidence-review.js" -> "web/evidence-review.js";
                 case "/styles.css" -> "web/styles.css";
                 case "/sample" -> "samples/demo-sbom.json";
                 default -> "";
