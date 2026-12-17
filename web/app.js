@@ -247,7 +247,7 @@ function renderDetail(s) {
     detail.querySelectorAll('.verify-candidate').forEach(button=>{button.disabled=true;button.title='Rôle validateur requis';});
   }
   if (typeof window !== 'undefined' && window.LegacyGuardMavenEvidence) {
-    window.LegacyGuardMavenEvidence.mount(s.id);
+    window.LegacyGuardMavenEvidence.mount(s.id, s.project);
   }
   const filter = () => {
     const q = String(el('vuln-search')?.value || '').trim().toLowerCase();
