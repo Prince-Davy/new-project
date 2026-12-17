@@ -1,5 +1,6 @@
 package com.legacyguard;
 
+import com.legacyguard.ScanModel.OsvCoverage;
 import com.legacyguard.ScanModel.Scan;
 import com.legacyguard.ScanModel.Vulnerability;
 import java.time.Instant;
@@ -20,8 +21,10 @@ public final class ScanEngine {
         List<String> warnings = new ArrayList<>();
         String status = "NOT_CHECKED";
         Integer score = null;
+        int confirmedQueries = 0;
         if (online) {
             var result = osv.check(inventory.components());
+            confirmedQueries = result.queried();
             vulnerabilities = result.vulnerabilities();
             // A successful OSV response for only a subset is not a fully checked inventory.
             // Keep the volumetric score unavailable until every inventory entry was queried.
@@ -55,6 +58,7 @@ public final class ScanEngine {
         recommendations.add("Exécuter la compilation, les tests unitaires et d’intégration après chaque migration de dépendance ou de framework.");
         return new Scan(UUID.randomUUID().toString(), inventory.project(), Instant.now().toString(),
                 status, score, boot, inventory.javaVersion(), inventory.components(),
-                List.copyOf(vulnerabilities), List.copyOf(recommendations), List.copyOf(warnings), inventory.graph());
+                List.copyOf(vulnerabilities), List.copyOf(recommendations), List.copyOf(warnings), inventory.graph(),
+                new OsvCoverage(true, inventory.components().size(), confirmedQueries));
     }
 }
