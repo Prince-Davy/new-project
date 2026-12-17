@@ -50,7 +50,7 @@ test('Maven diagnosis renders human labels for version and dependencyManagement 
 });
 
 
-async function renderMavenReconciliationFixture(audit) {
+async function renderMavenReconciliationFixture(audit, trace) {
   const node=tag=>({tag,children:[],textContent:'',className:'',append(...kids){this.children.push(...kids);},replaceChildren(...kids){this.children=kids;}});
   const panel=node('div');
   const section={isConnected:true,querySelector(q){
@@ -62,6 +62,7 @@ async function renderMavenReconciliationFixture(audit) {
     summary:{uniqueResolvedEntries:2,matchedSbom:1,versionMismatches:1,missingFromSbom:0,managedVersionDifferences:0},
     components:[],warnings:[]};
   if(audit !== undefined) result.inventoryReconciliation=audit;
+  if(trace !== undefined) result.importTrace=trace;
   const dom={getElementById:()=>detail,createElement:node};
   const isolate=vm.createContext({window:{},document:dom,
     fetch:async()=>({ok:true,status:200,json:async()=>result}),encodeURIComponent,Blob});
@@ -120,4 +121,27 @@ test('V1.5 renders untrusted component names as text nodes, not HTML',async()=>{
   assert.match(r.text,/<img src=x onerror=alert\(1\)>/);
   function traverse(n){return [n,...(n.children||[]).flatMap(traverse)];}
   assert.equal(traverse(r.panel).filter(n=>n.tag==='img').length,0);
+});
+
+test('V1.6 marks historical cross-project comparison as uncertain', async()=>{
+  const audit={status:'GAPS_FOUND',summary:{resolvedTreeEntries:5,sbomMavenEntries:5,exactMatches:0,
+    treeMissingFromSbom:5,versionDrifts:0,sbomOnlyEntries:5,issueCount:10},
+    context:{projectNameConsistency:'REVIEW'},issues:[]};
+  const r=await renderMavenReconciliationFixture(audit);
+  assert.match(r.text,/les noms du rapport SBOM et de l’arbre Maven sont différents/);
+  assert.match(r.text,/deux projets distincts/);
+});
+
+test('V1.6 shows local artifact SHA-256 content fingerprints as unverified, not as attestation',async()=>{
+  const trace={scanProject:'graph-demo',mavenRoot:'example:graph-demo',mavenRootVersion:'1.0',
+    dependencyTreeContentSha256:'a'.repeat(64),effectivePomTextSha256:'b'.repeat(64),
+    declaredGitCommit:'abcdef123456',crossModuleAcknowledged:false,
+    artifactOriginVerified:false,sameRevisionVerified:false};
+  const r=await renderMavenReconciliationFixture(undefined,trace);
+  assert.match(r.text,/Traçabilité des artefacts importés/);
+  assert.match(r.text,/example:graph-demo/);
+  assert.match(r.text,/Commit Git déclaré par l’utilisateur \(non vérifié\)/);
+  assert.match(r.text,/pas l’authenticité des fichiers/);
+  assert.match(r.text,/a{64}/);
+  assert.match(r.text,/b{64}/);
 });
