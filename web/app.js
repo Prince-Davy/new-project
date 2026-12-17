@@ -116,6 +116,37 @@ function candidateResultText(result) {
   if (result.verdict === 'NO_OSV_MATCHES') return 'Aucun avis OSV trouvé pour cette coordonnée et cette version à la date du contrôle. Ce résultat ne prouve ni la correction complète, ni la compatibilité ou la sécurité de l’application.';
   return `Contrôle non concluant : ${String(result.reason || 'couverture OSV insuffisante')}. Aucune validation de correction.`;
 }
+function renderOsvCoverage(s) {
+  const coverage = s.osvCoverage;
+  const total = coverage?.total;
+  const queried = coverage?.queried;
+  const known = coverage?.available === true && Number.isSafeInteger(total) &&
+    Number.isSafeInteger(queried) && total >= 0 && total <= 10000 &&
+    queried >= 0 && queried <= total;
+  if (!known) {
+    return `<section class="osv-coverage" aria-label="Périmètre du contrôle OSV">
+      <h4>Couverture de la recherche OSV</h4>
+      <p>Mesure indisponible pour ce rapport historique. Le statut enregistré ne prouve pas une couverture complète du SBOM.</p>
+    </section>`;
+  }
+  const unqueried = total - queried;
+  let message = '';
+  if (s.status === 'NOT_CHECKED') {
+    message = 'Recherche OSV non demandée. Aucune dépendance interrogée.';
+  } else if (s.status === 'PARTIAL') {
+    message = 'Recherche incomplète : examiner les avertissements et les composants non interrogés.';
+  } else if (s.status === 'CHECKED' && unqueried === 0 && total > 0) {
+    message = 'Toutes les entrées de cet inventaire ont été interrogées ; cela ne prouve pas la sécurité de l’application.';
+  } else {
+    message = 'Couverture à examiner : le statut et les compteurs ne permettent pas de conclure.';
+  }
+  return `<section class="osv-coverage" aria-label="Périmètre du contrôle OSV">
+    <div class="osv-coverage-head"><h4>Couverture de la recherche OSV</h4><strong>${queried} / ${total} composants</strong></div>
+    <progress class="osv-coverage-meter" value="${queried}" max="${Math.max(total, 1)}">${queried} / ${total}</progress>
+    <p>${unqueried} composant${unqueried === 1 ? '' : 's'} non interrogé${unqueried === 1 ? '' : 's'}. ${message}</p>
+    <p class="osv-coverage-limit">Indicateur limité au SBOM fourni et aux réponses de recherche OSV, sans preuve d’exhaustivité, de non-exploitabilité ni de compatibilité des correctifs.</p>
+  </section>`;
+}
 function renderDetail(s) {
   const detail = el('detail-panel');
   const recs = (s.recommendations || []).map((r) => `<li>${escapeHtml(localizedReportText(r))}</li>`).join('');
@@ -169,7 +200,7 @@ function renderDetail(s) {
   const remediationSection = `<h4 class="detail-subheading">Moteur de remédiation V0.4</h4><p class="risk-caveat">Cliquez sur « Contrôler cette version sur OSV » pour interroger la version candidate en direct. Des coordonnées Maven seront envoyées à OSV.dev. Le contrôle ne valide pas les dépendances transitives, le BOM, la compilation ou l'exploitabilité. Aucun correctif n'est appliqué automatiquement.</p>${remediations || '<p class="vuln-hint">Aucune proposition disponible : contrôle OSV absent ou sans correspondance.</p>'}`;
   const critical = (s.vulnerabilities || []).filter(v => v.triage === 'P0' || v.triage === 'P1').length;
   const suggestions = (s.vulnerabilities || []).filter(v => (v.fixedVersions || []).length).length;
-  detail.innerHTML = `<div class="panel-title"><div><span class="eyebrow dark">RAPPORT D'ANALYSE</span><h3>Détail du rapport</h3></div><span class="status ${escapeHtml(s.status)}">${statusText(s.status)}</span></div><div class="detail-body"><h4 class="detail-project">${escapeHtml(s.project)}</h4><div class="detail-caption">Analysé le ${escapeHtml(dateText(s.createdAt))} · Java ${escapeHtml(s.javaVersion || 'non détecté')} · Spring Boot ${escapeHtml(s.springBootVersion || 'non détecté')}</div><div class="detail-stats"><div><span>Composants</span><b>${s.componentCount}</b></div><div><span>Avis OSV</span><b>${s.vulnerabilityCount}</b></div><div><span>Signal /100</span><b>${s.riskScore ?? 'N/A'}</b></div></div><p class="risk-caveat">Le signal /100 est un indicateur volumétrique plafonné à 100. Il ne représente ni un score CVSS, ni une probabilité d'exploitation.</p><div class="insight-grid"><div><strong>${critical}</strong><span>Avis de sévérité déclarée haute ou critique</span></div><div><strong>${suggestions}</strong><span>Avis avec pistes de versions corrigées</span></div></div><h4 class="detail-subheading">Plan d'action recommandé</h4><ol class="recs">${recs}</ol>${migration ? `<h4 class="detail-subheading">Plan de migration séquencé</h4><ol class="migration-list">${migration}</ol>` : ''}${graphSection}${remediationSection}${vulnerabilities ? `<h4 class="detail-subheading">Avis de sécurité identifiés (${s.vulnerabilityCount})</h4><p class="vuln-hint">Regroupés par dépendance et triés par sévérité déclarée. Les propositions de version ne garantissent pas la suppression de toutes les failles.</p><div class="vuln-filters"><label>Rechercher un avis<input id="vuln-search" type="search" placeholder="CVE, GHSA, composant, résumé…" autocomplete="off"></label><label>Sévérité déclarée<select id="vuln-severity"><option value="ALL">Toutes</option><option value="CRITICAL">Critique</option><option value="HIGH">Haute</option><option value="MEDIUM">Moyenne</option><option value="LOW">Basse</option><option value="UNKNOWN">Inconnue</option></select></label></div><p class="vuln-hint" id="vuln-filter-count"></p><div id="vuln-groups">${vulnerabilities}</div>` : '<p class="vuln-hint">Aucun avis répertorié dans le périmètre interrogé. Cela ne constitue pas un certificat de sécurité.</p>'}<div id="scan-comparison" class="comparison-panel"></div><h4 class="detail-subheading">Périmètre et limites</h4>${warns}<div class="report-actions"><a href="${api}/${encodeURIComponent(s.id)}/report" download>↧ Rapport HTML / PDF</a><a href="${api}/${encodeURIComponent(s.id)}/vulnerabilities.csv" download>↧ Export CSV</a><a href="${api}/${encodeURIComponent(s.id)}/remediations.csv" download>↧ Plan de remédiation CSV</a><a href="${api}/${encodeURIComponent(s.id)}/dependencies.csv" download>↧ Graphe CSV</a><button type="button" id="delete-scan">Supprimer</button></div></div>`;
+  detail.innerHTML = `<div class="panel-title"><div><span class="eyebrow dark">RAPPORT D'ANALYSE</span><h3>Détail du rapport</h3></div><span class="status ${escapeHtml(s.status)}">${statusText(s.status)}</span></div><div class="detail-body"><h4 class="detail-project">${escapeHtml(s.project)}</h4><div class="detail-caption">Analysé le ${escapeHtml(dateText(s.createdAt))} · Java ${escapeHtml(s.javaVersion || 'non détecté')} · Spring Boot ${escapeHtml(s.springBootVersion || 'non détecté')}</div><div class="detail-stats"><div><span>Composants</span><b>${s.componentCount}</b></div><div><span>Avis OSV</span><b>${s.vulnerabilityCount}</b></div><div><span>Signal /100</span><b>${s.riskScore ?? 'N/A'}</b></div></div>${renderOsvCoverage(s)}<p class="risk-caveat">Le signal /100 est un indicateur volumétrique plafonné à 100. Il ne représente ni un score CVSS, ni une probabilité d'exploitation.</p><div class="insight-grid"><div><strong>${critical}</strong><span>Avis de sévérité déclarée haute ou critique</span></div><div><strong>${suggestions}</strong><span>Avis avec pistes de versions corrigées</span></div></div><h4 class="detail-subheading">Plan d'action recommandé</h4><ol class="recs">${recs}</ol>${migration ? `<h4 class="detail-subheading">Plan de migration séquencé</h4><ol class="migration-list">${migration}</ol>` : ''}${graphSection}${remediationSection}${vulnerabilities ? `<h4 class="detail-subheading">Avis de sécurité identifiés (${s.vulnerabilityCount})</h4><p class="vuln-hint">Regroupés par dépendance et triés par sévérité déclarée. Les propositions de version ne garantissent pas la suppression de toutes les failles.</p><div class="vuln-filters"><label>Rechercher un avis<input id="vuln-search" type="search" placeholder="CVE, GHSA, composant, résumé…" autocomplete="off"></label><label>Sévérité déclarée<select id="vuln-severity"><option value="ALL">Toutes</option><option value="CRITICAL">Critique</option><option value="HIGH">Haute</option><option value="MEDIUM">Moyenne</option><option value="LOW">Basse</option><option value="UNKNOWN">Inconnue</option></select></label></div><p class="vuln-hint" id="vuln-filter-count"></p><div id="vuln-groups">${vulnerabilities}</div>` : '<p class="vuln-hint">Aucun avis répertorié dans le périmètre interrogé. Cela ne constitue pas un certificat de sécurité.</p>'}<div id="scan-comparison" class="comparison-panel"></div><h4 class="detail-subheading">Périmètre et limites</h4>${warns}<div class="report-actions"><a href="${api}/${encodeURIComponent(s.id)}/report" download>↧ Rapport HTML / PDF</a><a href="${api}/${encodeURIComponent(s.id)}/vulnerabilities.csv" download>↧ Export CSV</a><a href="${api}/${encodeURIComponent(s.id)}/remediations.csv" download>↧ Plan de remédiation CSV</a><a href="${api}/${encodeURIComponent(s.id)}/dependencies.csv" download>↧ Graphe CSV</a><button type="button" id="delete-scan">Supprimer</button></div></div>`;
   if (typeof window !== 'undefined' && window.LegacyGuardAuth && !window.LegacyGuardAuth.can('ADMIN')) {
     const del=detail.querySelector('#delete-scan');if(del){del.disabled=true;del.title='Rôle administrateur requis';}
   }
