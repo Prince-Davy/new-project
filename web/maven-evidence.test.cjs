@@ -145,3 +145,42 @@ test('V1.6 shows local artifact SHA-256 content fingerprints as unverified, not 
   assert.match(r.text,/a{64}/);
   assert.match(r.text,/b{64}/);
 });
+
+test('V1.6 UI blocks mismatched tree until explicit explanation, then sends audited override',async()=>{
+  const node=tag=>({tag,children:[],textContent:'',className:'',append(...kids){this.children.push(...kids);},replaceChildren(...kids){this.children=kids;}});
+  const panel=node('div'), status=node('div'), notice={hidden:true,textContent:''};
+  const ack={checked:false}, reason={value:''}, commit={value:'abcdef1234567'};
+  const treeFile={size:200,text:async()=>JSON.stringify({groupId:'example',artifactId:'graph-demo',version:'1.0',children:[]})};
+  const action={disabled:false,handler:null,addEventListener(ev,fn){if(ev==='click')this.handler=fn;}};
+  const section={isConnected:true,querySelector(q){
+    return ({
+      '.maven-result':panel,'.maven-import-button':action,'.maven-import-status':status,
+      '.maven-tree-file':{files:[treeFile]},'.maven-pom-file':{files:[]},
+      '.maven-mismatch-note':notice,'.maven-mismatch-ack':ack,
+      '.maven-mismatch-reason':reason,'.maven-git-commit':commit
+    })[q]||null;
+  }};
+  const detail={querySelector(q){return q==='.detail-body'?node('div'):q==='#maven-evidence-v06'?section:null;}};
+  const outgoing=[];
+  const fetch=async(url, options)=>{
+    if(!options) return {ok:true,status:200,json:async()=>({status:'NOT_IMPORTED'})};
+    outgoing.push(JSON.parse(options.body));
+    return {ok:true,status:200,json:async()=>({status:'TREE_ONLY',summary:{},components:[],warnings:[]})};
+  };
+  const ctx=vm.createContext({window:{},document:{getElementById:()=>detail,createElement:node},
+    fetch,encodeURIComponent,Blob});
+  vm.runInContext(source,ctx);
+  await ctx.window.LegacyGuardMavenEvidence.mount('123','legacy-payment-api');
+  await action.handler();
+  assert.equal(outgoing.length,0,'unauthorized comparison must not be posted');
+  assert.equal(notice.hidden,false);
+  assert.match(notice.textContent,/legacy-payment-api/);
+  assert.match(status.textContent,/Confirmez le cas multi-module/);
+  ack.checked=true;
+  reason.value='Sous-module réellement lié au même dépôt et même commit.';
+  await action.handler();
+  assert.equal(outgoing.length,1);
+  assert.equal(outgoing[0].acknowledgeProjectMismatch,true);
+  assert.equal(outgoing[0].projectMismatchReason,reason.value);
+  assert.equal(outgoing[0].declaredGitCommit,commit.value);
+});
