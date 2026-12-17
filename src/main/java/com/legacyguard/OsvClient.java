@@ -20,7 +20,17 @@ import java.util.regex.Pattern;
 
 /** Opt-in OSV querybatch + bounded detail enrichment. Sends Maven coordinates, never source code. */
 public final class OsvClient {
-    public record Result(List<Vulnerability> vulnerabilities, int queried, String warning) {}
+    /** Index refers to the original, deduplicated SBOM component list, not a Maven batch position. */
+    public record QueryGap(int index, String reason) {}
+    public record Result(List<Vulnerability> vulnerabilities, int queried, String warning, List<QueryGap> gaps) {
+        public Result {
+            vulnerabilities = List.copyOf(vulnerabilities);
+            gaps = List.copyOf(gaps);
+        }
+        public Result(List<Vulnerability> vulnerabilities, int queried, String warning) {
+            this(vulnerabilities, queried, warning, List.of());
+        }
+    }
     private static final int BATCH_SIZE = 100;
     private static final int MAX_COMPONENTS = 1000;
     private static final int MAX_DETAILS = 60;
@@ -42,26 +52,43 @@ public final class OsvClient {
     public Result checkIds(List<Component> components) { return query(components, false); }
 
     private Result query(List<Component> components, boolean enrichDetails) {
-        List<Component> allMaven = components.stream()
-                .filter(c -> !c.version().isBlank() && !c.group().isBlank() && !c.name().isBlank())
-                .filter(c -> c.purl().startsWith("pkg:maven/") || c.purl().isBlank()).toList();
-        List<Component> maven = allMaven.stream().limit(MAX_COMPONENTS).toList();
-        if (maven.isEmpty()) return new Result(List.of(), 0, "No queryable Maven components were identified");
+        // Every input index is explicitly either fully queried or has a documented reason.
+        // Partial pagination, unavailable OSV and unsupported ecosystems must never count as checked.
+        boolean[] completed = new boolean[components.size()];
+        Map<Integer,String> notQueried = new LinkedHashMap<>();
+        List<Integer> eligible = new ArrayList<>();
+        for (int i = 0; i < components.size(); i++) {
+            Component c = components.get(i);
+            if (c.name().isBlank() || c.group().isBlank()) {
+                notQueried.put(i, "MISSING_COORDINATES");
+            } else if (c.version().isBlank()) {
+                notQueried.put(i, "MISSING_VERSION");
+            } else if (!c.purl().isBlank() && !c.purl().startsWith("pkg:maven/")) {
+                notQueried.put(i, "UNSUPPORTED_ECOSYSTEM");
+            } else {
+                eligible.add(i);
+            }
+        }
+        StringBuilder warnings = new StringBuilder();
+        if (eligible.isEmpty()) warning(warnings, "No queryable Maven components were identified");
+        if (eligible.size() > MAX_COMPONENTS) {
+            warning(warnings, "Online queries are capped at 1000 Maven components per scan");
+            for (int i = MAX_COMPONENTS; i < eligible.size(); i++)
+                notQueried.put(eligible.get(i), "QUERY_LIMIT");
+        }
+        int allowed = Math.min(eligible.size(), MAX_COMPONENTS);
         List<Vulnerability> found = new ArrayList<>();
         LinkedHashSet<String> seen = new LinkedHashSet<>();
-        StringBuilder warnings = new StringBuilder();
-        int checked = 0;
-        if (allMaven.size() > MAX_COMPONENTS) warning(warnings, "Online queries are capped at 1000 Maven components per scan");
-        for (int start = 0; start < maven.size(); start += BATCH_SIZE) {
-            List<Component> batch = maven.subList(start, Math.min(maven.size(), start + BATCH_SIZE));
+        for (int start = 0; start < allowed; start += BATCH_SIZE) {
+            int end = Math.min(allowed, start + BATCH_SIZE);
             Map<Integer,String> pending = new LinkedHashMap<>();
-            for (int i = 0; i < batch.size(); i++) pending.put(i, "");
-            boolean complete = false;
+            for (int i = start; i < end; i++) pending.put(eligible.get(i), "");
+            boolean aborted = false;
             for (int page = 0; page < MAX_PAGES && !pending.isEmpty(); page++) {
                 List<Integer> indices = new ArrayList<>(pending.keySet());
                 List<Object> queries = new ArrayList<>();
                 for (int index : indices) {
-                    Component c = batch.get(index);
+                    Component c = components.get(index);
                     Map<String,Object> query = new LinkedHashMap<>();
                     query.put("package", Map.of("ecosystem", "Maven", "name", c.coordinate()));
                     query.put("version", c.version());
@@ -74,51 +101,97 @@ public final class OsvClient {
                 } catch (IOException | InterruptedException | IllegalArgumentException ex) {
                     if (ex instanceof InterruptedException) Thread.currentThread().interrupt();
                     warning(warnings, "OSV query failed; results may be incomplete");
+                    for (int index : indices) notQueried.put(index, "OSV_REQUEST_FAILED");
+                    aborted = true;
                     break;
                 }
                 List<Object> results = Json.arrayOrEmpty(payload.get("results"));
-                if (results.size() != indices.size()) { warning(warnings, "OSV returned a mismatched batch"); break; }
+                if (results.size() != indices.size()) {
+                    warning(warnings, "OSV returned a mismatched batch");
+                    for (int index : indices) notQueried.put(index, "OSV_INVALID_RESPONSE");
+                    aborted = true;
+                    break;
+                }
                 Map<Integer,String> next = new LinkedHashMap<>();
                 for (int i = 0; i < indices.size(); i++) {
                     int index = indices.get(i);
-                    Component c = batch.get(index);
-                    Map<String,Object> result = Json.objectOrEmpty(results.get(i));
-                    for (Object v : Json.arrayOrEmpty(result.get("vulns"))) {
+                    Object resultValue = results.get(i);
+                    if (!(resultValue instanceof Map<?,?>)) {
+                        notQueried.put(index, "OSV_INVALID_RESPONSE");
+                        warning(warnings, "OSV returned a malformed component response");
+                        continue;
+                    }
+                    Component c = components.get(index);
+                    Map<String,Object> result = Json.objectOrEmpty(resultValue);
+                    Object rawVulns = result.get("vulns");
+                    Object rawToken = result.get("next_page_token");
+                    if ((rawVulns != null && !(rawVulns instanceof List<?>))
+                            || (rawToken != null && !(rawToken instanceof String))) {
+                        notQueried.put(index, "OSV_INVALID_RESPONSE");
+                        warning(warnings, "OSV returned an invalid component payload");
+                        continue;
+                    }
+                    for (Object v : Json.arrayOrEmpty(rawVulns)) {
                         String id = Json.string(Json.objectOrEmpty(v).get("id"));
                         if (!SAFE_ID.matcher(id).matches()) continue;
                         String key = id + "|" + c.coordinate() + "|" + c.version();
                         if (seen.add(key)) found.add(new Vulnerability(id, c.coordinate(), c.version(),
                                 "https://osv.dev/vulnerability/" + id));
                     }
-                    String token = Json.string(result.get("next_page_token"));
-                    if (!token.isBlank() && token.length() <= 300) next.put(index, token);
+                    String token = Json.string(rawToken);
+                    if (token.length() > 300) {
+                        notQueried.put(index, "OSV_INVALID_RESPONSE");
+                        warning(warnings, "OSV returned an oversized pagination token");
+                    } else if (!token.isBlank()) {
+                        next.put(index, token);
+                    } else {
+                        completed[index] = true; // Entire page sequence was returned for this component.
+                    }
                 }
                 pending = next;
-                if (pending.isEmpty()) complete = true;
             }
-            if (!complete) { warning(warnings, "OSV batch pagination or availability prevented full coverage"); break; }
-            checked += batch.size();
+            if (!pending.isEmpty()) {
+                if (!aborted) warning(warnings, "OSV batch pagination or availability prevented full coverage");
+                for (int index : pending.keySet())
+                    notQueried.putIfAbsent(index, aborted ? "OSV_REQUEST_FAILED" : "OSV_PAGINATION_LIMIT");
+                aborted = true;
+            }
+            if (aborted) {
+                for (int i = end; i < allowed; i++)
+                    notQueried.put(eligible.get(i), "NOT_ATTEMPTED_AFTER_FAILURE");
+                break;
+            }
         }
-        if (found.isEmpty() || !enrichDetails) return new Result(List.copyOf(found), checked, warnings.toString());
-        Map<String,Map<String,Object>> cached = new HashMap<>();
-        List<Vulnerability> enriched = new ArrayList<>();
-        int errors = 0;
-        for (Vulnerability v : found) {
-            if (!cached.containsKey(v.id()) && cached.size() < MAX_DETAILS) {
-                try {
-                    cached.put(v.id(), getDetail(v.id()));
-                } catch (IOException | InterruptedException | IllegalArgumentException ex) {
-                    if (ex instanceof InterruptedException) Thread.currentThread().interrupt();
-                    cached.put(v.id(), Map.of());
+
+        List<Vulnerability> output = found;
+        if (!found.isEmpty() && enrichDetails) {
+            Map<String,Map<String,Object>> cached = new HashMap<>();
+            List<Vulnerability> enriched = new ArrayList<>();
+            int errors = 0;
+            for (Vulnerability v : found) {
+                if (!cached.containsKey(v.id()) && cached.size() < MAX_DETAILS) {
+                    try {
+                        cached.put(v.id(), getDetail(v.id()));
+                    } catch (IOException | InterruptedException | IllegalArgumentException ex) {
+                        if (ex instanceof InterruptedException) Thread.currentThread().interrupt();
+                        cached.put(v.id(), Map.of());
+                    }
                 }
+                Map<String,Object> detail = cached.get(v.id());
+                if (detail == null || detail.isEmpty()) { enriched.add(v); errors++; continue; }
+                try { enriched.add(OsvEnrichment.enrich(v, detail)); }
+                catch (IllegalArgumentException ex) { enriched.add(v); errors++; }
             }
-            Map<String,Object> detail = cached.get(v.id());
-            if (detail == null || detail.isEmpty()) { enriched.add(v); errors++; continue; }
-            try { enriched.add(OsvEnrichment.enrich(v, detail)); }
-            catch (IllegalArgumentException ex) { enriched.add(v); errors++; }
+            if (errors > 0) warning(warnings, errors + " findings could not be enriched with OSV detail metadata (limit " + MAX_DETAILS + " distinct advisories)");
+            output = enriched;
         }
-        if (errors > 0) warning(warnings, errors + " findings could not be enriched with OSV detail metadata (limit " + MAX_DETAILS + " distinct advisories)");
-        return new Result(List.copyOf(enriched), checked, warnings.toString());
+        List<QueryGap> gaps = new ArrayList<>();
+        int checked = 0;
+        for (int i = 0; i < components.size(); i++) {
+            if (completed[i]) checked++;
+            else gaps.add(new QueryGap(i, notQueried.getOrDefault(i, "NOT_ATTEMPTED_AFTER_FAILURE")));
+        }
+        return new Result(List.copyOf(output), checked, warnings.toString(), List.copyOf(gaps));
     }
 
     private Map<String,Object> postJson(Object value) throws IOException, InterruptedException {
