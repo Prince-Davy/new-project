@@ -6,6 +6,16 @@ const {test}=require('node:test');
 const source=fs.readFileSync(__dirname+'/maven-evidence.js','utf8');
 const ctx=vm.createContext({window:{},document:{},fetch:()=>{},Blob});
 vm.runInContext(source,ctx);
+test('Maven import preflight distinguishes SBOM, wrapped JSON and missing Maven identifiers',()=>{
+  const validate=ctx.window.LegacyGuardMavenEvidence.validateTreeRoot;
+  assert.deepEqual(JSON.parse(JSON.stringify(validate({groupId:'example',artifactId:'graph-demo',children:[]}))),
+    {group:'example',artifact:'graph-demo'});
+  assert.throws(()=>validate({bomFormat:'CycloneDX',components:[]}),/SBOM CycloneDX/);
+  assert.throws(()=>validate({dependencyTree:{groupId:'g',artifactId:'a'}}),/enveloppe/);
+  assert.throws(()=>validate({groupId:'g',children:[]}),/artifactId absent/);
+  assert.throws(()=>validate({artifactId:'a',children:[]}),/groupId absent/);
+  assert.throws(()=>validate([]),/objet racine/);
+});
 test('Maven evidence summary stays honest when not imported',()=>{
   assert.match(ctx.window.LegacyGuardMavenEvidence.summaryText({status:'NOT_IMPORTED'}),/Aucune preuve/);
 });
