@@ -150,6 +150,33 @@ public final class Tests {
                 ok(advisory.cvssVector().startsWith("CVSS:"), "CVSS vector missing");
             } finally { mock.stop(0); }
         });
+        test("OSV incomplete inventory remains PARTIAL even when successful queries find nothing", () -> {
+            var mock = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+            mock.createContext("/v1/querybatch", exchange -> {
+                var body = Json.object(Json.parse(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)));
+                int count = Json.array(body.get("queries")).size();
+                var results = new java.util.ArrayList<Object>();
+                for (int i = 0; i < count; i++) results.add(Map.of());
+                byte[] bytes = Json.stringify(Map.of("results", results)).getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, bytes.length); exchange.getResponseBody().write(bytes); exchange.close();
+            });
+            mock.start();
+            try {
+                String partialSbom = sample.replace("pkg:maven/org.postgresql/postgresql@42.7.3",
+                        "pkg:pypi/postgresql@42.7.3");
+                ok(!sample.equals(partialSbom), "test must change the source SBOM");
+                var partial = new ScanEngine(new SbomParser(),
+                        new OsvClient(URI.create("http://127.0.0.1:" + mock.getAddress().getPort() + "/v1/querybatch")))
+                        .scan(partialSbom, true);
+                ok(partial.status().equals("PARTIAL"), "skipped dependencies must not produce CHECKED");
+                ok(partial.riskScore() == null, "partial coverage must not expose a zero risk signal");
+                ok(partial.vulnerabilities().isEmpty(), "mock returns no OSV matches");
+                ok(partial.warnings().stream().anyMatch(x -> x.contains("1 composants non contrôlés par OSV")),
+                        "missing coverage warning");
+                ok(partial.recommendations().stream().noneMatch(x -> x.startsWith("Aucun avis OSV connu")),
+                        "partial scan must not claim a fully checked clean inventory");
+            } finally { mock.stop(0); }
+        });
         test("Legacy 0.1 scan compatibility with new metadata", () -> {
             var old = offline.toMap(true);
             var v = Map.of("id", "GHSA-old-0001", "component", "example:legacy", "version", "1.0", "sourceUrl", "https://osv.dev/vulnerability/GHSA-old-0001");
