@@ -71,3 +71,15 @@
 .graph-table th,.graph-table td{padding:8px;text-align:left;border-bottom:1px solid #34435d;vertical-align:top;overflow-wrap:anywhere}
 .graph-table th{color:#c4e0ff}.graph-table td{color:#c1d2e8}
 .graph-path{min-width:115px;max-width:300px}
+/* LegacyGuard V0.6 - readable evidence import, no third-party assets */
+.maven-evidence-panel { margin: 22px 0; padding: 18px; border: 1px solid #35445c; border-radius: 12px; background: rgba(96, 80, 145, .09); }
+.maven-evidence-panel .maven-file-label { display: block; margin: 12px 0; color: #b6c4df; font-size: 13px; }
+.maven-evidence-panel input[type="file"] { display: block; width: 100%; max-width: 100%; margin-top: 6px; color: #d7ddf6; font-size: 12px; }
+.maven-evidence-panel button { background: #7d62cd; color: #fff; padding: 10px 13px; border: 0; border-radius: 8px; cursor: pointer; font-weight: 650; }
+.maven-evidence-panel button:disabled { opacity: .6; cursor: wait; }
+.maven-import-status { margin-top: 10px; font-size: 12px; color: #c4cce1; }
+.maven-result { padding-top: 8px; overflow-wrap: anywhere; }
+.maven-result .maven-summary { color: #ede8ff; font-weight: 650; line-height: 1.65; }
+.maven-evidence-issues { margin: 14px 0; padding: 11px; border: 1px solid #394560; border-radius: 9px; }
+.maven-evidence-issues summary { cursor: pointer; color: #c5b5ff; }
+.maven-evidence-issues li { margin: 7px 0; }

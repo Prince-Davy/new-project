@@ -21,6 +21,7 @@ public final class ApiServer implements AutoCloseable {
     private static final int MAX_SBOM_BYTES = 2 * 1024 * 1024;
     private final HttpServer server;
     private final ScanStore store;
+    private final MavenEvidenceStore mavenEvidenceStore;
     private final ScanEngine engine;
     private final CandidateVerifier candidateVerifier;
     private final Path root;
@@ -33,6 +34,7 @@ public final class ApiServer implements AutoCloseable {
         this.root = root.toAbsolutePath().normalize();
         this.engine = engine;
         this.store = new ScanStore(data);
+        this.mavenEvidenceStore = new MavenEvidenceStore(data.resolveSibling("maven-evidence"));
         this.server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 32);
         server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
         server.createContext("/", this::route);
@@ -93,6 +95,28 @@ public final class ApiServer implements AutoCloseable {
                     exchange.getResponseHeaders().set("Content-Disposition", "attachment; filename=legacyguard-" + id + "-dependencies.csv");
                     send(exchange, 200, "text/csv; charset=utf-8", ReportExports.dependenciesCsv(found.get()).getBytes(StandardCharsets.UTF_8)); return;
                 }
+                if (parts.length == 6 && "maven-evidence".equals(parts[5])) {
+                    var found = store.find(id);
+                    if (found.isEmpty()) { error(exchange, 404, "Scan not found"); return; }
+                    if (method.equals("GET")) {
+                        json(exchange, 200, mavenEvidenceStore.find(id).orElse(Map.of("status", "NOT_IMPORTED",
+                                "notice", "Import dependency:tree JSON and optionally effective-pom XML for this scan.")));
+                        return;
+                    }
+                    if (method.equals("POST")) {
+                        if (!String.valueOf(exchange.getRequestHeaders().getFirst("Content-Type")).toLowerCase().startsWith("application/json")) {
+                            error(exchange, 415, "Content-Type must be application/json"); return;
+                        }
+                        byte[] bytes;
+                        try (InputStream input = exchange.getRequestBody()) { bytes = input.readNBytes(MAX_SBOM_BYTES + 1); }
+                        if (bytes.length > MAX_SBOM_BYTES) { error(exchange, 413, "Maven evidence exceeds 2 MiB limit"); return; }
+                        Map<String,Object> body = Json.object(Json.parse(new String(bytes, StandardCharsets.UTF_8)));
+                        Map<String,Object> evidence = MavenEvidence.analyze(found.get().toMap(true), body);
+                        mavenEvidenceStore.save(id, evidence);
+                        json(exchange, 200, evidence); return;
+                    }
+                    error(exchange, 405, "Method not allowed"); return;
+                }
                 if (parts.length == 6 && "remediations".equals(parts[5]) && method.equals("GET")) {
                     var found = store.find(id);
                     if (found.isEmpty()) { error(exchange, 404, "Scan not found"); return; }
@@ -133,6 +157,7 @@ public final class ApiServer implements AutoCloseable {
                 }
                 if (parts.length == 5 && method.equals("DELETE")) {
                     if (!store.delete(id)) { error(exchange, 404, "Scan not found"); return; }
+                    mavenEvidenceStore.delete(id);
                     json(exchange, 200, Map.of("deleted", true)); return;
                 }
                 error(exchange, 405, "Method not allowed"); return;
@@ -141,6 +166,7 @@ public final class ApiServer implements AutoCloseable {
             String resource = switch (path) {
                 case "/", "/index.html" -> "web/index.html";
                 case "/app.js" -> "web/app.js";
+                case "/maven-evidence.js" -> "web/maven-evidence.js";
                 case "/styles.css" -> "web/styles.css";
                 case "/sample" -> "samples/demo-sbom.json";
                 default -> "";
