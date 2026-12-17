@@ -153,3 +153,16 @@ button:disabled{opacity:.5;cursor:not-allowed!important}
 .osv-coverage-meter::-moz-progress-bar{background:#927bdf;border-radius:7px}
 .osv-coverage p{font-size:12px;line-height:1.6;margin:6px 0}
 .osv-coverage p.osv-coverage-limit{color:#99a9c2;font-size:11px}
+
+/* V1.4: actionable OSV gaps, limited on screen and fully available via CSV. */
+.osv-gaps-summary{margin:12px 0 16px;padding:13px 17px;border:1px solid #33425a;border-radius:10px;background:#141e30;color:#d4deed}
+.osv-gaps-summary h4{font-size:13px;margin:0 0 8px;color:#eff3ff}
+.osv-gaps-summary p{margin:6px 0;font-size:12px;line-height:1.6}
+.osv-gaps summary{cursor:pointer;color:#c9b8ff;font-size:12px;font-weight:650;line-height:1.6}
+.osv-gaps-scroll{overflow:auto;max-height:440px;margin-top:12px;border:1px solid #33425a;border-radius:8px}
+.osv-gaps table{width:100%;border-collapse:collapse;font-size:11px;line-height:1.55}
+.osv-gaps th,.osv-gaps td{text-align:left;padding:9px 10px;border-bottom:1px solid #33425a;vertical-align:top;overflow-wrap:anywhere;min-width:110px}
+.osv-gaps th{color:#d8caff;background:#1a2539;position:sticky;top:0}
+.osv-gaps td:nth-child(1),.osv-gaps th:nth-child(1){min-width:85px;width:95px}
+.osv-gaps td small{display:block;color:#aab8cb;margin-top:4px}
+.osv-gaps-limit{font-size:11px!important;color:#9daec6}

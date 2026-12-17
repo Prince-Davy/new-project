@@ -1,8 +1,18 @@
-# LegacyGuard v1.3.0 — couverture OSV explicite et rapports vérifiables
+# LegacyGuard v1.4.0 — diagnostics OSV actionnables par dépendance
 
 **Java 21, zero external runtime dependencies, local web dashboard.** Import CycloneDX JSON SBOMs, optionally query OSV for Maven advisories, inspect advisory details and source-declared severity, identify candidate fixed versions from affected Maven ranges, plan upgrades, compare consecutive checked scans, export HTML and CSV.
 
 > **Scope:** working **local prototype**, not a production SaaS, vulnerability verification, exploitability assessment or compliance certificate. The service binds to **127.0.0.1 only**, uses **ephemeral local role codes (not enterprise identity)**, and must NEVER be exposed to the Internet or another computer. Existing v0.1 scan files remain readable.
+
+## V1.4.0 — Pourquoi chaque dépendance n'a-t-elle pas été contrôlée ?
+
+Pour les **nouveaux** scans, le tableau de bord détaille les dépendances non interrogées dans **Dépendances non interrogées · Diagnostic V1.4** : index SBOM, coordonnées, version, motif technique et action recommandée. L'export **Dépendances non interrogées CSV** contient toutes les lignes ; l'écran et le rapport HTML se limitent à 100 lignes pour éviter de bloquer le navigateur.
+
+Motifs distingués : coordonnées Maven incomplètes, version manquante, écosystème non pris en charge par la vérification Maven, limite de 1 000 requêtes, échec de requête, réponse OSV invalide, pagination inachevée, batch non tenté après erreur et contrôle hors ligne non demandé. Une réponse de recherche OSV complète est comptée **par dépendance** ; une réponse interrompue n'est jamais assimilée à un contrôle complet.
+
+**Sécurité et limites :** une dépendance non interrogée n'est pas déclarée vulnérable ; une requête réussie ne valide ni le code, ni les vulnérabilités non répertoriées, ni la fiabilité du SBOM. Les défaillances d'enrichissement d'avis peuvent rendre le scan `PARTIAL` même lorsque toutes les requêtes ont été achevées. Les rapports V1.3 et antérieurs conservent leurs données : si les motifs individuels n'ont pas été enregistrés, l'interface et l'export les affichent **indisponibles**, jamais inventés.
+
+[Guide V1.4 et tests reproductibles](docs/OSV_GAPS_V14.md).
 
 ## V1.3.0 — Couverture des contrôles OSV
 

@@ -49,6 +49,10 @@ public final class Tests {
         Scan offline = engine.scan(sample, false);
         test("Offline does not imply safe", () -> {
             ok(offline.status().equals("NOT_CHECKED"), "unexpected status");
+            ok(offline.osvDiagnostics().available() && offline.osvDiagnostics().gaps().size() == 5,
+                    "offline scans must explain every non-requested query");
+            ok(offline.osvDiagnostics().gaps().stream().allMatch(g -> g.reason().equals("NOT_REQUESTED")),
+                    "offline gaps must not be described as network failures");
             ok(offline.osvCoverage().available(), "new offline scans must record known coverage");
             ok(offline.osvCoverage().total() == 5 && offline.osvCoverage().queried() == 0,
                     "offline coverage must describe zero queries");
@@ -69,6 +73,8 @@ public final class Tests {
             ScanStore store = new ScanStore(dir);
             store.save(offline);
             ok(store.find(offline.id()).isPresent(), "saved scan absent");
+            ok(store.find(offline.id()).orElseThrow().osvDiagnostics().gaps().size() == 5,
+                    "gap details must survive persistence");
             ok(store.find(offline.id()).orElseThrow().osvCoverage().available(), "coverage must survive scan persistence");
             ok(store.find(offline.id()).orElseThrow().osvCoverage().queried() == 0,
                     "stored offline coverage must stay zero");
@@ -92,6 +98,16 @@ public final class Tests {
                 String id = Json.string(Json.object(Json.parse(create.body())).get("id"));
                 var report = client.send(AuthTestClient.builder(server,base.resolve("/api/v1/scans/" + id + "/report")).GET().build(), HttpResponse.BodyHandlers.ofString());
                 ok(report.statusCode() == 200 && report.body().contains("legacy-payment-api"), "report response");
+                ok(report.body().contains("Dépendances non interrogées par OSV"), "HTML gap diagnostic missing");
+                var gapsCsv = client.send(AuthTestClient.builder(server,
+                        base.resolve("/api/v1/scans/" + id + "/osv-gaps.csv")).GET().build(),
+                        HttpResponse.BodyHandlers.ofString());
+                ok(gapsCsv.statusCode() == 200 && gapsCsv.body().contains("NOT_REQUESTED"),
+                        "read-only OSV gap CSV must include reasons");
+                ok(gapsCsv.headers().firstValue("Content-Type").orElse("").startsWith("text/csv"),
+                        "OSV gap CSV content type");
+                ok(gapsCsv.headers().firstValue("Content-Disposition").orElse("").contains("-osv-gaps.csv"),
+                        "OSV gap CSV attachment filename");
                 var csv = client.send(AuthTestClient.builder(server,base.resolve("/api/v1/scans/" + id + "/vulnerabilities.csv")).GET().build(), HttpResponse.BodyHandlers.ofString());
                 ok(csv.statusCode() == 200 && csv.body().contains("OSV ID,Composant"), "CSV export unavailable");
                 ok(csv.headers().firstValue("Content-Type").orElse("").startsWith("text/csv"), "CSV content type");
@@ -145,6 +161,8 @@ public final class Tests {
             try {
                 var checked = new ScanEngine(new SbomParser(), new OsvClient(URI.create("http://127.0.0.1:" + mock.getAddress().getPort() + "/v1/querybatch"))).scan(sample, true);
                 ok(checked.status().equals("CHECKED"), "OSV scan not checked");
+                ok(checked.osvDiagnostics().available() && checked.osvDiagnostics().gaps().isEmpty(),
+                        "fully checked scan must have no unqueried components");
                 ok(checked.osvCoverage().available() && checked.osvCoverage().total() == 5
                         && checked.osvCoverage().queried() == 5, "checked coverage must account for all SBOM entries");
                 ok(HtmlReport.render(checked).contains("5 / 5"), "HTML export must expose OSV coverage");
@@ -178,6 +196,11 @@ public final class Tests {
                         new OsvClient(URI.create("http://127.0.0.1:" + mock.getAddress().getPort() + "/v1/querybatch")))
                         .scan(partialSbom, true);
                 ok(partial.status().equals("PARTIAL"), "skipped dependencies must not produce CHECKED");
+                ok(partial.osvDiagnostics().available() && partial.osvDiagnostics().gaps().size() == 1
+                        && partial.osvDiagnostics().gaps().get(0).reason().equals("UNSUPPORTED_ECOSYSTEM"),
+                        "unqueried non-Maven component must have the precise reason");
+                ok(ReportExports.osvGapsCsv(partial).contains("UNSUPPORTED_ECOSYSTEM"),
+                        "full gap diagnostic missing from CSV");
                 ok(partial.osvCoverage().available() && partial.osvCoverage().total() == 5
                         && partial.osvCoverage().queried() == 4, "partial coverage must persist 4 of 5");
                 ok(partial.riskScore() == null, "partial coverage must not expose a zero risk signal");
@@ -188,14 +211,178 @@ public final class Tests {
                         "partial scan must not claim a fully checked clean inventory");
             } finally { mock.stop(0); }
         });
+        test("OSV gaps explain missing Maven fields, version and non-Maven ecosystems", () -> {
+            var root = new java.util.LinkedHashMap<String,Object>(Json.object(Json.parse(sample)));
+            var originals = Json.array(root.get("components"));
+            var modified = new java.util.ArrayList<Object>();
+            for (int i = 0; i < originals.size(); i++) {
+                var component = new java.util.LinkedHashMap<String,Object>(Json.object(originals.get(i)));
+                if (i == 0) component.remove("group");
+                if (i == 1) component.remove("version");
+                if (i == 2) component.put("purl", "pkg:pypi/example@1.2.3");
+                modified.add(component);
+            }
+            root.put("components", modified);
+            var mock = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+            mock.createContext("/v1/querybatch", exchange -> {
+                int count = Json.array(Json.object(Json.parse(new String(
+                        exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8))).get("queries")).size();
+                var results = new java.util.ArrayList<Object>();
+                for (int i = 0; i < count; i++) results.add(Map.of());
+                byte[] bytes = Json.stringify(Map.of("results", results)).getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, bytes.length);
+                exchange.getResponseBody().write(bytes);
+                exchange.close();
+            });
+            mock.start();
+            try {
+                var scan = new ScanEngine(new SbomParser(),
+                        new OsvClient(URI.create("http://127.0.0.1:" + mock.getAddress().getPort() + "/v1/querybatch")))
+                        .scan(Json.stringify(root), true);
+                ok(scan.status().equals("PARTIAL") && scan.osvCoverage().queried() == 2,
+                        "only two Maven dependencies should be queried");
+                var gaps = scan.osvDiagnostics().gaps();
+                ok(gaps.size() == 3 && gaps.get(0).reason().equals("MISSING_COORDINATES")
+                        && gaps.get(1).reason().equals("MISSING_VERSION")
+                        && gaps.get(2).reason().equals("UNSUPPORTED_ECOSYSTEM"), "gap reasons mismatch");
+                ok(HtmlReport.render(scan).contains("Coordonnées Maven incomplètes"),
+                        "HTML gap reason missing");
+                ok(ReportExports.osvGapsCsv(scan).contains("Générer un SBOM avec les versions Maven"),
+                        "CSV corrective action missing");
+            } finally { mock.stop(0); }
+        });
+        test("OSV pagination cutoff documents pending components without claiming completeness", () -> {
+            var mock = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+            mock.createContext("/v1/querybatch", exchange -> {
+                var queries = Json.array(Json.object(Json.parse(new String(
+                        exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8))).get("queries"));
+                var results = new java.util.ArrayList<Object>();
+                for (Object value : queries) {
+                    var q = Json.object(value);
+                    String name = Json.string(Json.object(q.get("package")).get("name"));
+                    results.add(name.equals("org.springframework.boot:spring-boot")
+                            ? Map.of("next_page_token", "continuation") : Map.of());
+                }
+                byte[] bytes = Json.stringify(Map.of("results", results)).getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, bytes.length);
+                exchange.getResponseBody().write(bytes);
+                exchange.close();
+            });
+            mock.start();
+            try {
+                var scan = new ScanEngine(new SbomParser(),
+                        new OsvClient(URI.create("http://127.0.0.1:" + mock.getAddress().getPort() + "/v1/querybatch")))
+                        .scan(sample, true);
+                ok(scan.status().equals("PARTIAL") && scan.osvCoverage().queried() == 4,
+                        "four completed components must remain counted");
+                ok(scan.osvDiagnostics().gaps().size() == 1
+                        && scan.osvDiagnostics().gaps().get(0).reason().equals("OSV_PAGINATION_LIMIT"),
+                        "pagination gap must remain explicit");
+            } finally { mock.stop(0); }
+        });
+        test("OSV query failure leaves no false CHECKED result and reports unavailable requests", () -> {
+            var mock = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+            mock.createContext("/v1/querybatch", exchange -> {
+                exchange.sendResponseHeaders(503, -1);
+                exchange.close();
+            });
+            mock.start();
+            try {
+                var scan = new ScanEngine(new SbomParser(),
+                        new OsvClient(URI.create("http://127.0.0.1:" + mock.getAddress().getPort() + "/v1/querybatch")))
+                        .scan(sample, true);
+                ok(scan.status().equals("PARTIAL") && scan.osvCoverage().queried() == 0,
+                        "failed OSV request must yield no complete queries");
+                ok(scan.osvDiagnostics().gaps().size() == 5 &&
+                        scan.osvDiagnostics().gaps().stream().allMatch(g -> g.reason().equals("OSV_REQUEST_FAILED")),
+                        "all five failed queries must be accounted for");
+            } finally { mock.stop(0); }
+        });
+        test("CSV of OSV gaps sanitizes spreadsheet formulas and returns complete rows", () -> {
+            var g = new com.legacyguard.ScanModel.OsvGap(0, "=HYPERLINK(\"https://example.test\",\"x\")",
+                    "1.0", "NOT_REQUESTED");
+            var diagnostics = new com.legacyguard.ScanModel.OsvDiagnostics(true, java.util.List.of(g));
+            var scan = new Scan(java.util.UUID.randomUUID().toString(), "csv-test", "2026-12-17T00:00:00Z",
+                    "NOT_CHECKED", null, "", "", java.util.List.of(), java.util.List.of(),
+                    java.util.List.of(), java.util.List.of(), DependencyGraph.Data.empty(),
+                    new com.legacyguard.ScanModel.OsvCoverage(true, 1, 0), diagnostics);
+            String csv = ReportExports.osvGapsCsv(scan);
+            ok(csv.contains("\"'=HYPERLINK("), "CSV formula injection not blocked");
+        });
+        test("OSV caps live queries at 1000 and explicitly records each excess component", () -> {
+            var mock = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+            mock.createContext("/v1/querybatch", exchange -> {
+                var query = Json.object(Json.parse(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)));
+                var responses = new java.util.ArrayList<Object>();
+                for (Object ignored : Json.array(query.get("queries"))) responses.add(Map.of());
+                byte[] bytes = Json.stringify(Map.of("results", responses)).getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, bytes.length);
+                exchange.getResponseBody().write(bytes);
+                exchange.close();
+            });
+            mock.start();
+            try {
+                var components = new java.util.ArrayList<com.legacyguard.ScanModel.Component>();
+                for (int i = 0; i < 1001; i++)
+                    components.add(new com.legacyguard.ScanModel.Component("artifact-" + i, "example", "1.0",
+                            "pkg:maven/example/artifact-" + i + "@1.0", "library"));
+                var result = new OsvClient(URI.create("http://127.0.0.1:" + mock.getAddress().getPort() + "/v1/querybatch"))
+                        .checkIds(components);
+                ok(result.queried() == 1000, "1000 components should have complete OSV responses");
+                ok(result.gaps().size() == 1 && result.gaps().get(0).index() == 1000
+                        && result.gaps().get(0).reason().equals("QUERY_LIMIT"),
+                        "the skipped component must have the QUERY_LIMIT reason");
+            } finally { mock.stop(0); }
+        });
+        test("malformed OSV batch leaves every affected component classified as unqueried", () -> {
+            var mock = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+            mock.createContext("/v1/querybatch", exchange -> {
+                exchange.getRequestBody().readAllBytes();
+                byte[] bytes = "{\"results\":[]}".getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, bytes.length);
+                exchange.getResponseBody().write(bytes);
+                exchange.close();
+            });
+            mock.start();
+            try {
+                var scan = new ScanEngine(new SbomParser(),
+                        new OsvClient(URI.create("http://127.0.0.1:" + mock.getAddress().getPort() + "/v1/querybatch")))
+                        .scan(sample, true);
+                ok(scan.status().equals("PARTIAL") && scan.osvCoverage().queried() == 0,
+                        "malformed batch cannot count as checked");
+                ok(scan.osvDiagnostics().gaps().size() == 5
+                        && scan.osvDiagnostics().gaps().stream().allMatch(g -> g.reason().equals("OSV_INVALID_RESPONSE")),
+                        "every malformed response must have a precise gap cause");
+            } finally { mock.stop(0); }
+        });
+        test("inconsistent stored OSV gap metadata fails closed without discarding report", () -> {
+            var stored = offline.toMap(true);
+            var diagnostics = new java.util.LinkedHashMap<String,Object>(Json.object(stored.get("osvDiagnostics")));
+            var gaps = new java.util.ArrayList<Object>(Json.array(diagnostics.get("gaps")));
+            gaps.remove(gaps.size() - 1); // Claims five not queried but only four documented.
+            diagnostics.put("gaps", gaps);
+            stored.put("osvDiagnostics", diagnostics);
+            var restored = Scan.fromMap(stored);
+            ok(!restored.osvDiagnostics().available(), "inconsistent reasons must become unavailable");
+            ok(restored.osvCoverage().available() && restored.osvCoverage().total() == 5,
+                    "malformed diagnostics must not erase the scan or its original coverage");
+        });
         test("Legacy 0.1 scan compatibility with new metadata", () -> {
             var old = offline.toMap(true);
             var v = Map.of("id", "GHSA-old-0001", "component", "example:legacy", "version", "1.0", "sourceUrl", "https://osv.dev/vulnerability/GHSA-old-0001");
             old.put("vulnerabilities", java.util.List.of(v));
             old.remove("osvCoverage"); // Simulate a genuine pre-V1.3 stored report.
+            old.remove("osvDiagnostics"); // Never invent the history of requests.
             var loaded = Scan.fromMap(old);
             ok(loaded.vulnerabilities().get(0).severity().equals("UNKNOWN"), "legacy unknown severity");
             ok(!loaded.osvCoverage().available(), "legacy scans must not invent query coverage");
+            ok(!loaded.osvDiagnostics().available(), "legacy scans must not invent gap reasons");
+            ok(ReportExports.osvGapsCsv(loaded).contains("INCONNU"),
+                    "CSV for an old scan must not claim zero gaps");
+            var v13 = offline.toMap(true);
+            v13.remove("osvDiagnostics");
+            ok(!Scan.fromMap(v13).osvDiagnostics().available(),
+                    "V1.3 scans with coverage counters must still have unknown detailed reasons");
             ok(HtmlReport.render(loaded).contains("Couverture OSV non mesurée"),
                     "legacy HTML must explain unavailable coverage");
             ok(!loaded.vulnerabilities().get(0).enriched(), "legacy data cannot be invented");

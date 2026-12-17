@@ -2,6 +2,16 @@
 
 A fully featured commercial security product cannot safely be described as "complete" simply because its dashboard runs. The following gates must be passed before any public deployment or customer data handling.
 
+## V1.4 — Diagnostic des recherches manquantes
+
+- [x] Tracer les dépendances non interrogées avec un motif par entrée SBOM et une action indicative.
+- [x] Distinguer erreurs d'OSV, pagination inachevée, limites, identifiants Maven incomplets et autres écosystèmes.
+- [x] Persister ces éléments sans réécrire les rapports antérieurs.
+- [x] Afficher un aperçu accessible des motifs et exporter toutes les lignes en CSV.
+- [x] Tester avec un serveur OSV simulé, y compris la limite de 1000 requêtes et les erreurs réseau.
+- [ ] Auditer indépendamment l'intégrité de la base de vulnérabilités et les écosystèmes supplémentaires.
+- [ ] Valider la chaîne de génération du SBOM (CI, inventaire effectif, exclusions) avant toute attestation.
+
 ## V1.3 — Périmètre mesurable des scans OSV
 
 - [x] Un composant SBOM ignoré rend le statut OSV partiel, même si les autres requêtes réussissent.

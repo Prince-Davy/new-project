@@ -1,6 +1,8 @@
 package com.legacyguard;
 
 import com.legacyguard.ScanModel.OsvCoverage;
+import com.legacyguard.ScanModel.OsvDiagnostics;
+import com.legacyguard.ScanModel.OsvGap;
 import com.legacyguard.ScanModel.Scan;
 import com.legacyguard.ScanModel.Vulnerability;
 import java.time.Instant;
@@ -22,10 +24,15 @@ public final class ScanEngine {
         String status = "NOT_CHECKED";
         Integer score = null;
         int confirmedQueries = 0;
+        List<OsvGap> gaps = new ArrayList<>();
         if (online) {
             var result = osv.check(inventory.components());
             confirmedQueries = result.queried();
             vulnerabilities = result.vulnerabilities();
+            for (var gap : result.gaps()) {
+                var component = inventory.components().get(gap.index());
+                gaps.add(new OsvGap(gap.index(), component.coordinate(), component.version(), gap.reason()));
+            }
             // A successful OSV response for only a subset is not a fully checked inventory.
             // Keep the volumetric score unavailable until every inventory entry was queried.
             long skipped = Math.max(0, inventory.components().size() - result.queried());
@@ -34,7 +41,16 @@ public final class ScanEngine {
             if (fullyChecked) score = Math.min(100, vulnerabilities.size() * 15);
             if (!result.warning().isBlank()) warnings.add(result.warning());
             if (skipped > 0) warnings.add(skipped + " composants non contrôlés par OSV (coordonnées incomplètes ou non prises en charge)");
-        } else warnings.add("Mode hors ligne : les vulnérabilités n’ont PAS été vérifiées. Zéro résultat ne garantit pas la sécurité.");
+        } else {
+            warnings.add("Mode hors ligne : les vulnérabilités n’ont PAS été vérifiées. Zéro résultat ne garantit pas la sécurité.");
+            for (int i = 0; i < inventory.components().size(); i++) {
+                var component = inventory.components().get(i);
+                gaps.add(new OsvGap(i, component.coordinate(), component.version(), "NOT_REQUESTED"));
+            }
+        }
+        // Fail closed on inconsistencies: never publish invented per-component statuses.
+        if (gaps.size() != inventory.components().size() - confirmedQueries)
+            throw new IllegalStateException("OSV coverage and detailed gaps are inconsistent");
         warnings.add("Un inventaire de dépendances ne détecte pas les failles de logique applicative, de configuration ou d’exécution.");
         if (online) warnings.add("La gravité OSV provient de la source ; P0/P1/P2/P3 sont des priorités indicatives, pas une preuve d’exploitabilité. Les correctifs proposés ne sont pas certifiés sûrs.");
         List<String> recommendations = new ArrayList<>();
@@ -53,12 +69,15 @@ public final class ScanEngine {
             recommendations.add("Examiner les avis de gravité inconnue et ceux dont les détails ne sont pas enrichis avant de conclure.");
         }
         else if ("CHECKED".equals(status)) recommendations.add("Aucun avis OSV connu correspondant aux dépendances Maven contrôlées ; poursuivre la surveillance.");
+        if (online && !gaps.isEmpty())
+            recommendations.add("Examiner les dépendances non interrogées dans le diagnostic OSV V1.4, corriger la cause indiquée et relancer l’analyse.");
         if (inventory.components().stream().anyMatch(c -> c.version().contains("SNAPSHOT")))
             recommendations.add("Examiner les dépendances SNAPSHOT et la reproductibilité des builds de livraison.");
         recommendations.add("Exécuter la compilation, les tests unitaires et d’intégration après chaque migration de dépendance ou de framework.");
         return new Scan(UUID.randomUUID().toString(), inventory.project(), Instant.now().toString(),
                 status, score, boot, inventory.javaVersion(), inventory.components(),
                 List.copyOf(vulnerabilities), List.copyOf(recommendations), List.copyOf(warnings), inventory.graph(),
-                new OsvCoverage(true, inventory.components().size(), confirmedQueries));
+                new OsvCoverage(true, inventory.components().size(), confirmedQueries),
+                new OsvDiagnostics(true, List.copyOf(gaps)));
     }
 }

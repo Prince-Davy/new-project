@@ -101,6 +101,51 @@ test('complete OSV coverage is scoped to the imported SBOM', () => {
   assert.match(html,/cela ne prouve pas la sécurité de l.application/);
 });
 
+test('V1.4 shows component-level OSV omissions with reasons and corrective steps', () => {
+  const e=environment();
+  e.ctx.sample={...reports[1],status:'PARTIAL',
+    osvCoverage:{available:true,total:5,queried:4,notQueried:1},
+    osvDiagnostics:{available:true,gaps:[{index:4,component:'org.postgresql:postgresql',version:'42.7.3',reason:'UNSUPPORTED_ECOSYSTEM'}]}};
+  vm.runInContext('renderDetail(sample)',e.ctx);
+  const html=e.nodes.get('detail-panel').innerHTML;
+  assert.match(html,/Examiner les 1 entrées et les actions recommandées/);
+  assert.match(html,/org.postgresql:postgresql/);
+  assert.match(html,/Écosystème non pris en charge/);
+  assert.match(html,/Utiliser un analyseur compatible/);
+  assert.match(html,/osv-gaps\.csv/);
+});
+
+test('V1.3 historical reports must not invent reasons for components not queried', () => {
+  const e=environment();
+  e.ctx.sample={...reports[1],status:'PARTIAL',
+    osvCoverage:{available:true,total:5,queried:4,notQueried:1}};
+  vm.runInContext('renderDetail(sample)',e.ctx);
+  assert.match(e.nodes.get('detail-panel').innerHTML,/Motifs indisponibles pour cet ancien rapport/);
+});
+
+test('V1.4 gap table escapes untrusted SBOM dependency names', () => {
+  const e=environment();
+  e.ctx.sample={...reports[1],status:'PARTIAL',
+    osvCoverage:{available:true,total:1,queried:0,notQueried:1},
+    osvDiagnostics:{available:true,gaps:[{index:0,component:'<img src=x onerror=alert(1)>',version:'1.0',reason:'MISSING_COORDINATES'}]}};
+  vm.runInContext('renderDetail(sample)',e.ctx);
+  const html=e.nodes.get('detail-panel').innerHTML;
+  assert.doesNotMatch(html,/<img src=x onerror/);
+  assert.match(html,/&lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.match(html,/Coordonnées Maven incomplètes/);
+});
+
+test('V1.4 limits the onscreen gap table but offers complete CSV download', () => {
+  const e=environment();
+  const gaps=Array.from({length:105},(_,i)=>({index:i,component:'group:artifact-'+i,version:'1.0',reason:'NOT_REQUESTED'}));
+  e.ctx.sample={...reports[1],osvCoverage:{available:true,total:105,queried:0,notQueried:105},osvDiagnostics:{available:true,gaps}};
+  vm.runInContext('renderDetail(sample)',e.ctx);
+  const html=e.nodes.get('detail-panel').innerHTML;
+  assert.equal((html.match(/<td>Recherche OSV non activée<\/td>/g)||[]).length,100);
+  assert.match(html,/100 lignes affichées sur 105/);
+  assert.match(html,/osv-gaps\.csv/);
+});
+
 test('untrusted component and advisory IDs are HTML-escaped and advisory links stay on OSV', () => {
   const e=environment();
   e.ctx.sample={...reports[0], vulnerabilityCount:1, vulnerabilities:[{id:'\"><img src=x onerror=alert(1)>',component:'<script>bad()</script>',version:'2.0'}]};

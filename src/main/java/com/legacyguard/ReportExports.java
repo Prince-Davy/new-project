@@ -64,6 +64,32 @@ public final class ReportExports {
         return csv.toString();
     }
 
+    /** Complete diagnostic of unqueried SBOM entries; formula-safe and never claims a historic unknown is zero. */
+    public static String osvGapsCsv(Scan scan) {
+        StringBuilder csv = new StringBuilder("\uFEFFIndex SBOM,Composant,Version,Code motif,Motif,Action recommandee\r\n");
+        var diagnostics = scan.osvDiagnostics();
+        if (!diagnostics.available()) {
+            String[] unknown = {"", "", "", "INCONNU", "Diagnostic non disponible pour ce rapport historique",
+                    "Relancer une analyse OSV pour obtenir un diagnostic par composant"};
+            for (int i = 0; i < unknown.length; i++) {
+                if (i > 0) csv.append(',');
+                csv.append(cell(unknown[i]));
+            }
+            csv.append("\r\n");
+            return csv.toString();
+        }
+        for (var gap : diagnostics.gaps()) {
+            String[] fields = {String.valueOf(gap.index() + 1), gap.component(), gap.version(),
+                    gap.reason(), gap.title(), gap.action()};
+            for (int i = 0; i < fields.length; i++) {
+                if (i > 0) csv.append(',');
+                csv.append(cell(fields[i]));
+            }
+            csv.append("\r\n");
+        }
+        return csv.toString();
+    }
+
     /** Quotes everything and prevents spreadsheet formula execution even after leading whitespace. */
     static String cell(String text) {
         String value = text == null ? "" : text.replace("\r", " ").replace("\n", " ");

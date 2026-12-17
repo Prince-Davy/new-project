@@ -147,6 +147,13 @@ public final class ApiServer implements AutoCloseable {
                     exchange.getResponseHeaders().set("Content-Disposition", "attachment; filename=legacyguard-" + id + "-vulnerabilities.csv");
                     send(exchange, 200, "text/csv; charset=utf-8", ReportExports.vulnerabilitiesCsv(found.get()).getBytes(StandardCharsets.UTF_8)); return;
                 }
+                if (parts.length == 6 && "osv-gaps.csv".equals(parts[5]) && method.equals("GET")) {
+                    var found = store.find(id);
+                    if (found.isEmpty()) { error(exchange, 404, "Scan not found"); return; }
+                    exchange.getResponseHeaders().set("Content-Disposition", "attachment; filename=legacyguard-" + id + "-osv-gaps.csv");
+                    send(exchange, 200, "text/csv; charset=utf-8",
+                            ReportExports.osvGapsCsv(found.get()).getBytes(StandardCharsets.UTF_8)); return;
+                }
                 if (parts.length == 6 && "dependencies".equals(parts[5]) && method.equals("GET")) {
                     var found = store.find(id);
                     if (found.isEmpty()) { error(exchange, 404, "Scan not found"); return; }
