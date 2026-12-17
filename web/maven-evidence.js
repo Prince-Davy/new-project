@@ -28,6 +28,81 @@
     el.textContent = String(value ?? '');
     return el;
   }
+  const reconciliationLabels = Object.freeze({
+    GAPS_FOUND: 'Écarts à examiner',
+    CONTEXT_REVIEW: 'Périmètre à confirmer',
+    NO_GAPS_OBSERVED: 'Aucun écart observé dans les fichiers fournis'
+  });
+  const issueLabels = Object.freeze({
+    TREE_MISSING_SBOM: {
+      title: 'Résolue par Maven, absente du SBOM',
+      action: 'Vérifier la génération du SBOM, le périmètre et le module Maven.'
+    },
+    VERSION_DRIFT: {
+      title: 'Version Maven différente du SBOM',
+      action: 'Comparer les versions réellement résolues, les profils et les dates de génération.'
+    },
+    SBOM_ONLY: {
+      title: 'Entrée SBOM non retrouvée dans l’arbre fourni',
+      action: 'Vérifier les exclusions, les scopes, les profils et le périmètre multi-modules.'
+    }
+  });
+  function reconciliationSummary(audit) {
+    if (!audit) return 'Réconciliation V1.5 indisponible pour ce diagnostic historique : réimporter les preuves Maven.';
+    const s = audit.summary || {};
+    const n = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;
+    return 'Dépendances Maven résolues : ' + n(s.resolvedTreeEntries)
+      + ' · SBOM Maven : ' + n(s.sbomMavenEntries)
+      + ' · Correspondances exactes : ' + n(s.exactMatches)
+      + ' · Absentes du SBOM : ' + n(s.treeMissingFromSbom)
+      + ' · Versions divergentes : ' + n(s.versionDrifts)
+      + ' · Entrées seulement dans le SBOM : ' + n(s.sbomOnlyEntries) + '.';
+  }
+  function renderReconciliation(panel, audit) {
+    const area = document.createElement('section');
+    area.className = 'maven-inventory-v15';
+    area.append(text('h4','Concordance de l’inventaire Maven ↔ SBOM · V1.5', 'detail-subheading'));
+    if (!audit || !audit.summary) {
+      area.append(text('p', reconciliationSummary(null), 'vuln-hint'));
+      panel.append(area);
+      return;
+    }
+    const labelText = reconciliationLabels[audit.status] || 'État non reconnu : examen nécessaire';
+    area.append(text('p','Diagnostic : '+labelText+'. Aucun contrôle de la provenance des fichiers, du code ou de la sécurité de l’application.', 'risk-caveat'));
+    area.append(text('p',reconciliationSummary(audit), 'maven-summary'));
+    const s=audit.summary||{},context=audit.context||{};
+    const identity = context.projectNameConsistency === 'MATCH' ? 'Noms de projets concordants'
+      : context.projectNameConsistency === 'REVIEW' ? 'Noms de projets différents : vérifier le module'
+      : 'Identité des modules non déterminée';
+    area.append(text('p',identity+' · Composants explicitement non-Maven exclus : '+(s.nonMavenExcluded ?? 0)
+      +' · PURL Maven manquants : '+(s.assumedMavenWithoutPurl ?? 0)+' · Entrées SBOM incomplètes : '
+      +((Number(s.missingCoordinates)||0)+(Number(s.missingVersions)||0))+'.', 'vuln-hint'));
+    const issues = Array.isArray(audit.issues) ? audit.issues : [];
+    const total = Number.isSafeInteger(s.issueCount) && s.issueCount>=0 ? s.issueCount : issues.length;
+    if (total > 0) {
+      const details=document.createElement('details');
+      details.className='maven-v15-issues';
+      const visible=Math.min(60,issues.length);
+      details.append(text('summary','Examiner les écarts observés ('+visible+' ligne(s) affichée(s) sur '+total+')'));
+      const list=document.createElement('ul');list.className='recs';
+      for (const issue of issues.slice(0,60)) {
+        const info=issueLabels[issue.type] || {title:'Écart à examiner',action:'Vérifier les artefacts correspondants.'};
+        const versions=Array.isArray(issue.sbomVersions) ? issue.sbomVersions.join(', ') : '';
+        list.append(text('li',info.title+' : '+(issue.component || '?')+' · Version Maven : '
+          +(issue.treeVersion || 'non retrouvée')+' · Versions SBOM : '+(versions || 'absentes')
+          +' · Scope Maven : '+(issue.scope || 'non précisé')+'. '+info.action));
+      }
+      details.append(list);
+      area.append(details);
+      if (audit.issuesTruncated || total > visible)
+        area.append(text('p','Aperçu limité : les statistiques comptabilisent aussi les écarts non affichés.','vuln-hint'));
+    } else {
+      area.append(text('p','Aucun écart de coordonnées/version observé dans les artefacts fournis. Le périmètre du build reste à confirmer.', 'vuln-hint'));
+    }
+    area.append(text('p','Même révision, même module, mêmes profils et mêmes scopes non attestés. Les correspondances ne certifient ni exhaustivité, ni correction ni sécurité.', 'risk-caveat'));
+    panel.append(area);
+  }
+
   function render(section, data) {
     const panel = section.querySelector('.maven-result');
     if (!panel) return;
@@ -55,6 +130,7 @@
     }
     details.append(ul);
     panel.append(details);
+    renderReconciliation(panel, data.inventoryReconciliation);
     if (data.componentsTruncated || issues.length > 60) panel.append(text('p','Aperçu limité : consultez les statistiques complètes et le périmètre du fichier source.','vuln-hint'));
     for (const warning of (Array.isArray(data.warnings)?data.warnings:[]).slice(0,4))
       panel.append(text('p',warningText(warning),'vuln-hint'));
@@ -122,5 +198,5 @@
       if(section.isConnected) status.textContent=`Diagnostic indisponible : ${err.message}`;
     }
   }
-  window.LegacyGuardMavenEvidence={mount,summaryText};
+  window.LegacyGuardMavenEvidence={mount,summaryText,reconciliationSummary};
 })();
