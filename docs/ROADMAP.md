@@ -2,6 +2,16 @@
 
 A fully featured commercial security product cannot safely be described as "complete" simply because its dashboard runs. The following gates must be passed before any public deployment or customer data handling.
 
+## V1.6 — Barrière de cohérence des preuves Maven
+
+- [x] Refuser par défaut un arbre Maven dont l'artifactId ne correspond pas au nom de projet SBOM sélectionné.
+- [x] Autoriser explicitement les cas multi-modules justifiés, et conserver la justification dans le diagnostic local.
+- [x] Enregistrer empreintes SHA-256 des contenus fournis, coordonnées de racine Maven et référence Git déclarée.
+- [x] Marquer l'authenticité des preuves et le commit commun comme non vérifiés ; préserver les résultats historiques.
+- [x] Tester les refus côté API, contrôles navigateur et empreintes via tests de non-régression.
+- [ ] Attestation cryptographique d'origine, égalité de commit vérifiée dans un worker isolé et preuves de scopes/modules/profils avant usage client.
+- [ ] Signatures et vérificateur de confiance indépendant pour les futures attestations.
+
 ## V1.5 — Contrôle croisé du SBOM et de l'arbre Maven fourni
 
 - [x] Comparer les inventaires Maven ↔ SBOM dans les deux sens et séparer différences de versions, absences et entrées supplémentaires.
