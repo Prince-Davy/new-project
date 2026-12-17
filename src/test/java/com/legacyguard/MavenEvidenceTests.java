@@ -117,9 +117,38 @@ public final class MavenEvidenceTests {
             ok(!Boolean.TRUE.equals(context.get("sameModuleProfilesScopesVerified")),"scope is not verified");
             scan=Map.<String,Object>of("project","other-module","components",
                     List.of(Map.of("group","example","name","lib","version","1.0","purl","pkg:maven/example/lib@1.0")));
-            audit=Json.object(MavenEvidence.analyze(scan,Map.of("dependencyTree",tree)).get("inventoryReconciliation"));
+            var mismatchScan=scan;
+            reject(()->MavenEvidence.analyze(mismatchScan,Map.of("dependencyTree",tree)));
+            reject(()->MavenEvidence.analyze(mismatchScan,Map.of("dependencyTree",tree,
+                    "acknowledgeProjectMismatch",true,"projectMismatchReason","too short")));
+            var authorized=MavenEvidence.analyze(scan,Map.of("dependencyTree",tree,
+                    "acknowledgeProjectMismatch",true,
+                    "projectMismatchReason","Sous-module Maven sélectionné manuellement pour comparaison."));
+            audit=Json.object(authorized.get("inventoryReconciliation"));
+            var recorded=Json.object(authorized.get("importTrace"));
+            ok(Boolean.TRUE.equals(recorded.get("crossModuleAcknowledged")),"explicit mismatch acceptance must be recorded");
+            ok(!Boolean.TRUE.equals(recorded.get("artifactOriginVerified")),"acceptance cannot attest provenance");
             ok("CONTEXT_REVIEW".equals(audit.get("status")),"different root identity needs context review");
             ok("REVIEW".equals(Json.object(audit.get("context")).get("projectNameConsistency")),"root mismatch must be explicit");
+        });
+        test("V1.6 records local artifact fingerprints but never claims verified Git origin",()->{
+            var input=Map.<String,Object>of("dependencyTree",Json.parse(TREE),
+                    "effectivePom",POM,"declaredGitCommit","abcdef1234567890");
+            var result=MavenEvidence.analyze(sampleScan(),input);
+            var trace=Json.object(result.get("importTrace"));
+            ok("NAME_MATCH".equals(trace.get("projectIdentity")),"names match only, not provenance");
+            ok("abcdef1234567890".equals(trace.get("declaredGitCommit")),"operator Git SHA retained as declaration");
+            ok(!Boolean.TRUE.equals(trace.get("declaredGitCommitVerified")),"declared SHA not independently verified");
+            ok(!Boolean.TRUE.equals(trace.get("sameRevisionVerified")),"same revision unverified");
+            ok(Json.string(trace.get("dependencyTreeContentSha256")).matches("[a-f0-9]{64}"),
+                    "tree content fingerprint must be SHA-256");
+            ok(Json.string(trace.get("effectivePomTextSha256")).matches("[a-f0-9]{64}"),
+                    "POM text fingerprint must be SHA-256");
+            var second=MavenEvidence.analyze(sampleScan(),input);
+            ok(trace.get("dependencyTreeContentSha256").equals(Json.object(second.get("importTrace")).get("dependencyTreeContentSha256")),
+                    "same submitted data must keep stable content fingerprint");
+            reject(()->MavenEvidence.analyze(sampleScan(),Map.of("dependencyTree",Json.parse(TREE),
+                    "declaredGitCommit","this-is-not-a-commit")));
         });
         test("V1.5 excludes non-Maven SBOM entries from Maven inventory comparison",()->{
             var scan=Map.<String,Object>of("project","app","components",List.of(
