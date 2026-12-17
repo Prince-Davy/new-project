@@ -19,6 +19,14 @@ public final class MavenEvidencePetclinicSmoke {
         if(!"TREE_AND_EFFECTIVE_POM".equals(analysis.get("status"))||count<10||matched<5)
             throw new AssertionError("Insufficient real Maven evidence coverage: "+summary);
         if(Boolean.TRUE.equals(analysis.get("verifiedCompatibility")))throw new AssertionError("Compatibility was not tested");
+        var reconciliation=Json.object(analysis.get("inventoryReconciliation"));
+        var inventoryStats=Json.object(reconciliation.get("summary"));
+        if(((Number)inventoryStats.get("resolvedTreeEntries")).intValue()!=count
+                || ((Number)inventoryStats.get("exactMatches")).intValue()<5)
+            throw new AssertionError("V1.5 inventory reconciliation missing real Maven matches: "+inventoryStats);
+        if(Boolean.TRUE.equals(reconciliation.get("verified"))
+                || Boolean.TRUE.equals(Json.object(reconciliation.get("context")).get("sameRevisionVerified")))
+            throw new AssertionError("File-based inventory comparison cannot attest source provenance");
         Files.writeString(Path.of(args[3]),Json.stringify(analysis));
         System.out.println("PASS real PetClinic Maven tree: "+count+" resolved entries, "+matched+" exact SBOM matches");
     }
