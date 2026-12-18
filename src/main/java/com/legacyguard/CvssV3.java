@@ -14,6 +14,8 @@ import java.util.Set;
 public final class CvssV3 {
     private CvssV3() {}
     private static final Set<String> REQUIRED = Set.of("AV", "AC", "PR", "UI", "S", "C", "I", "A");
+    private static final Set<String> OPTIONAL = Set.of("E", "RL", "RC", "CR", "IR", "AR",
+            "MAV", "MAC", "MPR", "MUI", "MS", "MC", "MI", "MA");
 
     public record Score(String version, double base, String severity) {}
 
@@ -29,9 +31,10 @@ public final class CvssV3 {
         for (int i = 1; i < parts.length; i++) {
             String[] part = parts[i].split(":", -1);
             if (part.length != 2 || !part[0].matches("[A-Z]{1,3}")
-                    || !part[1].matches("[A-Z]{1,3}")) return Optional.empty();
-            if (REQUIRED.contains(part[0]) && base.putIfAbsent(part[0], part[1]) != null)
+                    || !part[1].matches("[A-Z]{1,3}")
+                    || (!REQUIRED.contains(part[0]) && !OPTIONAL.contains(part[0])))
                 return Optional.empty();
+            if (base.putIfAbsent(part[0], part[1]) != null) return Optional.empty();
         }
         if (!base.keySet().containsAll(REQUIRED)) return Optional.empty();
         boolean changed = "C".equals(base.get("S"));
