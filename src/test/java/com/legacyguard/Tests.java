@@ -406,7 +406,8 @@ public final class Tests {
                     "optional temporal metrics must not affect base scoring");
             for (String invalid : java.util.List.of("9.8", "CVSS:4.0/AV:N/AC:L/PR:N/UI:N",
                     "CVSS:3.1/AV:N", critical + "/AV:P", critical.replace("PR:N", "PR:X"),
-                    critical.replace("C:H", "C:X"), critical + "/FOO:X", "not-a-vector")) {
+                    critical.replace("C:H", "C:X"), critical + "/FOO:X", critical + "/E:Z",
+                    critical + "/E:F/E:H", "not-a-vector")) {
                 ok(CvssV3.assess(invalid).isEmpty(), "reject incomplete/invalid CVSS vector: " + invalid);
             }
         });
