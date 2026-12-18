@@ -107,7 +107,7 @@ function priorityOrder(v) {
   return ({P0:0,P1:1,P2:2,P3:3,REVIEW:4})[v.triage || 'REVIEW'] ?? 4;
 }
 function priorityText(v) {
-  return ({P0:'P0 · Critique déclarée',P1:'P1 · Haute déclarée',P2:'P2 · Moyenne déclarée',P3:'P3 · Basse déclarée',REVIEW:'À qualifier'})[v.triage] || 'À qualifier';
+  return ({P0:'P0 · Critique (source ou CVSS)',P1:'P1 · Haute (source ou CVSS)',P2:'P2 · Moyenne (source ou CVSS)',P3:'P3 · Basse (source ou CVSS)',REVIEW:'À qualifier'})[v.triage] || 'À qualifier';
 }
 function candidateResultText(result) {
   const matched = Array.isArray(result.matchingAdvisoryIds) ? result.matchingAdvisoryIds.length : 0;
