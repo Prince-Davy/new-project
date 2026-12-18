@@ -13,17 +13,21 @@ public final class ReportExports {
         for (Vulnerability v : scan.vulnerabilities()) {
             String cvssBase = CvssV3.assess(v.cvssVector()).map(s -> String.valueOf(s.base())).orElse("");
             String listedCve = "";
-            if (scan.kevEvidence().available() && !v.withdrawn()) {
-                var ids = new java.util.ArrayList<String>();
-                ids.add(v.id());
-                ids.addAll(v.aliases());
-                for (String id : ids) {
-                    if (scan.kevEvidence().matchedCves().containsKey(id)) {
-                        listedCve = id; break;
-                    }
+            boolean cveKnown = false;
+            var ids = new java.util.ArrayList<String>();
+            ids.add(v.id());
+            ids.addAll(v.aliases());
+            for (String id : ids) {
+                String candidate = id.trim().toUpperCase(java.util.Locale.ROOT);
+                if (!candidate.matches("CVE-[0-9]{4}-[0-9]{4,19}")) continue;
+                cveKnown = true;
+                if (scan.kevEvidence().available() && !v.withdrawn()
+                        && scan.kevEvidence().matchedCves().containsKey(candidate)) {
+                    listedCve = candidate; break;
                 }
             }
             String kevLabel = !scan.kevEvidence().available() ? "NON_EVALUE"
+                    : !cveKnown ? "ALIAS_CVE_INDISPONIBLE"
                     : listedCve.isEmpty() ? "NON_LISTE_DANS_L_INSTANTANE" : "EXPLOITATION_OBSERVEE_CISA";
             String[] fields = {v.id(), v.component(), v.version(), v.severity(), v.severitySource(),
                     cvssBase, v.cvssVector(), v.triage(), String.join("; ", v.aliases()),
