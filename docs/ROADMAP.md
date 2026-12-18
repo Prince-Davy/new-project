@@ -2,6 +2,16 @@
 
 A fully featured commercial security product cannot safely be described as "complete" simply because its dashboard runs. The following gates must be passed before any public deployment or customer data handling.
 
+## V1.8 — Observabilité des interrogations OSV et déduplication
+
+- [x] Regrouper les recherches OSV par coordonnées Maven/version tout en conservant la couverture par entrée SBOM originale.
+- [x] Appliquer la limite des 1000 requêtes aux clés distinctes et répercuter fidèlement les erreurs et paginations sur les doublons.
+- [x] Mesurer les appels de recherche/détails, les clés distinctes et la durée OSV ; enregistrer sans altérer les anciens rapports.
+- [x] Afficher ces mesures, expliciter leurs limites et les tester sur serveur HTTP OSV simulé.
+- [ ] Banc de performance reproductible sur plusieurs tailles de SBOM, avec comparaison pré-V1.8 et intervalles de mesure.
+- [ ] Maîtrise des réponses temporaires OSV (429/503), backoff borné et respect Retry-After ; à valider contre les règles du service.
+- [ ] Maîtriser les quotas et la montée en charge SaaS dans un worker isolé, sans cache cross-client ni stockage de secrets.
+
 ## V1.7 — Qualification des métadonnées OSV et calcul CVSS v3
 
 - [x] Calcul de gravité à partir d'un vecteur CVSS v3.0/3.1 complet et validé, conformément à FIRST.
