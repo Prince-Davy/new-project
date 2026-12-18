@@ -17,10 +17,11 @@ public final class HtmlReport {
     }
     private static String kevCve(Vulnerability advisory, Scan scan) {
         if (advisory.withdrawn() || !scan.kevEvidence().available()) return "";
-        if (scan.kevEvidence().matchedCves().containsKey(advisory.id()))
-            return advisory.id();
+        String primary = advisory.id().toUpperCase(java.util.Locale.ROOT);
+        if (scan.kevEvidence().matchedCves().containsKey(primary)) return primary;
         for (String alias : advisory.aliases()) {
-            if (scan.kevEvidence().matchedCves().containsKey(alias)) return alias;
+            String id = alias.toUpperCase(java.util.Locale.ROOT);
+            if (scan.kevEvidence().matchedCves().containsKey(id)) return id;
         }
         return "";
     }
