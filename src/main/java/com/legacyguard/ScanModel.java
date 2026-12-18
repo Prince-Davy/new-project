@@ -188,15 +188,70 @@ public final class ScanModel {
         }
     }
 
+    /** V1.8: measured workload for this scan, NOT a latency SLA or security score. */
+    public record OsvPerformance(boolean available, int uniqueEligible, int reusedEntries,
+                                 int batchRequests, int detailRequests, long durationMillis) {
+        public OsvPerformance {
+            if (uniqueEligible < 0 || uniqueEligible > 10_000 || reusedEntries < 0
+                    || reusedEntries > 10_000 || batchRequests < 0 || batchRequests > 1000
+                    || detailRequests < 0 || detailRequests > 1000 || durationMillis < 0
+                    || durationMillis > 86_400_000L)
+                throw new IllegalArgumentException("Invalid OSV performance counters");
+            if (!available && (uniqueEligible != 0 || reusedEntries != 0 || batchRequests != 0
+                    || detailRequests != 0 || durationMillis != 0))
+                throw new IllegalArgumentException("Unavailable performance cannot carry counters");
+        }
+        public static OsvPerformance unavailable() {
+            return new OsvPerformance(false, 0, 0, 0, 0, 0);
+        }
+        public Map<String,Object> toMap() {
+            return Map.of("available", available, "uniqueEligible", uniqueEligible,
+                    "reusedEntries", reusedEntries, "batchRequests", batchRequests,
+                    "detailRequests", detailRequests, "durationMillis", durationMillis);
+        }
+        public static OsvPerformance fromMap(Object value) {
+            if (!(value instanceof Map<?,?> raw) || !Boolean.TRUE.equals(raw.get("available")))
+                return unavailable(); // Older scans never measured request-level work.
+            try {
+                long unique = count(raw.get("uniqueEligible"));
+                long reused = count(raw.get("reusedEntries"));
+                long batch = count(raw.get("batchRequests"));
+                long details = count(raw.get("detailRequests"));
+                long duration = count(raw.get("durationMillis"));
+                return new OsvPerformance(true, Math.toIntExact(unique), Math.toIntExact(reused),
+                        Math.toIntExact(batch), Math.toIntExact(details), duration);
+            } catch (RuntimeException ex) {
+                return unavailable(); // A malformed optional extension must not hide a historical scan.
+            }
+        }
+        private static long count(Object value) {
+            if (!(value instanceof Number n) || n.doubleValue() != n.longValue())
+                throw new IllegalArgumentException("Invalid OSV workload counter");
+            return n.longValue();
+        }
+    }
+
     public record Scan(String id, String project, String createdAt, String status, Integer riskScore,
                        String springBootVersion, String javaVersion,
                        List<Component> components, List<Vulnerability> vulnerabilities,
                        List<String> recommendations, List<String> warnings,
-                       DependencyGraph.Data graph, OsvCoverage osvCoverage, OsvDiagnostics osvDiagnostics) {
+                       DependencyGraph.Data graph, OsvCoverage osvCoverage, OsvDiagnostics osvDiagnostics,
+                       OsvPerformance osvPerformance) {
         public Scan {
             graph = graph == null ? DependencyGraph.Data.empty() : graph;
             osvCoverage = osvCoverage == null ? OsvCoverage.unavailable() : osvCoverage;
             osvDiagnostics = osvDiagnostics == null ? OsvDiagnostics.unavailable() : osvDiagnostics;
+            osvPerformance = osvPerformance == null ? OsvPerformance.unavailable() : osvPerformance;
+        }
+        /** Retains the V1.4 constructor signature and old scan factories. */
+        public Scan(String id, String project, String createdAt, String status, Integer riskScore,
+                    String springBootVersion, String javaVersion,
+                    List<Component> components, List<Vulnerability> vulnerabilities,
+                    List<String> recommendations, List<String> warnings,
+                    DependencyGraph.Data graph, OsvCoverage osvCoverage, OsvDiagnostics osvDiagnostics) {
+            this(id, project, createdAt, status, riskScore, springBootVersion, javaVersion,
+                    components, vulnerabilities, recommendations, warnings, graph, osvCoverage,
+                    osvDiagnostics, OsvPerformance.unavailable());
         }
         /** Retains the V1.3 constructor signature. */
         public Scan(String id, String project, String createdAt, String status, Integer riskScore,
@@ -233,6 +288,7 @@ public final class ScanModel {
             data.put("vulnerabilities", vulnerabilities.stream().map(Vulnerability::toMap).toList());
             data.put("recommendations", recommendations); data.put("warnings", warnings);
             data.put("osvCoverage", osvCoverage.toMap());
+            data.put("osvPerformance", osvPerformance.toMap());
             if (includeComponents) {
                 data.put("migrationPlan", MigrationPlanner.forScan(this));
                 data.put("remediationPlan", RemediationPlanner.forScan(this));
@@ -266,7 +322,7 @@ public final class ScanModel {
                     Json.string(data.get("springBootVersion")), Json.string(data.get("javaVersion")),
                     List.copyOf(cs), List.copyOf(vs), List.copyOf(recs), List.copyOf(warns),
                     DependencyGraph.Data.fromMap(data.get("dependencyGraph")),
-                    coverage, diagnostics);
+                    coverage, diagnostics, OsvPerformance.fromMap(data.get("osvPerformance")));
         }
     }
 }
