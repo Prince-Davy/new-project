@@ -4,6 +4,14 @@
 
 > **Scope:** working **local prototype**, not a production SaaS, vulnerability verification, exploitability assessment or compliance certificate. The service binds to **127.0.0.1 only**, uses **ephemeral local role codes (not enterprise identity)**, and must NEVER be exposed to the Internet or another computer. Existing v0.1 scan files remain readable.
 
+## Priorité CISA KEV dans les analyses OSV (pilote)
+
+Lorsqu'une recherche OSV en ligne retourne une CVE (comme identifiant ou alias d'un avis GHSA), LegacyGuard peut la rapprocher du **catalogue CISA Known Exploited Vulnerabilities**. Le flux JSON CISA public est téléchargé sans transmettre de SBOM, de code ni de nom de dépendance ; le fichier est mis en cache sur ce poste pendant **24 heures** dans `data/kev-catalog-cache.json` (ou à côté du répertoire défini par `LEGACYGUARD_DATA_DIR`). Les CVE listées sont distinguées en tête du rapport et dans le CSV.
+
+**Limites à préserver :** « CISA KEV » signifie qu'une exploitation a été **observée dans la nature** ; cela ne prouve pas une exploitation de l'application analysée ni une attaque actuellement en cours. Un avis GHSA sans alias CVE, une fiche OSV non enrichie, un scan hors ligne, une source CISA indisponible ou un cache expiré ne peuvent pas produire un faux résultat négatif. L'état KEV est indépendant de la couverture et du statut OSV ; les anciens rapports restent non évalués. Aucune réécriture automatique du `pom.xml` n'est réalisée. Cette étape **ne calcule pas encore EPSS**.
+
+Sources : [catalogue CISA](https://www.cisa.gov/known-exploited-vulnerabilities-catalog), [flux officiel](https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json), [schéma CISA publié](https://github.com/cisagov/kev-data/blob/develop/known_exploited_vulnerabilities_schema.json).
+
 ## Préparation du pilote B2B — corrections de lisibilité et d'exhaustivité
 
 À la suite de l'audit indépendant du produit : correction de quatre blocages de démonstration **sans ajouter de fonctionnalité produit**. Détailler jusqu'à 400 avis distincts dans une enveloppe réseau bornée, compter les avis déjà trouvés dans les scans partiels, afficher les prochaines décisions en premier et distinguer un **seuil documentaire OSV** d'une version réellement vérifiée. Le code est encore un prototype local ; ne pas le présenter comme conforme CRA.
