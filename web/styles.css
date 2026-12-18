@@ -191,3 +191,10 @@ button:disabled{opacity:.5;cursor:not-allowed!important}
 /* V1.7: qualitative OSV evidence gaps must not look like zero vulnerability risk. */
 .insight-review{grid-column:1 / -1}
 .risk-data-warning{padding:12px 15px;border-radius:9px;border:1px solid #896537;background:#2c241c;color:#f5d6ab;font-size:12px;line-height:1.6;margin:-8px 0 20px}
+
+/* Pilot presentation: actions before technical appendices, no inflated security claims. */
+.decision-summary{margin:18px 0;padding:17px 20px;border:1px solid #6c5a9c;border-radius:11px;background:linear-gradient(125deg,#211f3c,#192437);color:#e7e4f8}
+.decision-summary h4{font-size:15px;margin:0 0 11px;color:#f5efff}
+.decision-summary ol{padding-left:23px;margin:0}
+.decision-summary li{font-size:12px;line-height:1.75;margin:7px 0}
+.decision-summary p{margin:12px 0 0;font-size:11px;color:#b9c9dd;line-height:1.6}

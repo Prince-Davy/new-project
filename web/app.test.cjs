@@ -245,6 +245,33 @@ test('V1.7 never interprets unsupported CVSS vectors or unsourced numerical data
   assert.doesNotMatch(html,/Score de base CVSS v3\.x/);
 });
 
+test('pilot dashboard includes partial OSV findings without incorrectly marking them fully checked', () => {
+  const e=environment();
+  const partial={...reports[0],status:'PARTIAL',project:'pilot-app',
+    vulnerabilities:Array.from({length:70},(_,i)=>({id:'GHSA-pilot-'+i,component:'group:lib',version:'1.0'})),
+    vulnerabilityCount:70};
+  e.ctx.sampleReports=[partial,{...reports[1],project:'offline',status:'NOT_CHECKED',vulnerabilities:[
+    {id:'GHSA-fake-offline',component:'group:lib',version:'1.0'}]}];
+  vm.runInContext('scans=sampleReports; renderSummary()',e.ctx);
+  assert.equal(e.nodes.get('m-vulns').textContent,'70');
+  assert.equal(e.nodes.get('m-checked').textContent,'1');
+  assert.equal(e.nodes.get('m-scan-breakdown').textContent,'0 complètes · 1 partielle');
+});
+
+test('pilot detail surfaces next decisions before long technical appendices', () => {
+  const e=environment();
+  e.ctx.sample={...reports[0],status:'PARTIAL',springBootVersion:'2.7.18',
+    vulnerabilities:[{id:'GHSA-critical-pilot',component:'g:lib',version:'1.0',
+      severity:'CRITICAL',triage:'P0',enriched:true,withdrawn:false,fixedVersions:['2.0']}]};
+  vm.runInContext('renderDetail(sample)',e.ctx);
+  const html=e.nodes.get('detail-panel').innerHTML;
+  assert.match(html,/Les prochaines décisions/);
+  assert.match(html,/Compléter les interrogations et les fiches OSV/);
+  assert.match(html,/Qualifier 1 avis critiques ou hauts/);
+  assert.ok(html.indexOf('Les prochaines décisions') < html.indexOf('Couverture de la recherche OSV'));
+  assert.doesNotMatch(html,/Graphe Maven V0\.5|Moteur de remédiation V0\.4/);
+});
+
 test('dashboard does not inflate projects or findings when one application is rescanned', () => {
   const repeated = [
     {...reports[0], project:' legacy-payment-api ', createdAt:'2026-12-15T10:00:00Z'},
@@ -284,7 +311,7 @@ test('remediation worksheet renders unverified candidates and safe text', () => 
   }]}};
   vm.runInContext('renderDetail(sample)',e.ctx);
   const html=e.nodes.get('detail-panel').innerHTML;
-  assert.match(html,/Moteur de remédiation V0.4/);
+  assert.match(html,/Pistes de remédiation/);
   assert.match(html,/Non testée/);
   assert.match(html,/Métadonnées incomplètes/);
   assert.match(html,/1.1/);
@@ -356,7 +383,7 @@ test('v0.5 graph topology renders direct/transitive inventory with escaped untru
   }};
   vm.runInContext('renderDetail(sample)',e.ctx);
   const html=e.nodes.get('detail-panel').innerHTML;
-  assert.match(html,/Graphe Maven V0.5/);
+  assert.match(html,/Relations entre dépendances/);
   assert.match(html,/Directes : <strong>2<\/strong>/);
   assert.match(html,/Transitives : <strong>3<\/strong>/);
   assert.match(html,/Versions multiples détectées/);
@@ -371,7 +398,7 @@ test('v0.5 older scan without graph shows a transparent unavailable status', () 
   e.ctx.sample={...reports[0]};
   vm.runInContext('renderDetail(sample)',e.ctx);
   const html=e.nodes.get('detail-panel').innerHTML;
-  assert.match(html,/Graphe Maven V0.5/);
+  assert.match(html,/Relations entre dépendances/);
   assert.match(html,/UNAVAILABLE/);
   assert.match(html,/régénérer un SBOM CycloneDX/);
 });
@@ -431,7 +458,7 @@ test('re-rendering the same report replaces its HTML instead of duplicating tech
   }};
   vm.runInContext('renderDetail(sample);renderDetail(sample)',e.ctx);
   const html=e.nodes.get('detail-panel').innerHTML;
-  assert.equal((html.match(/<h4 class="detail-subheading">Graphe Maven V0\.5<\/h4>/g)||[]).length,1);
-  assert.equal((html.match(/<h4 class="detail-subheading">Moteur de remédiation V0\.4<\/h4>/g)||[]).length,1);
+  assert.equal((html.match(/<h4 class="detail-subheading">Relations entre dépendances<\/h4>/g)||[]).length,1);
+  assert.equal((html.match(/<h4 class="detail-subheading">Pistes de remédiation<\/h4>/g)||[]).length,1);
   assert.equal((html.match(/class="report-actions"/g)||[]).length,1);
 });

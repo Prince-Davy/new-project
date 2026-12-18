@@ -105,7 +105,7 @@ test('V1.5 explains bidirectional Maven/SBOM inventory gaps without security cla
 
 test('V1.5 old Maven evidence remains readable without fabricated reconciliation',async()=>{
   const r=await renderMavenReconciliationFixture(undefined);
-  assert.match(r.text,/Réconciliation V1.5 indisponible pour ce diagnostic historique/);
+  assert.match(r.text,/Comparaison Maven\/SBOM indisponible pour ce diagnostic historique/);
   assert.doesNotMatch(r.text,/Aucun écart observé dans les fichiers fournis/);
 });
 
@@ -148,7 +148,7 @@ test('V1.6 shows local artifact SHA-256 content fingerprints as unverified, not 
     declaredGitCommit:'abcdef123456',crossModuleAcknowledged:false,
     artifactOriginVerified:false,sameRevisionVerified:false};
   const r=await renderMavenReconciliationFixture(undefined,trace);
-  assert.match(r.text,/Traçabilité des artefacts importés/);
+  assert.match(r.text,/Traçabilité des fichiers importés/);
   assert.match(r.text,/example:graph-demo/);
   assert.match(r.text,/Commit Git déclaré par l’utilisateur \(non vérifié\)/);
   assert.match(r.text,/pas l’authenticité des fichiers/);

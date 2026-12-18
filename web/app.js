@@ -63,14 +63,18 @@ function dashboardMetrics(reports) {
   const latestByProject = new Map();
   const historicalFindings = new Set();
   let checkedScans = 0;
+  let partialScans = 0;
   for (const scan of reports) {
     const project = String(scan.project || '').trim().toLocaleLowerCase('fr-FR') || String(scan.id || '');
     const current = latestByProject.get(project);
     if (!current || String(scan.createdAt || '') > String(current.createdAt || '')) {
       latestByProject.set(project, scan);
     }
-    if (scan.status === 'CHECKED') {
-      checkedScans++;
+    if (scan.status === 'CHECKED' || scan.status === 'PARTIAL') {
+      if (scan.status === 'CHECKED') checkedScans++;
+      else partialScans++;
+      // Valid OSV matches may be reported even when details or a different
+      // dependency failed. Do not silently hide these findings.
       for (const v of scan.vulnerabilities || []) {
         if (!v || !v.id) continue;
         // Same GHSA on the same component in repeated scans counts once.
@@ -82,7 +86,8 @@ function dashboardMetrics(reports) {
     applications: latestByProject.size,
     components: [...latestByProject.values()].reduce((n, s) => n + (Number(s.componentCount) || 0), 0),
     advisories: historicalFindings.size,
-    checkedScans
+    checkedScans,
+    partialScans
   };
 }
 function renderSummary() {
@@ -90,7 +95,9 @@ function renderSummary() {
   el('m-apps').textContent = metrics.applications.toLocaleString('fr-FR');
   el('m-deps').textContent = metrics.components.toLocaleString('fr-FR');
   el('m-vulns').textContent = metrics.advisories.toLocaleString('fr-FR');
-  el('m-checked').textContent = metrics.checkedScans.toLocaleString('fr-FR');
+  el('m-checked').textContent = (metrics.checkedScans + metrics.partialScans).toLocaleString('fr-FR');
+  const breakdown = el('m-scan-breakdown');
+  if (breakdown) breakdown.textContent = `${metrics.checkedScans} complète${metrics.checkedScans === 1 ? '' : 's'} · ${metrics.partialScans} partielle${metrics.partialScans === 1 ? '' : 's'}`;
   el('scan-count').textContent = `${scans.length} rapport${scans.length === 1 ? '' : 's'}`;
 }
 function renderList() {
@@ -161,15 +168,15 @@ const OSV_GAP_LABELS = Object.freeze({
 function renderOsvGaps(s) {
   const diagnostics = s.osvDiagnostics;
   if (diagnostics?.available !== true || !Array.isArray(diagnostics.gaps)) {
-    return '<section class="osv-gaps-summary"><h4>Dépendances non interrogées · Diagnostic V1.4</h4><p>Motifs indisponibles pour cet ancien rapport. Relancer une analyse OSV pour obtenir le détail par dépendance.</p></section>';
+    return '<section class="osv-gaps-summary"><h4>Dépendances non interrogées · Diagnostic OSV</h4><p>Motifs indisponibles pour cet ancien rapport. Relancer une analyse OSV pour obtenir le détail par dépendance.</p></section>';
   }
   const gaps = diagnostics.gaps;
   const expected = s.osvCoverage?.available === true ? s.osvCoverage.total - s.osvCoverage.queried : null;
   if (expected !== null && expected !== gaps.length) {
-    return '<section class="osv-gaps-summary"><h4>Dépendances non interrogées · Diagnostic V1.4</h4><p>Incohérence entre les compteurs et les motifs. Diagnostic non fiable : réimporter le SBOM et relancer.</p></section>';
+    return '<section class="osv-gaps-summary"><h4>Dépendances non interrogées · Diagnostic OSV</h4><p>Incohérence entre les compteurs et les motifs. Diagnostic non fiable : réimporter le SBOM et relancer.</p></section>';
   }
   if (gaps.length === 0) {
-    return '<section class="osv-gaps-summary"><h4>Dépendances non interrogées · Diagnostic V1.4</h4><p>Aucune entrée non interrogée documentée. La couverture ne prouve ni l’exhaustivité du SBOM ni la complétude des fiches de vulnérabilité.</p></section>';
+    return '<section class="osv-gaps-summary"><h4>Dépendances non interrogées · Diagnostic OSV</h4><p>Aucune entrée non interrogée documentée. La couverture ne prouve ni l’exhaustivité du SBOM ni la complétude des fiches de vulnérabilité.</p></section>';
   }
   const rows = gaps.slice(0,100).map(gap => {
     const [label,action] = OSV_GAP_LABELS[gap.reason] || ['Motif non reconnu','Examiner cette entrée et relancer la recherche.'];
@@ -180,15 +187,32 @@ function renderOsvGaps(s) {
   }).join('');
   const truncated = gaps.length > 100
     ? '<p class="osv-gaps-limit">100 lignes affichées sur ' + gaps.length + ' : utilisez le CSV pour la liste complète.</p>' : '';
-  return '<section class="osv-gaps-summary" aria-label="Composants non interrogés par OSV"><h4>Dépendances non interrogées · Diagnostic V1.4</h4>'
+  return '<section class="osv-gaps-summary" aria-label="Composants non interrogés par OSV"><h4>Dépendances non interrogées · Diagnostic OSV</h4>'
     + '<details class="osv-gaps"><summary>Examiner les ' + gaps.length + ' entrées et les actions recommandées</summary>'
     + '<div class="osv-gaps-scroll"><table><thead><tr><th>Entrée SBOM</th><th>Composant</th><th>Motif</th><th>Action recommandée</th></tr></thead><tbody>'
     + rows + '</tbody></table></div>' + truncated
     + '<p class="osv-gaps-limit">Une absence d’interrogation OSV n’indique pas qu’une dépendance est vulnérable.</p></details></section>';
 }
+function pilotTopActions(s) {
+  const values = [];
+  const vulnerabilities = Array.isArray(s.vulnerabilities) ? s.vulnerabilities : [];
+  const severe = vulnerabilities.filter(v => !v.withdrawn && (v.triage === 'P0' || v.triage === 'P1')).length;
+  const uncertain = vulnerabilities.filter(v => !v.enriched || v.withdrawn ||
+    !v.severity || v.severity === 'UNKNOWN' || v.severity === 'NONE').length;
+  const fixes = vulnerabilities.filter(v => !v.withdrawn && Array.isArray(v.fixedVersions) && v.fixedVersions.length).length;
+  if (s.status === 'PARTIAL') values.push('Compléter les interrogations et les fiches OSV : résultat partiel, certaines gravités peuvent manquer.');
+  if (s.status === 'NOT_CHECKED') values.push('Effectuer une analyse OSV autorisée : aucune vulnérabilité n’a été contrôlée en mode hors ligne.');
+  if (severe > 0) values.push('Qualifier ' + severe + ' avis critiques ou hauts : vérifier l’exposition, l’atteignabilité et l’usage métier.');
+  if (uncertain > 0) values.push('Examiner ' + uncertain + ' avis sans gravité exploitable, non enrichis ou retirés.');
+  if (fixes > 0) values.push('Vérifier les versions candidates OSV contre tous les avis avant toute migration : aucune correction n’est certifiée.');
+  if (s.springBootVersion?.startsWith('2.')) values.push('Évaluer la migration Spring Boot 2 vers 3 : Jakarta, sécurité, dépendances et tests.');
+  values.push('Préparer une branche de correction et valider compilation, tests et nouveau SBOM avant livraison.');
+  return values.slice(0, 5);
+}
 function renderDetail(s) {
   const detail = el('detail-panel');
   const recs = (s.recommendations || []).map((r) => `<li>${escapeHtml(localizedReportText(r))}</li>`).join('');
+  const topFive = pilotTopActions(s).map(action => `<li>${escapeHtml(action)}</li>`).join('');
   const warns = (s.warnings || []).map((w) => `<div class="warning-list">${escapeHtml(localizedReportText(w))}</div>`).join('');
   const grouped = new Map();
   for (const v of s.vulnerabilities || []) {
@@ -228,7 +252,10 @@ function renderDetail(s) {
       return `<li><strong>${escapeHtml(c.version)}</strong> · ${escapeHtml(kind)} · ${Number(c.citedByCount) || 0} fiche(s) OSV citent cette version · <em>Non testée</em><div class="candidate-action"><button type="button" class="verify-candidate" data-component="${escapeHtml(p.component)}" data-installed="${escapeHtml(p.currentVersion)}" data-candidate="${escapeHtml(c.version)}">Contrôler cette version sur OSV</button><div class="candidate-result" role="status" aria-live="polite"></div></div></li>`;
     }).join('');
     const status = p.evidenceStatus === 'COMPLETE_METADATA' ? 'Métadonnées disponibles (pas une validation)' : 'Métadonnées incomplètes';
-    return `<details class="remediation-group"><summary><strong>${escapeHtml(p.component)}</strong> @ ${escapeHtml(p.currentVersion)} · ${Number(p.advisoryCount) || 0} avis · ${escapeHtml(p.priority)}</summary><div class="remediation-body"><p class="vuln-hint">${escapeHtml(status)}. Aucune mise à jour automatique.</p>${versions ? `<p>Versions candidates issues des fiches OSV :</p><ul class="recs">${versions}</ul>` : '<p>Aucune version candidate exploitable dans les fiches sources.</p>'}<p class="graph-impact">Impact du graphe déclaré : ${(p.dependencyImpact?.classifications || []).map(escapeHtml).join(', ') || 'inconnu'} · Parents directs connus : ${Number(p.dependencyImpact?.immediateParents?.length)||0} · Gestion BOM : inconnue.</p><p class="vuln-hint">${escapeHtml(localizedReportText(p.warning || ''))}</p><ol class="recs">${(p.checklist || []).map(step => `<li>${escapeHtml(localizedReportText(step))}</li>`).join('')}</ol></div></details>`;
+    const common = p.minimumCommonCandidate
+      ? `<p class="candidate-threshold">Premier seuil commun documenté par les événements OSV : <strong>${escapeHtml(p.minimumCommonCandidate)}</strong> · <em>À contrôler, non certifié comme version corrigée.</em> <button type="button" class="verify-candidate" data-component="${escapeHtml(p.component)}" data-installed="${escapeHtml(p.currentVersion)}" data-candidate="${escapeHtml(p.minimumCommonCandidate)}">Tester ce seuil sur OSV</button><span class="candidate-result" role="status" aria-live="polite"></span></p>`
+      : '<p class="candidate-threshold">Seuil commun non déterminable à partir des métadonnées OSV : revue humaine nécessaire.</p>';
+    return `<details class="remediation-group"><summary><strong>${escapeHtml(p.component)}</strong> @ ${escapeHtml(p.currentVersion)} · ${Number(p.advisoryCount) || 0} avis · ${escapeHtml(p.priority)}</summary><div class="remediation-body"><p class="vuln-hint">${escapeHtml(status)}. Aucune mise à jour automatique.</p>${common}${versions ? `<p>Versions candidates issues des fiches OSV :</p><ul class="recs">${versions}</ul>` : '<p>Aucune version candidate exploitable dans les fiches sources.</p>'}<p class="graph-impact">Impact du graphe déclaré : ${(p.dependencyImpact?.classifications || []).map(escapeHtml).join(', ') || 'inconnu'} · Parents directs connus : ${Number(p.dependencyImpact?.immediateParents?.length)||0} · Gestion BOM : inconnue.</p><p class="vuln-hint">${escapeHtml(localizedReportText(p.warning || ''))}</p><ol class="recs">${(p.checklist || []).map(step => `<li>${escapeHtml(localizedReportText(step))}</li>`).join('')}</ol></div></details>`;
   }).join('');
   const graph = s.dependencyAnalysis || {status:'UNAVAILABLE', summary:{}, components:[], versionVariants:[], warnings:['Graphe non disponible dans cet ancien rapport.']};
   const graphCounts = graph.summary || {};
@@ -238,18 +265,18 @@ function renderDetail(s) {
     return `<tr><td>${escapeHtml(c.component)}</td><td>${escapeHtml(c.version)}</td><td>${escapeHtml(kind)}</td><td class="graph-path">${escapeHtml(path || 'Chemin inconnu')}</td></tr>`;
   }).join('');
   const variantRows = (graph.versionVariants || []).map(v => `<li><b>${escapeHtml(v.component)}</b> : ${escapeHtml((v.versions || []).join(', '))}</li>`).join('');
-  const graphSection = `<h4 class="detail-subheading">Graphe Maven V0.5</h4>
+  const graphSection = `<h4 class="detail-subheading">Relations entre dépendances</h4>
     <p class="risk-caveat">Relations directes/transitives selon CycloneDX uniquement. Aucun build exécuté, ni compatibilité Maven ni gestion par BOM validée.</p>
     <p class="graph-status">État : <strong>${escapeHtml(localizedCode('status',graph.status))}</strong> · Directes : <strong>${Number(graphCounts.directDependencies)||0}</strong> · Transitives : <strong>${Number(graphCounts.transitiveDependencies)||0}</strong> · Non classées : <strong>${Number(graphCounts.unclassifiedComponents)||0}</strong> · Références inconnues : <strong>${Number(graphCounts.unresolvedRefs)||0}</strong></p>
     ${(graph.warnings || []).map(w => `<p class="graph-warning">${escapeHtml(localizedReportText(w))}</p>`).join('')}
     ${variantRows ? `<details class="graph-variants"><summary>Versions multiples détectées (${(graph.versionVariants||[]).length}) — conflit Maven non prouvé</summary><ul>${variantRows}</ul></details>` : ''}
     ${graphRows ? `<details class="graph-variants"><summary>Explorer les dépendances classées (${(graph.components||[]).length})</summary><div class="graph-table-wrap"><table class="graph-table"><thead><tr><th>Composant</th><th>Version</th><th>Classement</th><th>Chemin exemple</th></tr></thead><tbody>${graphRows}</tbody></table></div>${(graph.components||[]).length > 100 ? '<p class="graph-warning">Aperçu limité aux 100 premières lignes. Export CSV complet disponible ci-dessous.</p>' : ''}</details>` : '<p class="vuln-hint">Aucune relation exploitable : régénérer un SBOM CycloneDX avec sa section dependencies.</p>'}`;
-  const remediationSection = `<h4 class="detail-subheading">Moteur de remédiation V0.4</h4><p class="risk-caveat">Cliquez sur « Contrôler cette version sur OSV » pour interroger la version candidate en direct. Des coordonnées Maven seront envoyées à OSV.dev. Le contrôle ne valide pas les dépendances transitives, le BOM, la compilation ou l'exploitabilité. Aucun correctif n'est appliqué automatiquement.</p>${remediations || '<p class="vuln-hint">Aucune proposition disponible : contrôle OSV absent ou sans correspondance.</p>'}`;
+  const remediationSection = `<h4 class="detail-subheading">Pistes de remédiation</h4><p class="risk-caveat">Cliquez sur « Contrôler cette version sur OSV » pour interroger la version candidate en direct. Des coordonnées Maven seront envoyées à OSV.dev. Le contrôle ne valide pas les dépendances transitives, le BOM, la compilation ou l'exploitabilité. Aucun correctif n'est appliqué automatiquement.</p>${remediations || '<p class="vuln-hint">Aucune proposition disponible : contrôle OSV absent ou sans correspondance.</p>'}`;
   const critical = (s.vulnerabilities || []).filter(v => v.triage === 'P0' || v.triage === 'P1').length;
   const suggestions = (s.vulnerabilities || []).filter(v => (v.fixedVersions || []).length && !v.withdrawn).length;
   const unqualified = (s.vulnerabilities || []).filter(v => !v.enriched || v.withdrawn
     || !v.severity || v.severity === 'UNKNOWN' || v.severity === 'NONE').length;
-  detail.innerHTML = `<div class="panel-title"><div><span class="eyebrow dark">RAPPORT D'ANALYSE</span><h3>Détail du rapport</h3></div><span class="status ${escapeHtml(s.status)}">${statusText(s.status)}</span></div><div class="detail-body"><h4 class="detail-project">${escapeHtml(s.project)}</h4><div class="detail-caption">Analysé le ${escapeHtml(dateText(s.createdAt))} · Java ${escapeHtml(s.javaVersion || 'non détecté')} · Spring Boot ${escapeHtml(s.springBootVersion || 'non détecté')}</div><div class="detail-stats"><div><span>Composants</span><b>${s.componentCount}</b></div><div><span>Avis OSV</span><b>${s.vulnerabilityCount}</b></div><div><span>Signal /100</span><b>${s.riskScore ?? 'N/A'}</b></div></div>${renderOsvCoverage(s)}${renderOsvGaps(s)}<p class="risk-caveat">Le signal /100 est un indicateur volumétrique plafonné à 100. Il ne représente ni un score CVSS, ni une probabilité d'exploitation.</p><div class="insight-grid"><div><strong>${critical}</strong><span>Avis critiques ou hauts (source déclarée ou base CVSS v3 calculée)</span></div><div><strong>${suggestions}</strong><span>Avis avec pistes de versions corrigées, non retirés</span></div><div class="insight-review"><strong>${unqualified}</strong><span>Avis non qualifiés, détails absents ou fiches retirées — revue nécessaire</span></div></div>${unqualified ? `<div class="risk-data-warning" role="note">${unqualified} avis demandent une vérification des métadonnées. Un compteur de gravité haute égal à zéro ne signifie pas absence de vulnérabilités graves.</div>` : ''}<h4 class="detail-subheading">Plan d'action recommandé</h4><ol class="recs">${recs}</ol>${migration ? `<h4 class="detail-subheading">Plan de migration séquencé</h4><ol class="migration-list">${migration}</ol>` : ''}${graphSection}${remediationSection}${vulnerabilities ? `<h4 class="detail-subheading">Avis de sécurité identifiés (${s.vulnerabilityCount})</h4><p class="vuln-hint">Regroupés par dépendance et triés par priorité indicative issue des données OSV ou du calcul CVSS v3. Les avis non qualifiés restent à examiner. Les propositions de version ne garantissent pas la suppression de toutes les failles.</p><div class="vuln-filters"><label>Rechercher un avis<input id="vuln-search" type="search" placeholder="CVE, GHSA, composant, résumé…" autocomplete="off"></label><label>Sévérité qualifiée<select id="vuln-severity"><option value="ALL">Toutes</option><option value="CRITICAL">Critique</option><option value="HIGH">Haute</option><option value="MEDIUM">Moyenne</option><option value="LOW">Basse</option><option value="UNKNOWN">Inconnue</option><option value="NONE">CVSS 0.0 (à examiner)</option></select></label></div><p class="vuln-hint" id="vuln-filter-count"></p><div id="vuln-groups">${vulnerabilities}</div>` : '<p class="vuln-hint">Aucun avis répertorié dans le périmètre interrogé. Cela ne constitue pas un certificat de sécurité.</p>'}<div id="scan-comparison" class="comparison-panel"></div><h4 class="detail-subheading">Périmètre et limites</h4>${warns}<div class="report-actions"><a href="${api}/${encodeURIComponent(s.id)}/report" download>↧ Rapport HTML / PDF</a><a href="${api}/${encodeURIComponent(s.id)}/vulnerabilities.csv" download>↧ Export CSV</a><a href="${api}/${encodeURIComponent(s.id)}/remediations.csv" download>↧ Plan de remédiation CSV</a><a href="${api}/${encodeURIComponent(s.id)}/dependencies.csv" download>↧ Graphe CSV</a><a href="${api}/${encodeURIComponent(s.id)}/osv-gaps.csv" download>↧ Dépendances non interrogées CSV</a><button type="button" id="delete-scan">Supprimer</button></div></div>`;
+  detail.innerHTML = `<div class="panel-title"><div><span class="eyebrow dark">RAPPORT D'ANALYSE</span><h3>Détail du rapport</h3></div><span class="status ${escapeHtml(s.status)}">${statusText(s.status)}</span></div><div class="detail-body"><h4 class="detail-project">${escapeHtml(s.project)}</h4><div class="detail-caption">Analysé le ${escapeHtml(dateText(s.createdAt))} · Java ${escapeHtml(s.javaVersion || 'non détecté')} · Spring Boot ${escapeHtml(s.springBootVersion || 'non détecté')}</div><div class="detail-stats"><div><span>Composants</span><b>${s.componentCount}</b></div><div><span>Avis OSV</span><b>${s.vulnerabilityCount}</b></div><div><span>Signal /100</span><b>${s.riskScore ?? 'N/A'}</b></div></div><section class="decision-summary" aria-label="Actions prioritaires"><h4>Les prochaines décisions</h4><ol>${topFive}</ol><p>Priorisation indicative issue du SBOM et des avis connus. Les correctifs et leur compatibilité ne sont pas validés automatiquement.</p></section>${renderOsvCoverage(s)}${renderOsvGaps(s)}<p class="risk-caveat">Le signal /100 est un indicateur volumétrique plafonné à 100. Il ne représente ni un score CVSS, ni une probabilité d'exploitation.</p><div class="insight-grid"><div><strong>${critical}</strong><span>Avis critiques ou hauts (source déclarée ou base CVSS v3 calculée)</span></div><div><strong>${suggestions}</strong><span>Avis avec pistes de versions corrigées, non retirés</span></div><div class="insight-review"><strong>${unqualified}</strong><span>Avis non qualifiés, détails absents ou fiches retirées — revue nécessaire</span></div></div>${unqualified ? `<div class="risk-data-warning" role="note">${unqualified} avis demandent une vérification des métadonnées. Un compteur de gravité haute égal à zéro ne signifie pas absence de vulnérabilités graves.</div>` : ''}<h4 class="detail-subheading">Plan d'action recommandé</h4><ol class="recs">${recs}</ol>${migration ? `<h4 class="detail-subheading">Plan de migration séquencé</h4><ol class="migration-list">${migration}</ol>` : ''}${graphSection}${remediationSection}${vulnerabilities ? `<h4 class="detail-subheading">Avis de sécurité identifiés (${s.vulnerabilityCount})</h4><p class="vuln-hint">Regroupés par dépendance et triés par priorité indicative issue des données OSV ou du calcul CVSS v3. Les avis non qualifiés restent à examiner. Les propositions de version ne garantissent pas la suppression de toutes les failles.</p><div class="vuln-filters"><label>Rechercher un avis<input id="vuln-search" type="search" placeholder="CVE, GHSA, composant, résumé…" autocomplete="off"></label><label>Sévérité qualifiée<select id="vuln-severity"><option value="ALL">Toutes</option><option value="CRITICAL">Critique</option><option value="HIGH">Haute</option><option value="MEDIUM">Moyenne</option><option value="LOW">Basse</option><option value="UNKNOWN">Inconnue</option><option value="NONE">CVSS 0.0 (à examiner)</option></select></label></div><p class="vuln-hint" id="vuln-filter-count"></p><div id="vuln-groups">${vulnerabilities}</div>` : '<p class="vuln-hint">Aucun avis répertorié dans le périmètre interrogé. Cela ne constitue pas un certificat de sécurité.</p>'}<div id="scan-comparison" class="comparison-panel"></div><h4 class="detail-subheading">Périmètre et limites</h4>${warns}<div class="report-actions"><a href="${api}/${encodeURIComponent(s.id)}/report" download>↧ Rapport HTML / PDF</a><a href="${api}/${encodeURIComponent(s.id)}/vulnerabilities.csv" download>↧ Export CSV</a><a href="${api}/${encodeURIComponent(s.id)}/remediations.csv" download>↧ Plan de remédiation CSV</a><a href="${api}/${encodeURIComponent(s.id)}/dependencies.csv" download>↧ Graphe CSV</a><a href="${api}/${encodeURIComponent(s.id)}/osv-gaps.csv" download>↧ Dépendances non interrogées CSV</a><button type="button" id="delete-scan">Supprimer</button></div></div>`;
   if (typeof window !== 'undefined' && window.LegacyGuardAuth && !window.LegacyGuardAuth.can('ADMIN')) {
     const del=detail.querySelector('#delete-scan');if(del){del.disabled=true;del.title='Rôle administrateur requis';}
   }

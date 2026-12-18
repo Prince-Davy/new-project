@@ -17,6 +17,12 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.ExecutionException;
 
 /** Opt-in OSV querybatch + bounded detail enrichment. Sends Maven coordinates, never source code. */
 public final class OsvClient {
@@ -33,7 +39,9 @@ public final class OsvClient {
     }
     private static final int BATCH_SIZE = 100;
     private static final int MAX_COMPONENTS = 1000;
-    private static final int MAX_DETAILS = 60;
+    private static final int MAX_DETAILS = 400;
+    private static final int DETAIL_WORKERS = 4;
+    private static final long DETAILS_BUDGET_NANOS = Duration.ofSeconds(45).toNanos();
     private static final int MAX_PAGES = 4;
     private static final int MAX_RESPONSE = 1_500_000;
     private static final Pattern SAFE_ID = Pattern.compile("[A-Za-z0-9._-]{1,120}");
@@ -165,25 +173,51 @@ public final class OsvClient {
 
         List<Vulnerability> output = found;
         if (!found.isEmpty() && enrichDetails) {
-            Map<String,Map<String,Object>> cached = new HashMap<>();
-            List<Vulnerability> enriched = new ArrayList<>();
-            int errors = 0;
-            for (Vulnerability v : found) {
-                if (!cached.containsKey(v.id()) && cached.size() < MAX_DETAILS) {
-                    try {
-                        cached.put(v.id(), getDetail(v.id()));
-                    } catch (IOException | InterruptedException | IllegalArgumentException ex) {
-                        if (ex instanceof InterruptedException) Thread.currentThread().interrupt();
-                        cached.put(v.id(), Map.of());
-                    }
+            // Keep detail fetching bounded and per-scan only. An advisory shared by
+            // multiple components is fetched once; no cross-client/global cache.
+            var distinct = new LinkedHashSet<String>();
+            for (Vulnerability v : found) distinct.add(v.id());
+            ExecutorService pool = Executors.newFixedThreadPool(DETAIL_WORKERS);
+            Map<String,Future<Map<String,Object>>> lookups = new LinkedHashMap<>();
+            long deadline = System.nanoTime() + DETAILS_BUDGET_NANOS;
+            try {
+                for (String id : distinct) {
+                    if (lookups.size() >= MAX_DETAILS) break;
+                    lookups.put(id, pool.submit(() -> {
+                        try { return getDetail(id); }
+                        catch (IOException | InterruptedException | IllegalArgumentException ex) {
+                            if (ex instanceof InterruptedException) Thread.currentThread().interrupt();
+                            return Map.of();
+                        }
+                    }));
                 }
-                Map<String,Object> detail = cached.get(v.id());
-                if (detail == null || detail.isEmpty()) { enriched.add(v); errors++; continue; }
-                try { enriched.add(OsvEnrichment.enrich(v, detail)); }
-                catch (IllegalArgumentException ex) { enriched.add(v); errors++; }
+                List<Vulnerability> enriched = new ArrayList<>();
+                int errors = 0;
+                for (Vulnerability v : found) {
+                    Map<String,Object> detail = Map.of();
+                    Future<Map<String,Object>> task = lookups.get(v.id());
+                    if (task != null && !Thread.currentThread().isInterrupted()) {
+                        try {
+                            long remaining = deadline - System.nanoTime();
+                            if (remaining > 0) detail = task.get(remaining, TimeUnit.NANOSECONDS);
+                        } catch (InterruptedException ex) {
+                            Thread.currentThread().interrupt();
+                        } catch (TimeoutException | ExecutionException ex) {
+                            // Fail closed: preserve the advisory ID; no fabricated details.
+                        }
+                    }
+                    if (detail.isEmpty()) { enriched.add(v); errors++; continue; }
+                    try { enriched.add(OsvEnrichment.enrich(v, detail)); }
+                    catch (IllegalArgumentException ex) { enriched.add(v); errors++; }
+                }
+                if (errors > 0) warning(warnings, errors
+                        + " findings could not be enriched with OSV detail metadata"
+                        + " (max " + MAX_DETAILS + " distinct advisories, 45s budget, 4 workers)");
+                output = enriched;
+            } finally {
+                for (Future<?> task : lookups.values()) task.cancel(true);
+                pool.shutdownNow();
             }
-            if (errors > 0) warning(warnings, errors + " findings could not be enriched with OSV detail metadata (limit " + MAX_DETAILS + " distinct advisories)");
-            output = enriched;
         }
         List<QueryGap> gaps = new ArrayList<>();
         int checked = 0;

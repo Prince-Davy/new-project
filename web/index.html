@@ -24,7 +24,7 @@
       </nav>
       <div class="sidebar-bottom">
         <div class="security-box"><span class="shield">◈</span><strong>Confidentialité locale</strong><p>Les SBOM restent sur cet ordinateur. Le contrôle OSV en ligne transmet uniquement les coordonnées des dépendances.</p></div>
-        <div class="sidebar-footer"><div class="avatar">LG</div><div><b>LegacyGuard MVP</b><small>Version 1.7.0 · local</small></div><button type="button" class="logout-button" id="logout-local">Quitter</button></div>
+        <div class="sidebar-footer"><div class="avatar">LG</div><div><b>LegacyGuard</b><small>Application locale</small></div><button type="button" class="logout-button" id="logout-local">Quitter</button></div>
       </div>
     </aside>
     <main class="main" id="main">
@@ -36,12 +36,12 @@
       <section class="metric-grid" aria-label="Indicateurs">
         <div class="metric-card"><div class="metric-head"><span>Applications distinctes</span><span class="metric-symbol violet">▦</span></div><div class="metric-number" id="m-apps">0</div><div class="metric-caption">Par nom de projet, sans doublons historiques</div></div>
         <div class="metric-card"><div class="metric-head"><span>Composants inventoriés</span><span class="metric-symbol blue">⬡</span></div><div class="metric-number" id="m-deps">0</div><div class="metric-caption">Dernier inventaire de chaque application</div></div>
-        <div class="metric-card"><div class="metric-head"><span>Avis OSV distincts</span><span class="metric-symbol orange">◇</span></div><div class="metric-number" id="m-vulns">0</div><div class="metric-caption">Historique vérifié, dédupliqué par application et composant</div></div>
-        <div class="metric-card"><div class="metric-head"><span>Scans OSV vérifiés</span><span class="metric-symbol green">✓</span></div><div class="metric-number" id="m-checked">0</div><div class="metric-caption">Nombre de contrôles, doublons historiques inclus</div></div>
+        <div class="metric-card"><div class="metric-head"><span>Avis OSV identifiés</span><span class="metric-symbol orange">◇</span></div><div class="metric-number" id="m-vulns">0</div><div class="metric-caption">Historique des contrôles complets et partiels, dédupliqué par application et composant</div></div>
+        <div class="metric-card"><div class="metric-head"><span>Analyses OSV réalisées</span><span class="metric-symbol green">✓</span></div><div class="metric-number" id="m-checked">0</div><div class="metric-caption" id="m-scan-breakdown">0 complètes · 0 partielles</div></div>
       </section>
-      <p class="metric-note">Les applications et composants utilisent le dernier rapport par nom de projet ; les avis distincts proviennent de <strong>l'historique</strong> des scans OSV vérifiés. Ces chiffres ne certifient pas que les failles sont encore présentes ni corrigées.</p>
+      <p class="metric-note">Les applications et composants utilisent le dernier rapport par projet. Les avis proviennent de l'<strong>historique des contrôles OSV complets ou partiels</strong> : les résultats partiels peuvent contenir des alertes valides mais restent incomplets. Aucun chiffre ne certifie que les failles sont encore présentes ou corrigées.</p>
       <section class="panel evidence-review-panel" id="evidence-review-panel" aria-label="Vérification locale des preuves publiques">
-        <div class="panel-title"><div><span class="eyebrow dark">VALIDATION DES CORRECTIONS · MODULE V1.0</span><h3>Examiner les preuves du pipeline</h3></div><span class="panel-count">Lecture seule</span></div>
+        <div class="panel-title"><div><span class="eyebrow dark">VÉRIFICATION DES PREUVES</span><h3>Examiner les preuves du pipeline</h3></div><span class="panel-count">Lecture seule</span></div>
         <div class="evidence-review-body">
           <p>Importez une archive ZIP <code>petclinic-v09-audit-bundle</code> et son <strong>empreinte SHA-256 du manifeste obtenue indépendamment</strong> dans les logs de GitHub Actions. LegacyGuard vérifie les fichiers, les tests, les deux SBOM et les preuves Docker. <strong>Il ne lance aucun build.</strong></p>
           <div class="evidence-fields">
@@ -59,7 +59,7 @@
         <div class="panel scan-list"><div class="panel-title"><div><span class="eyebrow dark">VOS PROJETS</span><h3>Analyses récentes</h3></div><span class="panel-count" id="scan-count">0 rapports</span></div><div class="table-wrap"><table><thead><tr><th>Application</th><th>Dépendances</th><th>OSV</th><th>État</th><th>Date</th><th></th></tr></thead><tbody id="scans-body"><tr><td colspan="6"><div class="empty-table">Aucune analyse. Importez un SBOM ou chargez la démo.</div></td></tr></tbody></table></div></div>
         <div class="panel detail-panel" id="detail-panel"><div class="panel-title"><div><span class="eyebrow dark">DÉTAIL DE L’ANALYSE</span><h3>Détail du rapport</h3></div></div><div class="detail-empty"><div class="empty-icon">⬡</div><h4>Aucun rapport sélectionné</h4><p>Choisissez une analyse pour afficher son état, ses recommandations et son inventaire.</p></div></div>
       </section>
-      <footer class="footnote"><span>© 2026 LegacyGuard · MVP local</span><span>Un résultat sans alerte ne vaut pas certification de sécurité.</span></footer>
+      <footer class="footnote"><span>© 2026 LegacyGuard · application locale</span><span>Un résultat sans alerte ne vaut pas certification de sécurité.</span></footer>
     </main>
   </div>
   <dialog id="scan-dialog" class="scan-dialog"><form method="dialog" id="upload-form"><div class="dialog-header"><div><span class="eyebrow dark">NOUVELLE ANALYSE</span><h2>Nouvelle analyse</h2><p>Chargez un inventaire de dépendances au format CycloneDX JSON.</p></div><button class="close-dialog" type="button" id="dialog-close" aria-label="Fermer">×</button></div><div class="drop-zone" id="drop-zone"><div class="upload-icon">⇧</div><strong>Déposez un fichier .json ici</strong><span>ou cliquez pour sélectionner un SBOM CycloneDX</span><input id="sbom-file" type="file" accept=".json,application/json" required></div><div id="file-name" class="file-name"></div><label class="online-option"><input id="online-check" type="checkbox"><span><b>Rechercher les vulnérabilités connues avec OSV.dev</b><small>Envoie les noms et versions des dépendances à OSV.dev. Nécessite Internet.</small></span></label><div class="dialog-actions"><button type="button" class="secondary" id="dialog-cancel">Annuler</button><button class="primary" id="submit-scan" type="submit">Analyser le SBOM ↗</button></div></form></dialog>

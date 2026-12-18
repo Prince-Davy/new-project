@@ -529,6 +529,75 @@ public final class Tests {
                         "printable report should identify the computed CVSS base");
             } finally { mock.stop(0); }
         });
+        test("Client pilot: 70 OSV advisories are enriched within a bounded local network budget", () -> {
+            var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+            var handlers = java.util.concurrent.Executors.newFixedThreadPool(6);
+            server.setExecutor(handlers);
+            var requestedDetails = new java.util.concurrent.atomic.AtomicInteger();
+            server.createContext("/v1/querybatch", exchange -> {
+                var queries = Json.array(Json.object(Json.parse(new String(
+                        exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8))).get("queries"));
+                var results = new java.util.ArrayList<Object>();
+                for (int i = 0; i < queries.size(); i++) {
+                    var advisories = new java.util.ArrayList<Object>();
+                    if (i == 0) for (int n = 0; n < 70; n++)
+                        advisories.add(Map.of("id", "GHSA-pilot-" + n));
+                    results.add(i == 0 ? Map.of("vulns", advisories) : Map.of());
+                }
+                byte[] bytes = Json.stringify(Map.of("results",results)).getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, bytes.length);
+                exchange.getResponseBody().write(bytes);
+                exchange.close();
+            });
+            server.createContext("/v1/vulns/", exchange -> {
+                requestedDetails.incrementAndGet();
+                String id = exchange.getRequestURI().getPath().substring("/v1/vulns/".length());
+                var record = Map.of("id",id,"summary","Review known affected Maven dependency",
+                        "affected",java.util.List.of(Map.of("package",Map.of(
+                                "ecosystem","Maven","name","org.springframework.boot:spring-boot"))));
+                byte[] bytes = Json.stringify(record).getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, bytes.length);
+                exchange.getResponseBody().write(bytes);
+                exchange.close();
+            });
+            server.start();
+            try {
+                var scan = new ScanEngine(new SbomParser(),
+                        new OsvClient(URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/v1/querybatch")))
+                        .scan(sample, true);
+                ok(scan.status().equals("CHECKED"),"70 complete OSV details must not be limited by old 60-item cap");
+                ok(scan.vulnerabilities().size() == 70,"all 70 advisory IDs must be preserved");
+                ok(scan.vulnerabilities().stream().allMatch(v -> v.enriched() && !v.summary().isBlank()),
+                        "70 advisory details should be fetched and enriched");
+                ok(requestedDetails.get() == 70,"exactly one detail call per distinct advisory expected");
+                ok(HtmlReport.render(scan).contains("Priorités opérationnelles"),
+                        "customer-facing report must lead with short decisions");
+            } finally { server.stop(0); handlers.shutdownNow(); }
+        });
+        test("Pilot remediation: report an unverified common OSV fix-event threshold only with sufficient metadata", () -> {
+            var v1 = new com.legacyguard.ScanModel.Vulnerability("GHSA-pilot-a","g:lib","1.0",
+                    "https://osv.dev/vulnerability/GHSA-pilot-a","",java.util.List.of(),
+                    "HIGH","OSV","",java.util.List.of("1.2","1.5"),"",true,false);
+            var v2 = new com.legacyguard.ScanModel.Vulnerability("GHSA-pilot-b","g:lib","1.0",
+                    "https://osv.dev/vulnerability/GHSA-pilot-b","",java.util.List.of(),
+                    "MEDIUM","OSV","",java.util.List.of("1.4"),"",true,false);
+            var scan = new Scan("123","pilot","2026-12-18T00:00:00Z","CHECKED",30,
+                    "","",java.util.List.of(),java.util.List.of(v1,v2),java.util.List.of(),
+                    java.util.List.of());
+            var plan = Json.object(Json.array(RemediationPlanner.forScan(scan).get("plans")).get(0));
+            ok("1.4".equals(plan.get("minimumCommonCandidate")),"earliest common numeric fixed bound should be 1.4");
+            ok("FIX_EVENTS_ONLY_NOT_VERIFIED".equals(plan.get("minimumCommonCandidateStatus")),
+                    "lower bound is not a validated remediation");
+            ok(ReportExports.remediationsCsv(scan).contains("Borne commune fixed OSV non validee"),
+                    "client worksheet must preserve this limitation");
+            var uncertain = new Scan("124","pilot","2026-12-18T00:00:00Z","CHECKED",30,
+                    "","",java.util.List.of(),java.util.List.of(v1,
+                    new com.legacyguard.ScanModel.Vulnerability("GHSA-no-versions","g:lib","1.0",
+                    "https://osv.dev/vulnerability/GHSA-no-versions")),java.util.List.of(),java.util.List.of());
+            var unqualified = Json.object(Json.array(RemediationPlanner.forScan(uncertain).get("plans")).get(0));
+            ok("".equals(unqualified.get("minimumCommonCandidate")),
+                    "never invent common versions when even one advisory is not enriched");
+        });
         test("OSV detail failure marked PARTIAL, never misleadingly verified", () -> {
             var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
             server.createContext("/v1/querybatch", exchange -> {

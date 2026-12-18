@@ -64,7 +64,7 @@
     }
   });
   function reconciliationSummary(audit) {
-    if (!audit) return 'Réconciliation V1.5 indisponible pour ce diagnostic historique : réimporter les preuves Maven.';
+    if (!audit) return 'Comparaison Maven/SBOM indisponible pour ce diagnostic historique : réimporter les preuves Maven.';
     const s = audit.summary || {};
     const n = value => Number.isSafeInteger(value) && value >= 0 ? value : 0;
     return 'Dépendances Maven résolues : ' + n(s.resolvedTreeEntries)
@@ -77,7 +77,7 @@
   function renderReconciliation(panel, audit) {
     const area = document.createElement('section');
     area.className = 'maven-inventory-v15';
-    area.append(text('h4','Concordance de l’inventaire Maven ↔ SBOM · V1.5', 'detail-subheading'));
+    area.append(text('h4','Concordance de l’inventaire Maven ↔ SBOM', 'detail-subheading'));
     if (!audit || !audit.summary) {
       area.append(text('p', reconciliationSummary(null), 'vuln-hint'));
       panel.append(area);
@@ -155,7 +155,7 @@
     const trace=data.importTrace;
     if (trace && typeof trace==='object') {
       const t=document.createElement('section');t.className='maven-import-trace';
-      t.append(text('h4','Traçabilité des artefacts importés · V1.6', 'detail-subheading'));
+      t.append(text('h4','Traçabilité des fichiers importés', 'detail-subheading'));
       t.append(text('p','Arbre Maven : '+(trace.mavenRoot || 'inconnu')+' @ '+(trace.mavenRootVersion || '?')+
         ' · Projet SBOM : '+(trace.scanProject || 'inconnu')+'.','vuln-hint'));
       t.append(text('p','Empreinte SHA-256 du contenu JSON reçu : '+(trace.dependencyTreeContentSha256 || 'indisponible')+
@@ -188,7 +188,7 @@
       section=document.createElement('section');
       section.id=sectionId;
       section.className='maven-evidence-panel';
-      section.innerHTML=`<h4 class="detail-subheading">Diagnostic Maven V0.6 / V1.5 / V1.6</h4>
+      section.innerHTML=`<h4 class="detail-subheading">Comparaison avec les dépendances Maven</h4>
         <p class="vuln-hint">Importez des sorties Maven générées depuis le même projet, module et profil que le SBOM. Aucun plugin Maven n'est exécuté par LegacyGuard. Les informations sont locales et ne prouvent pas la compatibilité des correctifs.</p>
         <label class="maven-file-label">Arbre résolu (JSON Maven requis) <input type="file" class="maven-tree-file" accept=".json,application/json"></label>
         <p class="vuln-hint">Utilisez <code>samples/maven-demo-tree.json</code> (projet graph-demo) ou <code>target/dependency-tree.json</code> généré par Maven. Ne sélectionnez pas le SBOM CycloneDX ici.</p>
