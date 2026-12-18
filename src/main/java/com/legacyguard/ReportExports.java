@@ -9,8 +9,8 @@ public final class ReportExports {
     private ReportExports() {}
 
     public static String vulnerabilitiesCsv(Scan scan) {
-        StringBuilder csv = new StringBuilder("\uFEFFOSV ID,Composant,Version,Sévérité (déclarée ou CVSS v3 calculée),Source sévérité,Score de base CVSS v3 calculé,Vecteur CVSS,Priorité indicative,CVE / Alias,CISA KEV,CVE figurant dans KEV,Versions fixes citées,Description,Statut enrichissement,URL OSV\r\n");
-        for (Vulnerability v : KevPriority.kevFirst(scan.vulnerabilities(), scan.kevEvidence())) {
+        StringBuilder csv = new StringBuilder("\uFEFFOSV ID,Composant,Version,Sévérité (déclarée ou CVSS v3 calculée),Source sévérité,Score de base CVSS v3 calculé,Vecteur CVSS,Priorité indicative,CVE / Alias,CISA KEV,CVE figurant dans KEV,EPSS 30 jours (FIRST),Percentile EPSS,Versions fixes citées,Description,Statut enrichissement,URL OSV\r\n");
+        for (Vulnerability v : KevPriority.exploitFirst(scan.vulnerabilities(), scan.kevEvidence(), scan.epssEvidence())) {
             String cvssBase = CvssV3.assess(v.cvssVector()).map(s -> String.valueOf(s.base())).orElse("");
             String listedCve = "";
             boolean cveKnown = false;
@@ -29,9 +29,13 @@ public final class ReportExports {
             String kevLabel = !scan.kevEvidence().available() ? "NON_EVALUE"
                     : !cveKnown ? "ALIAS_CVE_INDISPONIBLE"
                     : listedCve.isEmpty() ? "NON_LISTE_DANS_L_INSTANTANE" : "EXPLOITATION_OBSERVEE_CISA";
+            var epssScore = KevPriority.epss(v, scan.epssEvidence());
+            String epssCell = !scan.epssEvidence().available() ? "NON_EVALUE"
+                    : epssScore.map(e -> String.format(java.util.Locale.ROOT, "%.5f", e.epss())).orElse("SANS_SCORE");
+            String epssPercentile = epssScore.map(e -> String.format(java.util.Locale.ROOT, "%.5f", e.percentile())).orElse("");
             String[] fields = {v.id(), v.component(), v.version(), v.severity(), v.severitySource(),
                     cvssBase, v.cvssVector(), v.triage(), String.join("; ", v.aliases()),
-                    kevLabel, listedCve, String.join("; ", v.fixedVersions()), v.summary(),
+                    kevLabel, listedCve, epssCell, epssPercentile, String.join("; ", v.fixedVersions()), v.summary(),
                     v.enriched() ? "Détaillé" : "Identifiant seul", v.sourceUrl()};
             for (int i = 0; i < fields.length; i++) {
                 if (i > 0) csv.append(',');

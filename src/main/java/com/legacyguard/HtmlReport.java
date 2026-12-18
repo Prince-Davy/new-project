@@ -26,9 +26,16 @@ public final class HtmlReport {
         return "";
     }
 
+    /** French percentage with one decimal, e.g. 0.97123 -> "97,1 %". */
+    static String percent(double value) {
+        return String.format(java.util.Locale.FRANCE, "%.1f %%", value * 100);
+    }
+
     private static List<String> executiveActions(Scan scan) {
         List<String> actions = new ArrayList<>();
         actions.addAll(KevPriority.summaryLines(scan.vulnerabilities(), scan.kevEvidence()));
+        KevPriority.epssSummaryLine(scan.vulnerabilities(), scan.kevEvidence(), scan.epssEvidence())
+                .ifPresent(actions::add);
         long severe = scan.vulnerabilities().stream().filter(v -> !v.withdrawn()
                 && ("P0".equals(v.triage()) || "P1".equals(v.triage()))).count();
         long unknown = scan.vulnerabilities().stream().filter(v -> !v.enriched() || v.withdrawn()
@@ -91,6 +98,12 @@ public final class HtmlReport {
         } else b.append("<p><strong>CISA KEV : non évalué.</strong> ");
         b.append("Une inscription KEV indique une exploitation observée dans la nature, pas nécessairement "
                 + "une exploitation actuelle de cette application. Une absence de correspondance ne garantit pas l'absence d'exploitation.</p>");
+        if (scan.epssEvidence().available()) {
+            b.append("<p><strong>EPSS (FIRST) :</strong> scores du ").append(escape(scan.epssEvidence().scoreDate()))
+                    .append(" pour ").append(scan.epssEvidence().scores().size()).append(" CVE. ");
+        } else b.append("<p><strong>EPSS : non évalué.</strong> ");
+        b.append("EPSS estime la probabilité d'une activité d'exploitation d'une CVE sur Internet dans les 30 prochains jours ; "
+                + "ce n'est pas un score de risque propre à cette application. Une CVE sans score n'est pas « à faible risque ».</p>");
         b.append("<h2>Couverture de la recherche OSV</h2>");
         var coverage = scan.osvCoverage();
         if (coverage.available()) {
@@ -167,7 +180,7 @@ public final class HtmlReport {
         for (String warning : scan.warnings()) b.append("<div class='notice'>").append(escape(warning)).append("</div>");
         b.append("<div class='notice'>Les étiquettes P0–P3 découlent d'une sévérité déclarée ou d'un score de BASE CVSS v3 calculé depuis un vecteur OSV complet. Elles ne mesurent pas l'exploitabilité ni le risque propre à votre application. Les avis UNKNOWN / NONE, fiches retirées et métadonnées manquantes doivent être examinés. Une version 'fixed' citée par OSV reste un candidat à tester ; ce document n'est ni un pentest ni une attestation réglementaire.</div>")
                 .append("<h2>Avis de sécurité — pistes de correction</h2><table><thead><tr><th>OSV / CVE</th><th>Dépendance</th><th>Source / priorité</th><th>Versions 'fixed' citées</th><th>Résumé source</th></tr></thead><tbody>");
-        scan.vulnerabilities().stream().sorted(Comparator.comparingInt((Vulnerability v) -> KevPriority.isKev(v, scan.kevEvidence()) ? 0 : 1).thenComparingInt(v -> order(v.triage())).thenComparing(Vulnerability::component)).forEach(v -> {
+        scan.vulnerabilities().stream().sorted(KevPriority.exploitOrder(scan.kevEvidence(), scan.epssEvidence(), Comparator.comparingInt((Vulnerability v) -> order(v.triage())).thenComparing(Vulnerability::component))).forEach(v -> {
             b.append("<tr><td>").append(escape(v.id()));
             if (!kevCve(v, scan).isBlank())
                 b.append("<small class='kev'>CISA KEV · Exploitation observée : ")
@@ -176,6 +189,9 @@ public final class HtmlReport {
             b.append("</td><td>").append(escape(v.component())).append("<small>@ ").append(escape(v.version())).append("</small></td>")
                     .append("<td class='priority'>").append(escape(v.severity())).append(" / ").append(escape(v.triage()))
                     .append("<small>").append(escape(v.severitySource())).append("</small>");
+            KevPriority.epss(v, scan.epssEvidence()).ifPresent(score ->
+                    b.append("<small>EPSS : ").append(percent(score.epss())).append(" · percentile ")
+                            .append(percent(score.percentile())).append("</small>"));
             CvssV3.assess(v.cvssVector()).ifPresent(cvss ->
                     b.append("<small>Base CVSS v").append(escape(cvss.version())).append(" : ")
                             .append(cvss.base()).append("/10 (calculée depuis le vecteur OSV, pas un score de risque)</small>"));

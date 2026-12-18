@@ -8,9 +8,19 @@
 
 Lorsqu'une recherche OSV en ligne retourne une CVE (comme identifiant ou alias d'un avis GHSA), LegacyGuard peut la rapprocher du **catalogue CISA Known Exploited Vulnerabilities**. Le flux JSON CISA public est téléchargé sans transmettre de SBOM, de code ni de nom de dépendance ; le fichier est mis en cache sur ce poste pendant **24 heures** dans `data/kev-catalog-cache.json` (ou à côté du répertoire défini par `LEGACYGUARD_DATA_DIR`). Les CVE listées sont distinguées en tête du rapport et dans le CSV.
 
-**Limites à préserver :** « CISA KEV » signifie qu'une exploitation a été **observée dans la nature** ; cela ne prouve pas une exploitation de l'application analysée ni une attaque actuellement en cours. Un avis GHSA sans alias CVE, une fiche OSV non enrichie, un scan hors ligne, une source CISA indisponible ou un cache expiré ne peuvent pas produire un faux résultat négatif. L'état KEV est indépendant de la couverture et du statut OSV ; les anciens rapports restent non évalués. Aucune réécriture automatique du `pom.xml` n'est réalisée. Cette étape **ne calcule pas encore EPSS**.
+**Limites à préserver :** « CISA KEV » signifie qu'une exploitation a été **observée dans la nature** ; cela ne prouve pas une exploitation de l'application analysée ni une attaque actuellement en cours. Un avis GHSA sans alias CVE, une fiche OSV non enrichie, un scan hors ligne, une source CISA indisponible ou un cache expiré ne peuvent pas produire un faux résultat négatif. L'état KEV est indépendant de la couverture et du statut OSV ; les anciens rapports restent non évalués. Aucune réécriture automatique du `pom.xml` n'est réalisée.
 
 Sources : [catalogue CISA](https://www.cisa.gov/known-exploited-vulnerabilities-catalog), [flux officiel](https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json), [schéma CISA publié](https://github.com/cisagov/kev-data/blob/develop/known_exploited_vulnerabilities_schema.json).
+
+## Probabilité d'exploitation EPSS (FIRST)
+
+Après KEV, LegacyGuard interroge l'API publique **EPSS de FIRST** pour les CVE trouvées par OSV. Seuls les identifiants CVE sont envoyés (aucun SBOM, nom de dépendance ni code), par lots de 100 CVE au plus et de 2 000 caractères au plus pour le paramètre `cve`, comme l'exige l'API. Les scores sont gardés en mémoire 24 heures.
+
+**Ordre de priorité :** CISA KEV, puis EPSS ≥ 10 % (probabilité estimée d'activité d'exploitation sous 30 jours), puis la gravité. Le seuil de 10 % est indicatif. Le rapport, l'écran et le CSV (colonnes « EPSS 30 jours (FIRST) » et « Percentile EPSS ») affichent le score.
+
+**Limites :** EPSS est une estimation sur Internet, pas un score de risque propre à l'application analysée. Une CVE sans score publié est marquée `SANS_SCORE`, jamais « faible ». Si une requête échoue, EPSS est entièrement « non évalué » pour ce scan (aucun résultat partiel). Les anciens rapports restent non évalués.
+
+Source : [API EPSS de FIRST](https://api.first.org/epss), [modèle EPSS](https://www.first.org/epss/).
 
 ## Préparation du pilote B2B — corrections de lisibilité et d'exhaustivité
 

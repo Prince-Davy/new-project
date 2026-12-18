@@ -227,17 +227,81 @@ public final class ScanModel {
         }
     }
 
+    /** FIRST EPSS estimate for one CVE: probability of exploitation activity in the next 30 days. */
+    public record EpssScore(double epss, double percentile) {
+        public EpssScore {
+            if (!(epss >= 0 && epss <= 1) || !(percentile >= 0 && percentile <= 1))
+                throw new IllegalArgumentException("EPSS values must be within [0, 1]");
+        }
+    }
+
+    /** Snapshot of FIRST EPSS scores at scan time. Unavailable means "not evaluated", never "low risk".
+     * A CVE absent from {@code scores} has no published EPSS score in this snapshot. */
+    public record EpssEvidence(boolean available, String fetchedAt, String scoreDate,
+                               Map<String,EpssScore> scores) {
+        public EpssEvidence {
+            scores = Map.copyOf(scores);
+            if (!available && (!fetchedAt.isBlank() || !scoreDate.isBlank() || !scores.isEmpty()))
+                throw new IllegalArgumentException("Unverified EPSS must not carry scores");
+            if (scores.size() > 5_000) throw new IllegalArgumentException("Too many EPSS scores");
+        }
+        public static EpssEvidence unavailable() { return new EpssEvidence(false, "", "", Map.of()); }
+        public Map<String,Object> toMap() {
+            Map<String,Object> stored = new LinkedHashMap<>();
+            for (var entry : new java.util.TreeMap<>(scores).entrySet())
+                stored.put(entry.getKey(), Map.of("epss", entry.getValue().epss(),
+                        "percentile", entry.getValue().percentile()));
+            return Map.of("available", available, "fetchedAt", fetchedAt,
+                    "scoreDate", scoreDate, "scores", stored);
+        }
+        public static EpssEvidence fromMap(Object input) {
+            if (!(input instanceof Map<?,?> raw) || !Boolean.TRUE.equals(raw.get("available")))
+                return unavailable(); // Scans made before EPSS support were never evaluated.
+            try {
+                String fetchedAt = Json.string(raw.get("fetchedAt"));
+                String scoreDate = Json.string(raw.get("scoreDate"));
+                java.time.Instant.parse(fetchedAt);
+                java.time.LocalDate.parse(scoreDate);
+                Map<String,Object> stored = Json.object(raw.get("scores"));
+                if (stored.size() > 5_000) return unavailable();
+                Map<String,EpssScore> scores = new LinkedHashMap<>();
+                for (var entry : stored.entrySet()) {
+                    if (!entry.getKey().matches("CVE-[0-9]{4}-[0-9]{4,19}")) return unavailable();
+                    Map<String,Object> value = Json.object(entry.getValue());
+                    if (!(value.get("epss") instanceof Number e) || !(value.get("percentile") instanceof Number pct))
+                        return unavailable();
+                    scores.put(entry.getKey(), new EpssScore(e.doubleValue(), pct.doubleValue()));
+                }
+                return new EpssEvidence(true, fetchedAt, scoreDate, scores);
+            } catch (RuntimeException ex) {
+                return unavailable(); // Invalid optional evidence never hides a historical report.
+            }
+        }
+    }
+
     public record Scan(String id, String project, String createdAt, String status, Integer riskScore,
                        String springBootVersion, String javaVersion,
                        List<Component> components, List<Vulnerability> vulnerabilities,
                        List<String> recommendations, List<String> warnings,
                        DependencyGraph.Data graph, OsvCoverage osvCoverage, OsvDiagnostics osvDiagnostics,
-                       KevEvidence kevEvidence) {
+                       KevEvidence kevEvidence, EpssEvidence epssEvidence) {
         public Scan {
             graph = graph == null ? DependencyGraph.Data.empty() : graph;
             osvCoverage = osvCoverage == null ? OsvCoverage.unavailable() : osvCoverage;
             osvDiagnostics = osvDiagnostics == null ? OsvDiagnostics.unavailable() : osvDiagnostics;
             kevEvidence = kevEvidence == null ? KevEvidence.unavailable() : kevEvidence;
+            epssEvidence = epssEvidence == null ? EpssEvidence.unavailable() : epssEvidence;
+        }
+        /** Keeps the KEV-aware constructor signature for callers that do not evaluate EPSS. */
+        public Scan(String id, String project, String createdAt, String status, Integer riskScore,
+                    String springBootVersion, String javaVersion,
+                    List<Component> components, List<Vulnerability> vulnerabilities,
+                    List<String> recommendations, List<String> warnings,
+                    DependencyGraph.Data graph, OsvCoverage osvCoverage, OsvDiagnostics osvDiagnostics,
+                    KevEvidence kevEvidence) {
+            this(id, project, createdAt, status, riskScore, springBootVersion, javaVersion,
+                    components, vulnerabilities, recommendations, warnings, graph, osvCoverage,
+                    osvDiagnostics, kevEvidence, EpssEvidence.unavailable());
         }
         /** Keeps the existing constructor signature for OSV-aware callers and historical tests. */
         public Scan(String id, String project, String createdAt, String status, Integer riskScore,
@@ -285,6 +349,7 @@ public final class ScanModel {
             data.put("recommendations", recommendations); data.put("warnings", warnings);
             data.put("osvCoverage", osvCoverage.toMap());
             data.put("kevEvidence", kevEvidence.toMap());
+            data.put("epssEvidence", epssEvidence.toMap());
             if (includeComponents) {
                 data.put("migrationPlan", MigrationPlanner.forScan(this));
                 data.put("remediationPlan", RemediationPlanner.forScan(this));
@@ -318,7 +383,8 @@ public final class ScanModel {
                     Json.string(data.get("springBootVersion")), Json.string(data.get("javaVersion")),
                     List.copyOf(cs), List.copyOf(vs), List.copyOf(recs), List.copyOf(warns),
                     DependencyGraph.Data.fromMap(data.get("dependencyGraph")),
-                    coverage, diagnostics, KevEvidence.fromMap(data.get("kevEvidence")));
+                    coverage, diagnostics, KevEvidence.fromMap(data.get("kevEvidence")),
+                    EpssEvidence.fromMap(data.get("epssEvidence")));
         }
     }
 }

@@ -1,5 +1,7 @@
 package com.legacyguard;
 
+import com.legacyguard.ScanModel.EpssEvidence;
+import com.legacyguard.ScanModel.EpssScore;
 import com.legacyguard.ScanModel.KevEvidence;
 import com.legacyguard.ScanModel.Vulnerability;
 import java.util.ArrayList;
@@ -9,10 +11,12 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
-/** Groups CISA KEV matches per component so that every exploited component reaches the summary.
- * Ordering is deterministic: highest calculated CVSS base first, then component name. */
+/** Exploitation signals used to order findings: CISA KEV (observed exploitation) first,
+ * then FIRST EPSS at or above {@link #EPSS_ATTENTION}, then the existing severity triage.
+ * KEV groups are deterministic: highest calculated CVSS base first, then component name. */
 public final class KevPriority {
     /** Number of KEV components named in the executive summary before an overflow line. */
     public static final int MAX_SUMMARY_LINES = 3;
@@ -85,6 +89,75 @@ public final class KevPriority {
             lines.add("CISA KEV : " + hidden + (hidden == 1 ? " autre composant" : " autres composants")
                     + " avec exploitation observée ; voir le détail des avis.");
         return List.copyOf(lines);
+    }
+
+    /** Indicative EPSS threshold (10 % probability of exploitation activity within 30 days). */
+    public static final double EPSS_ATTENTION = 0.10;
+
+    /** Highest EPSS score among the advisory's CVE identifiers, when the snapshot has one. */
+    public static Optional<EpssScore> epss(Vulnerability advisory, EpssEvidence evidence) {
+        if (advisory.withdrawn() || !evidence.available()) return Optional.empty();
+        List<String> ids = new ArrayList<>();
+        ids.add(advisory.id());
+        ids.addAll(advisory.aliases());
+        EpssScore best = null;
+        for (String raw : ids) {
+            EpssScore score = evidence.scores().get(raw == null ? "" : raw.trim().toUpperCase(Locale.ROOT));
+            if (score != null && (best == null || score.epss() > best.epss())) best = score;
+        }
+        return Optional.ofNullable(best);
+    }
+
+    private static double epssValue(Vulnerability advisory, EpssEvidence evidence) {
+        return epss(advisory, evidence).map(EpssScore::epss).orElse(-1.0);
+    }
+
+    /** 0 = CISA KEV, 1 = EPSS at or above the attention threshold, 2 = everything else. */
+    public static int exploitTier(Vulnerability advisory, KevEvidence kev, EpssEvidence epss) {
+        if (isKev(advisory, kev)) return 0;
+        return epssValue(advisory, epss) >= EPSS_ATTENTION ? 1 : 2;
+    }
+
+    /** Ordering for tables and exports: exploitation tier, then the caller's order, then EPSS descending. */
+    public static Comparator<Vulnerability> exploitOrder(KevEvidence kev, EpssEvidence epss,
+                                                         Comparator<Vulnerability> then) {
+        return Comparator.comparingInt((Vulnerability v) -> exploitTier(v, kev, epss))
+                .thenComparing(then)
+                .thenComparing(Comparator.comparingDouble((Vulnerability v) -> epssValue(v, epss)).reversed());
+    }
+
+    /** Stable order for exports: KEV, then EPSS ≥ threshold (highest first), then the original order. */
+    public static List<Vulnerability> exploitFirst(List<Vulnerability> advisories, KevEvidence kev, EpssEvidence epss) {
+        List<Vulnerability> copy = new ArrayList<>(advisories);
+        copy.sort(Comparator.comparingInt((Vulnerability v) -> exploitTier(v, kev, epss))
+                .thenComparing((a, b) -> exploitTier(a, kev, epss) == 1
+                        ? Double.compare(epssValue(b, epss), epssValue(a, epss)) : 0));
+        return List.copyOf(copy);
+    }
+
+    private static String shortName(String component) {
+        int colon = component.lastIndexOf(':');
+        return colon >= 0 ? component.substring(colon + 1) : component;
+    }
+
+    /** One summary line for non-KEV advisories with EPSS at or above the threshold, or none. */
+    public static Optional<String> epssSummaryLine(List<Vulnerability> advisories, KevEvidence kev, EpssEvidence epss) {
+        Map<String, Double> components = new LinkedHashMap<>();
+        int count = 0;
+        for (Vulnerability v : advisories) {
+            if (exploitTier(v, kev, epss) != 1) continue;
+            count++;
+            components.merge(shortName(v.component()) + " " + v.version(), epssValue(v, epss), Math::max);
+        }
+        if (count == 0) return Optional.empty();
+        List<String> names = components.entrySet().stream()
+                .sorted(Map.Entry.<String, Double>comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey()))
+                .map(Map.Entry::getKey).toList();
+        String listed = String.join(", ", names.subList(0, Math.min(3, names.size())))
+                + (names.size() > 3 ? " (+" + (names.size() - 3) + ")" : "");
+        return Optional.of("EPSS ≥ 10 % : " + count + " avis"
+                + " hors KEV avec une probabilité élevée d'exploitation sous 30 jours (" + listed
+                + ") ; à traiter juste après les failles KEV.");
     }
 
     /** Stable order for tables and exports: KEV-listed advisories first, existing order otherwise. */
