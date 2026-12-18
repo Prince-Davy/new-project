@@ -120,6 +120,8 @@ public final class KevClientTests {
             ok(scan.status().equals("CHECKED"), "CISA KEV must not change OSV completeness semantics");
             ok(HtmlReport.render(scan).contains("CISA KEV · Exploitation observée"),
                     "printable client report must show recognized KEV finding");
+            ok(ReportExports.vulnerabilitiesCsv(scan).contains("EXPLOITATION_OBSERVEE_CISA"),
+                    "CSV export must include the observed CISA signal");
             var persisted = Scan.fromMap(scan.toMap(true));
             ok(persisted.kevEvidence().equals(scan.kevEvidence()), "KEV evidence survives scan persistence");
             var old = new java.util.LinkedHashMap<String,Object>(scan.toMap(true));
