@@ -105,7 +105,7 @@ test('V1.5 explains bidirectional Maven/SBOM inventory gaps without security cla
 
 test('V1.5 old Maven evidence remains readable without fabricated reconciliation',async()=>{
   const r=await renderMavenReconciliationFixture(undefined);
-  assert.match(r.text,/Réconciliation V1.5 indisponible pour ce diagnostic historique/);
+  assert.match(r.text,/Comparaison Maven/SBOM indisponible pour ce diagnostic historique/);
   assert.doesNotMatch(r.text,/Aucun écart observé dans les fichiers fournis/);
 });
 
