@@ -63,14 +63,18 @@ function dashboardMetrics(reports) {
   const latestByProject = new Map();
   const historicalFindings = new Set();
   let checkedScans = 0;
+  let partialScans = 0;
   for (const scan of reports) {
     const project = String(scan.project || '').trim().toLocaleLowerCase('fr-FR') || String(scan.id || '');
     const current = latestByProject.get(project);
     if (!current || String(scan.createdAt || '') > String(current.createdAt || '')) {
       latestByProject.set(project, scan);
     }
-    if (scan.status === 'CHECKED') {
-      checkedScans++;
+    if (scan.status === 'CHECKED' || scan.status === 'PARTIAL') {
+      if (scan.status === 'CHECKED') checkedScans++;
+      else partialScans++;
+      // Valid OSV matches may be reported even when details or a different
+      // dependency failed. Do not silently hide these findings.
       for (const v of scan.vulnerabilities || []) {
         if (!v || !v.id) continue;
         // Same GHSA on the same component in repeated scans counts once.
@@ -82,7 +86,8 @@ function dashboardMetrics(reports) {
     applications: latestByProject.size,
     components: [...latestByProject.values()].reduce((n, s) => n + (Number(s.componentCount) || 0), 0),
     advisories: historicalFindings.size,
-    checkedScans
+    checkedScans,
+    partialScans
   };
 }
 function renderSummary() {
@@ -90,7 +95,9 @@ function renderSummary() {
   el('m-apps').textContent = metrics.applications.toLocaleString('fr-FR');
   el('m-deps').textContent = metrics.components.toLocaleString('fr-FR');
   el('m-vulns').textContent = metrics.advisories.toLocaleString('fr-FR');
-  el('m-checked').textContent = metrics.checkedScans.toLocaleString('fr-FR');
+  el('m-checked').textContent = (metrics.checkedScans + metrics.partialScans).toLocaleString('fr-FR');
+  const breakdown = el('m-scan-breakdown');
+  if (breakdown) breakdown.textContent = `${metrics.checkedScans} complète${metrics.checkedScans === 1 ? '' : 's'} · ${metrics.partialScans} partielle${metrics.partialScans === 1 ? '' : 's'}`;
   el('scan-count').textContent = `${scans.length} rapport${scans.length === 1 ? '' : 's'}`;
 }
 function renderList() {
