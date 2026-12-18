@@ -33,8 +33,11 @@ public final class HtmlReport {
                 .append("<p><span class='pill'>Contrôle OSV : ").append(escape(scan.status())).append("</span></p>")
                 .append("<div class='metric'><strong>").append(scan.components().size()).append("</strong>Composants</div>")
                 .append("<div class='metric'><strong>").append(scan.vulnerabilities().size()).append("</strong>Avis OSV</div>")
-                .append("<div class='metric'><strong>").append(scan.vulnerabilities().stream().filter(v -> v.severity().equals("CRITICAL") || v.severity().equals("HIGH")).count()).append("</strong>Avis HIGH/CRITICAL déclarés</div>")
-                .append("<div class='metric'><strong>").append(scan.vulnerabilities().stream().filter(v -> !v.fixedVersions().isEmpty()).count()).append("</strong>Avis avec piste de correction</div>")
+                .append("<div class='metric'><strong>").append(scan.vulnerabilities().stream().filter(v -> !v.withdrawn() && (v.severity().equals("CRITICAL") || v.severity().equals("HIGH"))).count()).append("</strong>Avis HIGH/CRITICAL déclarés ou calculés depuis CVSS v3</div>")
+                .append("<div class='metric'><strong>").append(scan.vulnerabilities().stream().filter(v -> !v.withdrawn() && !v.fixedVersions().isEmpty()).count()).append("</strong>Avis avec piste de correction</div>")
+                .append("<div class='metric'><strong>").append(scan.vulnerabilities().stream().filter(v ->
+                        !v.enriched() || v.withdrawn() || v.severity().equals("UNKNOWN") || v.severity().equals("NONE")).count())
+                .append("</strong>Avis non qualifiés / retirés à examiner</div>")
                 .append("<h2>Synthèse dirigeant</h2><p>Un inventaire CycloneDX a été importé. Le résultat de recherche couvre uniquement les composants Maven interrogeables et les données disponibles à la date du scan. ")
                 .append("Les correspondances OSV nécessitent une qualification humaine de leur exploitabilité et du plan de remédiation. Aucune mise à jour automatique n'a été exécutée.</p>")
                 .append("<p>Java : <strong>").append(escape(nonBlank(scan.javaVersion()))).append("</strong> · Spring Boot : <strong>")
@@ -110,14 +113,18 @@ public final class HtmlReport {
                 .append("→ branche de changement → compilation et tests → nouveau SBOM → rescan → revue humaine.</p>");
         b.append("<h2>Limites et hypothèses</h2>");
         for (String warning : scan.warnings()) b.append("<div class='notice'>").append(escape(warning)).append("</div>");
-        b.append("<div class='notice'>Les étiquettes P0–P3 découlent uniquement d'une sévérité déclarée par la source. Une version 'fixed' citée par OSV reste un candidat à valider contre l'ensemble des vulnérabilités, tests et contraintes du projet. Ce document n'est ni un pentest ni une attestation réglementaire.</div>")
+        b.append("<div class='notice'>Les étiquettes P0–P3 découlent d'une sévérité déclarée ou d'un score de BASE CVSS v3 calculé depuis un vecteur OSV complet. Elles ne mesurent pas l'exploitabilité ni le risque propre à votre application. Les avis UNKNOWN / NONE, fiches retirées et métadonnées manquantes doivent être examinés. Une version 'fixed' citée par OSV reste un candidat à tester ; ce document n'est ni un pentest ni une attestation réglementaire.</div>")
                 .append("<h2>Avis de sécurité — pistes de correction</h2><table><thead><tr><th>OSV / CVE</th><th>Dépendance</th><th>Source / priorité</th><th>Versions 'fixed' citées</th><th>Résumé source</th></tr></thead><tbody>");
         scan.vulnerabilities().stream().sorted(Comparator.comparingInt((Vulnerability v) -> order(v.triage())).thenComparing(Vulnerability::component)).forEach(v -> {
             b.append("<tr><td>").append(escape(v.id()));
             if (!v.aliases().isEmpty()) b.append("<small>").append(escape(String.join(", ", v.aliases()))).append("</small>");
             b.append("</td><td>").append(escape(v.component())).append("<small>@ ").append(escape(v.version())).append("</small></td>")
                     .append("<td class='priority'>").append(escape(v.severity())).append(" / ").append(escape(v.triage()))
-                    .append("<small>").append(escape(v.severitySource())).append("</small></td>")
+                    .append("<small>").append(escape(v.severitySource())).append("</small>");
+            CvssV3.assess(v.cvssVector()).ifPresent(cvss ->
+                    b.append("<small>Base CVSS v").append(escape(cvss.version())).append(" : ")
+                            .append(cvss.base()).append("/10 (calculée depuis le vecteur OSV, pas un score de risque)</small>"));
+            b.append("</td>")
                     .append("<td>").append(v.fixedVersions().isEmpty() ? "À déterminer" : escape(String.join(", ", v.fixedVersions()))).append("</td>")
                     .append("<td>").append(escape(v.summary().isBlank() ? "Fiche source à consulter" : v.summary())).append("</td></tr>");
         });

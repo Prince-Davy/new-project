@@ -1,3 +1,12 @@
+## 1.7.0 — Classification CVSS v3 explicite et qualité de qualification
+
+- Calcul de la gravité depuis les vecteurs OSV CVSS v3.0/v3.1 complets (FIRST), avec sélection prudente d'une gravité propre au package Maven quand elle est applicable.
+- Score CVSS de base numérique et provenance visibles dans le tableau de bord et les exports HTML/CSV ; aucun calcul automatique pour CVSS v4 ou vecteurs incomplets.
+- Compteur séparé des avis non qualifiés, retirés ou sans détail, avec avertissement explicite quand le compteur de gravité haute est à zéro.
+- Rétrocompatibilité des scans historiques : ne pas inventer des libellés de gravité ni modifier les priorités sauvegardées ; scores recomputables depuis les vecteurs déjà persistés.
+- Tests mathématiques FIRST, scoping de package Maven, ambiguïtés, mock HTTP OSV, CSV/HTML et frontend.
+- Le signal volumétrique /100 reste distinct de la gravité CVSS, qui ne constitue pas un score de risque métier.
+
 ## 1.6.1 — Import Maven : messages de validation explicites
 
 - Détection et refus guidés des fichiers CycloneDX, POM XML, JSON enveloppés et arbres sans `groupId`/`artifactId` à la racine.

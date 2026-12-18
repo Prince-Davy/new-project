@@ -387,6 +387,79 @@ public final class Tests {
                     "legacy HTML must explain unavailable coverage");
             ok(!loaded.vulnerabilities().get(0).enriched(), "legacy data cannot be invented");
         });
+        test("CVSS v3.1/v3.0 base scoring follows FIRST and rejects malformed vectors", () -> {
+            String critical = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H";
+            var score = CvssV3.assess(critical).orElseThrow();
+            ok(score.base() == 9.8 && score.severity().equals("CRITICAL")
+                    && score.version().equals("3.1"), "standard 9.8 score");
+            ok(CvssV3.assess(critical.replace("S:U", "S:C")).orElseThrow().base() == 10.0,
+                    "changed scope impact");
+            ok(CvssV3.assess(critical.replace("3.1", "3.0")).orElseThrow().base() == 9.8,
+                    "v3.0 base calculation");
+            ok(CvssV3.assess("CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H")
+                    .orElseThrow().base() == 7.8, "known CVSS 7.8 vector");
+            ok(CvssV3.assess("CVSS:3.1/AV:N/AC:L/PR:H/UI:N/S:U/C:L/I:L/A:N")
+                    .orElseThrow().base() == 3.8, "correct low-severity rounding");
+            ok(CvssV3.assess("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:N")
+                    .orElseThrow().severity().equals("NONE"), "CVSS 0.0 is not fabricated as LOW");
+            ok(CvssV3.assess(critical + "/E:F/RL:O").orElseThrow().base() == 9.8,
+                    "optional temporal metrics must not affect base scoring");
+            for (String invalid : java.util.List.of("9.8", "CVSS:4.0/AV:N/AC:L/PR:N/UI:N",
+                    "CVSS:3.1/AV:N", critical + "/AV:P", critical.replace("PR:N", "PR:X"),
+                    critical.replace("C:H", "C:X"), critical + "/FOO:X", critical + "/E:Z",
+                    critical + "/E:F/E:H", "not-a-vector")) {
+                ok(CvssV3.assess(invalid).isEmpty(), "reject incomplete/invalid CVSS vector: " + invalid);
+            }
+        });
+        test("OSV package-specific CVSS v3 vector supplies transparent triage", () -> {
+            String critical = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H";
+            String moderate = "CVSS:3.1/AV:L/AC:H/PR:H/UI:R/S:U/C:L/I:N/A:N";
+            var original = new com.legacyguard.ScanModel.Vulnerability("GHSA-cvss-v17", "org.acme:core", "1.0",
+                    "https://osv.dev/vulnerability/GHSA-cvss-v17");
+            var related = Map.of("package", Map.of("ecosystem", "Maven", "name", original.component()),
+                    "severity", java.util.List.of(Map.of("type", "CVSS_V3", "score", critical)),
+                    "versions", java.util.List.of("1.0"));
+            var unrelated = Map.of("package", Map.of("ecosystem", "Maven", "name", "other:core"),
+                    "severity", java.util.List.of(Map.of("type", "CVSS_V3", "score", moderate)));
+            var detail = Map.<String,Object>of("id", original.id(), "affected", java.util.List.of(related, unrelated),
+                    "severity", java.util.List.of(Map.of("type", "CVSS_V3", "score", moderate)));
+            var enriched = OsvEnrichment.enrich(original, detail);
+            ok(enriched.severity().equals("CRITICAL") && enriched.triage().equals("P0"),
+                    "the targeted Maven package must determine CVSS severity");
+            ok(enriched.severitySource().contains("CVSS v3.1 base calculé"), "computed provenance must be explicit");
+            ok(enriched.cvssVector().equals(critical), "the actual evidence vector must be retained");
+            var asJson = enriched.toMap();
+            ok(((Number)asJson.get("cvssBaseScore")).doubleValue() == 9.8
+                    && "3.1".equals(asJson.get("cvssVersion")), "machine-readable numeric score and version");
+            var restored = com.legacyguard.ScanModel.Vulnerability.fromMap(asJson);
+            ok(restored.severitySource().contains("calculé") && restored.toMap().get("cvssBaseScore").equals(9.8),
+                    "score and origin must survive local persistence");
+            var legacy = new com.legacyguard.ScanModel.Vulnerability(original.id(),original.component(),
+                    original.version(),original.sourceUrl(),"",java.util.List.of(),"UNKNOWN","",
+                    critical,java.util.List.of(),"",true,false);
+            ok(legacy.triage().equals("REVIEW"), "historical severity must not be retroactively rewritten");
+            ok(legacy.toMap().get("cvssBaseScore").equals(9.8),
+                    "stored historical vector may display a transparently derived score");
+        });
+        test("Ambiguous affected-level CVSS and unrecognised CVSS v4 stay unqualified", () -> {
+            var original = new com.legacyguard.ScanModel.Vulnerability("GHSA-unclear", "org.acme:core", "1.0",
+                    "https://osv.dev/vulnerability/GHSA-unclear");
+            String high = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H";
+            String low = "CVSS:3.1/AV:L/AC:H/PR:H/UI:R/S:U/C:L/I:N/A:N";
+            var a = Map.of("package", Map.of("ecosystem", "Maven", "name", original.component()),
+                    "severity", java.util.List.of(Map.of("type", "CVSS_V3", "score", high)));
+            var b = Map.of("package", Map.of("ecosystem", "Maven", "name", original.component()),
+                    "severity", java.util.List.of(Map.of("type", "CVSS_V3", "score", low)));
+            var ambiguous = OsvEnrichment.enrich(original,
+                    Map.of("id", original.id(), "affected", java.util.List.of(a, b)));
+            ok(ambiguous.triage().equals("REVIEW") && ambiguous.severity().equals("UNKNOWN"),
+                    "multiple package-level severity vectors without version evidence must not be guessed");
+            var v4 = OsvEnrichment.enrich(original, Map.of("id", original.id(),
+                    "severity", java.util.List.of(Map.of("type", "CVSS_V4", "score",
+                            "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H"))));
+            ok(v4.triage().equals("REVIEW") && v4.severity().equals("UNKNOWN"),
+                    "CVSS v4 should not be misread using v3 equations");
+        });
         test("Unknown CVSS vector does not create guessed categorical severity", () -> {
             var original = new com.legacyguard.ScanModel.Vulnerability("GHSA-safe-test", "a:b", "1.0", "https://osv.dev/vulnerability/GHSA-safe-test");
             var detail = Map.<String,Object>of("id", "GHSA-safe-test", "severity", java.util.List.of(Map.of("type", "CVSS_V3", "score", "CVSS:3.1/AV:N")));
@@ -413,6 +486,49 @@ public final class Tests {
             ok(((java.util.List<?>)diff.get("noLongerMatched")).size() == 1, "absent finding count");
             ok(!Boolean.TRUE.equals(ScanComparison.compare(offline, after).get("comparable")), "offline cannot be compared");
         });
+        test("Full OSV scan derives CVSS severity from an advisory vector only", () -> {
+            var mock = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+            mock.createContext("/v1/querybatch", exchange -> {
+                var payload = Json.object(Json.parse(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)));
+                var response = new java.util.ArrayList<Object>();
+                for (Object q : Json.array(payload.get("queries"))) {
+                    String name = Json.string(Json.object(Json.object(q).get("package")).get("name"));
+                    response.add("org.apache.logging.log4j:log4j-core".equals(name)
+                            ? Map.of("vulns",java.util.List.of(Map.of("id","GHSA-cvss-vector-only")))
+                            : Map.of());
+                }
+                byte[] bytes = Json.stringify(Map.of("results",response)).getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200,bytes.length);exchange.getResponseBody().write(bytes);exchange.close();
+            });
+            mock.createContext("/v1/vulns/GHSA-cvss-vector-only", exchange -> {
+                String vector = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H";
+                var affected = Map.of("package", Map.of("ecosystem","Maven",
+                        "name","org.apache.logging.log4j:log4j-core"));
+                byte[] bytes = Json.stringify(Map.of("id","GHSA-cvss-vector-only",
+                        "severity",java.util.List.of(Map.of("type","CVSS_V3","score",vector)),
+                        "affected",java.util.List.of(affected))).getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200,bytes.length);exchange.getResponseBody().write(bytes);exchange.close();
+            });
+            mock.start();
+            try {
+                var checked = new ScanEngine(new SbomParser(),
+                        new OsvClient(URI.create("http://127.0.0.1:" + mock.getAddress().getPort() + "/v1/querybatch")))
+                        .scan(sample,true);
+                ok(checked.status().equals("CHECKED"),"complete lookup and enriched detail expected");
+                ok(checked.recommendations().stream().anyMatch(x -> x.contains("en priorité les 1 avis")),
+                        "actionable CVSS-based priority must be included in the recommendations");
+                ok(checked.vulnerabilities().size()==1,"one OSV advisory expected");
+                var v=checked.vulnerabilities().get(0);
+                ok(v.severity().equals("CRITICAL") && v.triage().equals("P0"),
+                        "CVSS v3.1 should qualify severity without database_specific labels");
+                ok(v.severitySource().contains("calculé"),"computed evidence must not be presented as declared");
+                ok(checked.riskScore()==15,"existing volumetric signal must remain unchanged, not CVSS");
+                ok(ReportExports.vulnerabilitiesCsv(checked).contains("9.8"),
+                        "export should carry numeric score and provenance");
+                ok(HtmlReport.render(checked).contains("Base CVSS v3.1 : 9.8/10"),
+                        "printable report should identify the computed CVSS base");
+            } finally { mock.stop(0); }
+        });
         test("OSV detail failure marked PARTIAL, never misleadingly verified", () -> {
             var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
             server.createContext("/v1/querybatch", exchange -> {
@@ -428,6 +544,10 @@ public final class Tests {
                 var partial = new ScanEngine(new SbomParser(), new OsvClient(URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/v1/querybatch"))).scan(sample, true);
                 ok(partial.status().equals("PARTIAL") && partial.riskScore() == null, "missing detail must be PARTIAL");
                 ok(partial.vulnerabilities().size() == 1, "matched IDs must survive detail failures");
+                ok(partial.recommendations().stream().anyMatch(x -> x.contains("Qualifier 1 avis")),
+                        "missing detail must create an explicit manual qualification action");
+                ok(partial.recommendations().stream().noneMatch(x -> x.contains("en priorité les 0 avis")),
+                        "never suggest reviewing zero high-severity advisories as an action");
             } finally { server.stop(0); }
         });
         test("OSV querybatch pagination follows next_page_token", () -> {

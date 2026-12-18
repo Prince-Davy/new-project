@@ -2,6 +2,16 @@
 
 A fully featured commercial security product cannot safely be described as "complete" simply because its dashboard runs. The following gates must be passed before any public deployment or customer data handling.
 
+## V1.7 — Qualification des métadonnées OSV et calcul CVSS v3
+
+- [x] Calcul de gravité à partir d'un vecteur CVSS v3.0/3.1 complet et validé, conformément à FIRST.
+- [x] Prioriser les vecteurs de package Maven sans les appliquer à des composants ou versions ambigus.
+- [x] Rendre visibles la provenance et le score de base dans l'application, le CSV et le rapport HTML.
+- [x] Distinguer les avis non qualifiés, détails absents et fiches retirées ; ne pas assimiler zéro gravité haute à zéro risque.
+- [x] Préserver l'état des rapports historiques et tester les erreurs de saisie CVSS, la non-inférence CVSS v4 et le triage.
+- [ ] CVSS v4 validé, sources de risque contextuel et validation humaine avec journal de justification.
+- [ ] Scanner un petit jeu de projets Java publics connus et mesurer l'exactitude de la classification par rapport aux avis d'origine avant un pilote payant.
+
 ## V1.6 — Barrière de cohérence des preuves Maven
 
 - [x] Refuser par défaut un arbre Maven dont l'artifactId ne correspond pas au nom de projet SBOM sélectionné.
