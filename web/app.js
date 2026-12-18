@@ -168,15 +168,15 @@ const OSV_GAP_LABELS = Object.freeze({
 function renderOsvGaps(s) {
   const diagnostics = s.osvDiagnostics;
   if (diagnostics?.available !== true || !Array.isArray(diagnostics.gaps)) {
-    return '<section class="osv-gaps-summary"><h4>Dépendances non interrogées · Diagnostic V1.4</h4><p>Motifs indisponibles pour cet ancien rapport. Relancer une analyse OSV pour obtenir le détail par dépendance.</p></section>';
+    return '<section class="osv-gaps-summary"><h4>Dépendances non interrogées · Diagnostic OSV</h4><p>Motifs indisponibles pour cet ancien rapport. Relancer une analyse OSV pour obtenir le détail par dépendance.</p></section>';
   }
   const gaps = diagnostics.gaps;
   const expected = s.osvCoverage?.available === true ? s.osvCoverage.total - s.osvCoverage.queried : null;
   if (expected !== null && expected !== gaps.length) {
-    return '<section class="osv-gaps-summary"><h4>Dépendances non interrogées · Diagnostic V1.4</h4><p>Incohérence entre les compteurs et les motifs. Diagnostic non fiable : réimporter le SBOM et relancer.</p></section>';
+    return '<section class="osv-gaps-summary"><h4>Dépendances non interrogées · Diagnostic OSV</h4><p>Incohérence entre les compteurs et les motifs. Diagnostic non fiable : réimporter le SBOM et relancer.</p></section>';
   }
   if (gaps.length === 0) {
-    return '<section class="osv-gaps-summary"><h4>Dépendances non interrogées · Diagnostic V1.4</h4><p>Aucune entrée non interrogée documentée. La couverture ne prouve ni l’exhaustivité du SBOM ni la complétude des fiches de vulnérabilité.</p></section>';
+    return '<section class="osv-gaps-summary"><h4>Dépendances non interrogées · Diagnostic OSV</h4><p>Aucune entrée non interrogée documentée. La couverture ne prouve ni l’exhaustivité du SBOM ni la complétude des fiches de vulnérabilité.</p></section>';
   }
   const rows = gaps.slice(0,100).map(gap => {
     const [label,action] = OSV_GAP_LABELS[gap.reason] || ['Motif non reconnu','Examiner cette entrée et relancer la recherche.'];
@@ -187,7 +187,7 @@ function renderOsvGaps(s) {
   }).join('');
   const truncated = gaps.length > 100
     ? '<p class="osv-gaps-limit">100 lignes affichées sur ' + gaps.length + ' : utilisez le CSV pour la liste complète.</p>' : '';
-  return '<section class="osv-gaps-summary" aria-label="Composants non interrogés par OSV"><h4>Dépendances non interrogées · Diagnostic V1.4</h4>'
+  return '<section class="osv-gaps-summary" aria-label="Composants non interrogés par OSV"><h4>Dépendances non interrogées · Diagnostic OSV</h4>'
     + '<details class="osv-gaps"><summary>Examiner les ' + gaps.length + ' entrées et les actions recommandées</summary>'
     + '<div class="osv-gaps-scroll"><table><thead><tr><th>Entrée SBOM</th><th>Composant</th><th>Motif</th><th>Action recommandée</th></tr></thead><tbody>'
     + rows + '</tbody></table></div>' + truncated
