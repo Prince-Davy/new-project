@@ -316,13 +316,18 @@ public final class ScanModel {
                     || diagnostics.gaps().stream().anyMatch(g -> g.index() >= coverage.total()))) {
                 diagnostics = OsvDiagnostics.unavailable(); // Fail closed on inconsistent optional evidence.
             }
+            var performance = OsvPerformance.fromMap(data.get("osvPerformance"));
+            if (performance.available() && (!coverage.available()
+                    || performance.uniqueEligible() + performance.reusedEntries() > coverage.total())) {
+                performance = OsvPerformance.unavailable(); // Workload cannot exceed imported SBOM.
+            }
             return new Scan(Json.string(data.get("id")), Json.string(data.get("project")),
                     Json.string(data.get("createdAt")), Json.string(data.get("status")),
                     score instanceof Number n ? n.intValue() : null,
                     Json.string(data.get("springBootVersion")), Json.string(data.get("javaVersion")),
                     List.copyOf(cs), List.copyOf(vs), List.copyOf(recs), List.copyOf(warns),
                     DependencyGraph.Data.fromMap(data.get("dependencyGraph")),
-                    coverage, diagnostics, OsvPerformance.fromMap(data.get("osvPerformance")));
+                    coverage, diagnostics, performance);
         }
     }
 }
