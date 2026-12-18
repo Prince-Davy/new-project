@@ -206,6 +206,12 @@ public final class OsvPerformanceTests {
                 corrupt.put("osvPerformance", Map.of("available", true, "uniqueEligible", -1));
                 ok(!Scan.fromMap(corrupt).osvPerformance().available(),
                         "malformed optional telemetry must fail closed without losing the scan");
+                var inconsistent = new LinkedHashMap<String,Object>(scan.toMap(true));
+                inconsistent.put("osvPerformance", Map.of("available", true, "uniqueEligible", 6,
+                        "reusedEntries", 2, "batchRequests", 1, "detailRequests", 0,
+                        "durationMillis", 9));
+                ok(!Scan.fromMap(inconsistent).osvPerformance().available(),
+                        "performance exceeding the imported SBOM must be rejected");
             } finally { server.stop(0); }
         });
         System.out.println("OSV_PERFORMANCE_TESTS=" + passed);
