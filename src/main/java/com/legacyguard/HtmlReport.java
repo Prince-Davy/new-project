@@ -15,8 +15,22 @@ public final class HtmlReport {
         return text.replace("&", "&amp;").replace("<", "&lt;")
                 .replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;");
     }
+    private static String kevCve(Vulnerability advisory, Scan scan) {
+        if (advisory.withdrawn() || !scan.kevEvidence().available()) return "";
+        if (scan.kevEvidence().matchedCves().containsKey(advisory.id()))
+            return advisory.id();
+        for (String alias : advisory.aliases()) {
+            if (scan.kevEvidence().matchedCves().containsKey(alias)) return alias;
+        }
+        return "";
+    }
+
     private static List<String> executiveActions(Scan scan) {
         List<String> actions = new ArrayList<>();
+        scan.vulnerabilities().stream().filter(v -> !kevCve(v, scan).isBlank()).findFirst().ifPresent(v ->
+                actions.add("CISA KEV : " + v.component() + " @ " + v.version()
+                        + " (" + kevCve(v, scan) + ") : exploitation observée dans la nature ; "
+                        + "prioriser l'analyse de l'exposition et la correction."));
         long severe = scan.vulnerabilities().stream().filter(v -> !v.withdrawn()
                 && ("P0".equals(v.triage()) || "P1".equals(v.triage()))).count();
         long unknown = scan.vulnerabilities().stream().filter(v -> !v.enriched() || v.withdrawn()
@@ -50,7 +64,7 @@ public final class HtmlReport {
                 .append(".muted{color:#697a92;font-size:12px}.pill{display:inline-block;background:#e8f1f8;padding:5px 12px;border-radius:20px}")
                 .append(".notice{padding:12px 16px;background:#fff8e4;border-left:4px solid #e6a23c;margin:12px 0;font-size:12px}")
                 .append(".metric{display:inline-block;padding:13px;border:1px solid #dae1e8;border-radius:10px;margin:5px 9px 5px 0;min-width:125px}")
-                .append(".metric strong{display:block;font-size:28px}.decision{border:2px solid #e4d8ff;padding:14px 20px;border-radius:12px;background:#faf8ff}.decision li{margin:8px 0}.priority{font-weight:bold}a{color:#285ec5}small{display:block;color:#697a92}")
+                .append(".metric strong{display:block;font-size:28px}.decision{border:2px solid #e4d8ff;padding:14px 20px;border-radius:12px;background:#faf8ff}.decision li{margin:8px 0}.kev{color:#8e2d15;font-weight:bold}.priority{font-weight:bold}a{color:#285ec5}small{display:block;color:#697a92}")
                 .append("@media print{body{margin:0}.metric{break-inside:avoid}tr{break-inside:avoid}a{color:#192338}}</style></head><body>")
                 .append("<p class='muted'>LEGACYGUARD / RAPPORT DE DÉPENDANCES ET DE REMÉDIATION</p><h1>")
                 .append(escape(scan.project())).append("</h1><p class='muted'>Référence ").append(escape(scan.id()))
@@ -71,6 +85,14 @@ public final class HtmlReport {
         for (String action : executiveActions(scan))
             b.append("<li>").append(escape(action)).append("</li>");
         b.append("</ol><p class='muted'>Ces décisions sont indicatives : aucune correction ni compatibilité n'a été validée automatiquement.</p></section>");
+        if (scan.kevEvidence().available()) {
+            long kevFindings = scan.vulnerabilities().stream().filter(v -> !kevCve(v, scan).isBlank()).count();
+            b.append("<p><strong>CISA KEV :</strong> ").append(kevFindings)
+                    .append(" avis OSV associés à une CVE du catalogue publié le ")
+                    .append(escape(scan.kevEvidence().catalogDate())).append(". ");
+        } else b.append("<p><strong>CISA KEV : non évalué.</strong> ");
+        b.append("Une inscription KEV indique une exploitation observée dans la nature, pas nécessairement "
+                + "une exploitation actuelle de cette application. Une absence de correspondance ne garantit pas l'absence d'exploitation.</p>");
         b.append("<h2>Couverture de la recherche OSV</h2>");
         var coverage = scan.osvCoverage();
         if (coverage.available()) {
@@ -149,6 +171,9 @@ public final class HtmlReport {
                 .append("<h2>Avis de sécurité — pistes de correction</h2><table><thead><tr><th>OSV / CVE</th><th>Dépendance</th><th>Source / priorité</th><th>Versions 'fixed' citées</th><th>Résumé source</th></tr></thead><tbody>");
         scan.vulnerabilities().stream().sorted(Comparator.comparingInt((Vulnerability v) -> order(v.triage())).thenComparing(Vulnerability::component)).forEach(v -> {
             b.append("<tr><td>").append(escape(v.id()));
+            if (!kevCve(v, scan).isBlank())
+                b.append("<small class='kev'>CISA KEV · Exploitation observée : ")
+                        .append(escape(kevCve(v, scan))).append("</small>");
             if (!v.aliases().isEmpty()) b.append("<small>").append(escape(String.join(", ", v.aliases()))).append("</small>");
             b.append("</td><td>").append(escape(v.component())).append("<small>@ ").append(escape(v.version())).append("</small></td>")
                     .append("<td class='priority'>").append(escape(v.severity())).append(" / ").append(escape(v.triage()))
