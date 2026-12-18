@@ -4,6 +4,12 @@
 
 > **Scope:** working **local prototype**, not a production SaaS, vulnerability verification, exploitability assessment or compliance certificate. The service binds to **127.0.0.1 only**, uses **ephemeral local role codes (not enterprise identity)**, and must NEVER be exposed to the Internet or another computer. Existing v0.1 scan files remain readable.
 
+## Préparation du pilote B2B — corrections de lisibilité et d'exhaustivité
+
+À la suite de l'audit indépendant du produit : correction de quatre blocages de démonstration **sans ajouter de fonctionnalité produit**. Détailler jusqu'à 400 avis distincts dans une enveloppe réseau bornée, compter les avis déjà trouvés dans les scans partiels, afficher les prochaines décisions en premier et distinguer un **seuil documentaire OSV** d'une version réellement vérifiée. Le code est encore un prototype local ; ne pas le présenter comme conforme CRA.
+
+[Plan de validation du pilote, offre d'audit au forfait et exigences contractuelles](docs/PILOT_READINESS.md).
+
 ## V1.7.0 — Qualifier les avis OSV avec leur score de base CVSS v3
 
 - Analyse des vecteurs complets **CVSS v3.0 et v3.1** selon les formules FIRST : score de base (/10) et classe de sévérité. Les sources CVSS spécifiques à un package Maven sont prises en compte lorsque leur association est non ambiguë.
