@@ -32,7 +32,8 @@ public final class CvssV3 {
             String[] part = parts[i].split(":", -1);
             if (part.length != 2 || !part[0].matches("[A-Z]{1,3}")
                     || !part[1].matches("[A-Z]{1,3}")
-                    || (!REQUIRED.contains(part[0]) && !OPTIONAL.contains(part[0])))
+                    || (!REQUIRED.contains(part[0]) && !OPTIONAL.contains(part[0]))
+                    || (OPTIONAL.contains(part[0]) && !validOptional(part[0], part[1])))
                 return Optional.empty();
             if (base.putIfAbsent(part[0], part[1]) != null) return Optional.empty();
         }
@@ -64,6 +65,22 @@ public final class CvssV3 {
         String severity = score == 0 ? "NONE" : score < 4 ? "LOW"
                 : score < 7 ? "MEDIUM" : score < 9 ? "HIGH" : "CRITICAL";
         return Optional.of(new Score(parts[0].substring("CVSS:".length()), score, severity));
+    }
+
+    private static boolean validOptional(String metric, String value) {
+        return switch (metric) {
+            case "E" -> Set.of("X","H","F","P","U").contains(value);
+            case "RL" -> Set.of("X","U","W","T","O").contains(value);
+            case "RC" -> Set.of("X","C","R","U").contains(value);
+            case "CR", "IR", "AR" -> Set.of("X","H","M","L").contains(value);
+            case "MAV" -> Set.of("X","N","A","L","P").contains(value);
+            case "MAC" -> Set.of("X","L","H").contains(value);
+            case "MPR" -> Set.of("X","N","L","H").contains(value);
+            case "MUI" -> Set.of("X","N","R").contains(value);
+            case "MS" -> Set.of("X","U","C").contains(value);
+            case "MC", "MI", "MA" -> Set.of("X","H","L","N").contains(value);
+            default -> false;
+        };
     }
 
     private static double weight(String key, Map<String,Double> mapping) {
