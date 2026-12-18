@@ -188,15 +188,66 @@ public final class ScanModel {
         }
     }
 
+    /** Snapshot of KEV matches at scan time: listing != exploitation on this application. */
+    public record KevEvidence(boolean available, String fetchedAt, String catalogDate,
+                              Map<String,String> matchedCves) {
+        public KevEvidence {
+            matchedCves = Map.copyOf(matchedCves);
+            if (!available && (!fetchedAt.isBlank() || !catalogDate.isBlank() || !matchedCves.isEmpty()))
+                throw new IllegalArgumentException("Unverified KEV must not carry matches");
+            if (matchedCves.size() > 5_000) throw new IllegalArgumentException("Too many KEV matches");
+        }
+        public static KevEvidence unavailable() { return new KevEvidence(false, "", "", Map.of()); }
+        public Map<String,Object> toMap() {
+            return Map.of("available", available, "fetchedAt", fetchedAt,
+                    "catalogDate", catalogDate, "matchedCves", matchedCves);
+        }
+        public static KevEvidence fromMap(Object input) {
+            if (!(input instanceof Map<?,?> raw) || !Boolean.TRUE.equals(raw.get("available")))
+                return unavailable(); // Old scans did not check KEV.
+            try {
+                String fetchedAt = Json.string(raw.get("fetchedAt"));
+                String catalogDate = Json.string(raw.get("catalogDate"));
+                java.time.Instant.parse(fetchedAt);
+                java.time.Instant.parse(catalogDate);
+                Map<String,String> matches = new LinkedHashMap<>();
+                Map<String,Object> stored = Json.object(raw.get("matchedCves"));
+                if (stored.size() > 5_000) return unavailable();
+                for (var entry : stored.entrySet()) {
+                    if (!entry.getKey().matches("CVE-[0-9]{4}-[0-9]{4,19}")
+                            || !(entry.getValue() instanceof String value))
+                        return unavailable();
+                    java.time.LocalDate.parse(value);
+                    matches.put(entry.getKey(), value);
+                }
+                return new KevEvidence(true, fetchedAt, catalogDate, matches);
+            } catch (RuntimeException ex) {
+                return unavailable(); // Invalid optional evidence never hides a historical report.
+            }
+        }
+    }
+
     public record Scan(String id, String project, String createdAt, String status, Integer riskScore,
                        String springBootVersion, String javaVersion,
                        List<Component> components, List<Vulnerability> vulnerabilities,
                        List<String> recommendations, List<String> warnings,
-                       DependencyGraph.Data graph, OsvCoverage osvCoverage, OsvDiagnostics osvDiagnostics) {
+                       DependencyGraph.Data graph, OsvCoverage osvCoverage, OsvDiagnostics osvDiagnostics,
+                       KevEvidence kevEvidence) {
         public Scan {
             graph = graph == null ? DependencyGraph.Data.empty() : graph;
             osvCoverage = osvCoverage == null ? OsvCoverage.unavailable() : osvCoverage;
             osvDiagnostics = osvDiagnostics == null ? OsvDiagnostics.unavailable() : osvDiagnostics;
+            kevEvidence = kevEvidence == null ? KevEvidence.unavailable() : kevEvidence;
+        }
+        /** Keeps the existing constructor signature for OSV-aware callers and historical tests. */
+        public Scan(String id, String project, String createdAt, String status, Integer riskScore,
+                    String springBootVersion, String javaVersion,
+                    List<Component> components, List<Vulnerability> vulnerabilities,
+                    List<String> recommendations, List<String> warnings,
+                    DependencyGraph.Data graph, OsvCoverage osvCoverage, OsvDiagnostics osvDiagnostics) {
+            this(id, project, createdAt, status, riskScore, springBootVersion, javaVersion,
+                    components, vulnerabilities, recommendations, warnings, graph, osvCoverage,
+                    osvDiagnostics, KevEvidence.unavailable());
         }
         /** Retains the V1.3 constructor signature. */
         public Scan(String id, String project, String createdAt, String status, Integer riskScore,
@@ -233,6 +284,7 @@ public final class ScanModel {
             data.put("vulnerabilities", vulnerabilities.stream().map(Vulnerability::toMap).toList());
             data.put("recommendations", recommendations); data.put("warnings", warnings);
             data.put("osvCoverage", osvCoverage.toMap());
+            data.put("kevEvidence", kevEvidence.toMap());
             if (includeComponents) {
                 data.put("migrationPlan", MigrationPlanner.forScan(this));
                 data.put("remediationPlan", RemediationPlanner.forScan(this));
@@ -266,7 +318,7 @@ public final class ScanModel {
                     Json.string(data.get("springBootVersion")), Json.string(data.get("javaVersion")),
                     List.copyOf(cs), List.copyOf(vs), List.copyOf(recs), List.copyOf(warns),
                     DependencyGraph.Data.fromMap(data.get("dependencyGraph")),
-                    coverage, diagnostics);
+                    coverage, diagnostics, KevEvidence.fromMap(data.get("kevEvidence")));
         }
     }
 }

@@ -272,6 +272,60 @@ test('pilot detail surfaces next decisions before long technical appendices', ()
   assert.doesNotMatch(html,/Graphe Maven V0\.5|Moteur de remédiation V0\.4/);
 });
 
+test('CISA KEV-listed Log4Shell is first even when another finding has higher CVSS triage', () => {
+  const e=environment();
+  e.ctx.sample={...reports[0],vulnerabilityCount:2,
+    kevEvidence:{available:true,fetchedAt:'2026-12-18T20:00:00Z',
+      catalogDate:'2026-12-18T12:00:00Z',matchedCves:{'CVE-2021-44228':'2021-12-10'}},
+    vulnerabilities:[
+      {id:'GHSA-not-kev',component:'g:other',version:'1.0',severity:'CRITICAL',
+        triage:'P0',aliases:[],enriched:true,withdrawn:false},
+      {id:'GHSA-jfh8-c2jp-5v3q',component:'org.apache.logging.log4j:log4j-core',
+        version:'2.14.1',severity:'HIGH',triage:'P1',aliases:['CVE-2021-44228'],
+        enriched:true,withdrawn:false}
+    ]};
+  vm.runInContext('renderDetail(sample)',e.ctx);
+  const html=e.nodes.get('detail-panel').innerHTML;
+  assert.match(html,/CISA KEV · Exploitation observée/);
+  assert.match(html,/CVE-2021-44228/);
+  assert.ok(html.indexOf('GHSA-jfh8-c2jp-5v3q') < html.indexOf('GHSA-not-kev'),
+    'KEV group must sort before a non-KEV critical severity group');
+  assert.match(html,/CISA KEV : org\.apache\.logging\.log4j:log4j-core @ 2\.14\.1/);
+  assert.match(html,/exploitation observée dans la nature, pas une exploitation de cette application/);
+  assert.equal((html.match(/class="kev-badge"/g)||[]).length,1);
+});
+
+test('every CISA KEV component reaches the summary, highest CVSS first', () => {
+  const e=environment();
+  const kev=(id,component,version,cve,score)=>({id,component,version,severity:'CRITICAL',triage:'P0',
+    aliases:[cve],enriched:true,withdrawn:false,cvssBaseScore:score});
+  e.ctx.sample={...reports[0],vulnerabilityCount:3,
+    kevEvidence:{available:true,fetchedAt:'2026-12-18T20:00:00Z',catalogDate:'2026-12-18T12:00:00Z',
+      matchedCves:{'CVE-2021-44228':'2021-12-10','CVE-2021-45046':'2023-05-01','CVE-2022-22965':'2022-04-04'}},
+    vulnerabilities:[
+      kev('GHSA-7rjr-3q55-vv33','org.apache.logging.log4j:log4j-core','2.14.1','CVE-2021-45046',9.0),
+      kev('GHSA-36p3-wjmg-h94x','org.springframework:spring-beans','5.3.17','CVE-2022-22965',9.8),
+      kev('GHSA-jfh8-c2jp-5v3q','org.apache.logging.log4j:log4j-core','2.14.1','CVE-2021-44228',10)
+    ]};
+  vm.runInContext('renderDetail(sample)',e.ctx);
+  const html=e.nodes.get('detail-panel').innerHTML;
+  assert.match(html,/CISA KEV : org\.apache\.logging\.log4j:log4j-core @ 2\.14\.1 — CVE-2021-44228, CVE-2021-45046/);
+  assert.match(html,/CISA KEV : org\.springframework:spring-beans @ 5\.3\.17 — CVE-2022-22965/);
+  assert.ok(html.indexOf('log4j-core @ 2.14.1 —') < html.indexOf('spring-beans @ 5.3.17 —'),
+    'highest CVSS component must come first in the summary');
+});
+
+test('historic or offline scans do not fabricate a negative CISA KEV result', () => {
+  const e=environment();
+  e.ctx.sample={...reports[0],kevEvidence:{available:false,fetchedAt:'',catalogDate:'',matchedCves:{}},
+    vulnerabilities:[{id:'GHSA-no-alias',component:'g:lib',version:'1.0',severity:'HIGH',
+      triage:'P1',aliases:[],enriched:false,withdrawn:false}]};
+  vm.runInContext('renderDetail(sample)',e.ctx);
+  const html=e.nodes.get('detail-panel').innerHTML;
+  assert.match(html,/CISA KEV non évalué/);
+  assert.doesNotMatch(html,/class="kev-badge"/);
+});
+
 test('dashboard does not inflate projects or findings when one application is rescanned', () => {
   const repeated = [
     {...reports[0], project:' legacy-payment-api ', createdAt:'2026-12-15T10:00:00Z'},

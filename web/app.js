@@ -193,9 +193,48 @@ function renderOsvGaps(s) {
     + rows + '</tbody></table></div>' + truncated
     + '<p class="osv-gaps-limit">Une absence d’interrogation OSV n’indique pas qu’une dépendance est vulnérable.</p></details></section>';
 }
+function kevMatches(v, evidence) {
+  if (evidence?.available !== true || !evidence.matchedCves ||
+      typeof evidence.matchedCves !== 'object') return [];
+  const ids = [v.id, ...(Array.isArray(v.aliases) ? v.aliases : [])];
+  return [...new Set(ids.map(x => String(x || '').trim().toUpperCase())
+    .filter(x => /^CVE-[0-9]{4}-[0-9]{4,19}$/.test(x)))]
+    .filter(x => Object.prototype.hasOwnProperty.call(evidence.matchedCves, x));
+}
+function kevSort(v, s) {
+  return kevMatches(v, s.kevEvidence).length ? 0 : 1;
+}
+const KEV_SUMMARY_LINES = 3;
+function cvssScore(v) {
+  return typeof v.cvssBaseScore === 'number' && Number.isFinite(v.cvssBaseScore) ? v.cvssBaseScore : -1;
+}
+// One entry per component@version with every KEV-listed CVE, highest CVSS first.
+function kevComponentGroups(vulnerabilities, evidence) {
+  const groups = new Map();
+  for (const v of vulnerabilities) {
+    if (v.withdrawn) continue;
+    const cves = kevMatches(v, evidence);
+    if (!cves.length) continue;
+    const key = String(v.component) + '\u0000' + String(v.version);
+    if (!groups.has(key)) groups.set(key, {component: String(v.component), version: String(v.version), scores: new Map()});
+    const scores = groups.get(key).scores;
+    for (const cve of cves) scores.set(cve, Math.max(scores.has(cve) ? scores.get(cve) : -1, cvssScore(v)));
+  }
+  return [...groups.values()].map(g => {
+    const cves = [...g.scores.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(e => e[0]);
+    return {component: g.component, version: g.version, cves, maxCvss: Math.max(...g.scores.values())};
+  }).sort((a, b) => b.maxCvss - a.maxCvss || a.component.localeCompare(b.component) || a.version.localeCompare(b.version));
+}
 function pilotTopActions(s) {
   const values = [];
   const vulnerabilities = Array.isArray(s.vulnerabilities) ? s.vulnerabilities : [];
+  const kevGroups = kevComponentGroups(vulnerabilities, s.kevEvidence);
+  for (const g of kevGroups.slice(0, KEV_SUMMARY_LINES)) values.push('CISA KEV : ' + g.component + ' @ ' + g.version +
+    ' — ' + g.cves.join(', ') +
+    ' ; exploitation observée dans la nature. Qualifier l’exposition et traiter en priorité.');
+  const hiddenKev = kevGroups.length - KEV_SUMMARY_LINES;
+  if (hiddenKev > 0) values.push('CISA KEV : ' + hiddenKev + (hiddenKev === 1 ? ' autre composant' : ' autres composants') +
+    ' avec exploitation observée ; voir le détail des avis.');
   const severe = vulnerabilities.filter(v => !v.withdrawn && (v.triage === 'P0' || v.triage === 'P1')).length;
   const uncertain = vulnerabilities.filter(v => !v.enriched || v.withdrawn ||
     !v.severity || v.severity === 'UNKNOWN' || v.severity === 'NONE').length;
@@ -223,11 +262,13 @@ function renderDetail(s) {
     grouped.get(key).items.push(v);
   }
   const groups = [...grouped.values()].sort((a, b) => {
+    const ak=Math.min(...a.items.map(v => kevSort(v, s))), bk=Math.min(...b.items.map(v => kevSort(v, s)));
     const ar=Math.min(...a.items.map(priorityOrder)), br=Math.min(...b.items.map(priorityOrder));
-    return ar - br || b.items.length - a.items.length;
+    return ak - bk || ar - br || b.items.length - a.items.length;
   });
   const vulnerabilities = groups.map((group, i) => {
-    const items = [...group.items].sort((a,b) => priorityOrder(a)-priorityOrder(b));
+    const items = [...group.items].sort((a,b) =>
+      kevSort(a, s) - kevSort(b, s) || priorityOrder(a) - priorityOrder(b));
     const rows = items.map((v) => {
       const aliases = (v.aliases || []).length ? `<div class="vuln-meta">CVE / aliases : ${escapeHtml(v.aliases.join(', '))}</div>` : '';
       const fix = (v.fixedVersions || []).length ? `Versions 'fixed' citées par OSV : <strong>${escapeHtml(v.fixedVersions.join(', '))}</strong>` : 'Aucune version corrigée documentée pour ce composant dans cette fiche OSV.';
@@ -241,7 +282,11 @@ function renderDetail(s) {
         ? `<div class="vuln-meta warn">Vecteur CVSS enregistré mais non interprété : ${escapeHtml(v.cvssVector)}</div>`
         : '';
       const provenance = `<div class="vuln-meta">Gravité : ${escapeHtml(severity)} · Provenance : ${escapeHtml(v.severitySource || 'non documentée')}.</div>`;
-      return `<li data-vuln-item data-severity="${escapeHtml(severity)}" class="vuln-item"><div class="vuln-head"><a target="_blank" rel="noopener noreferrer" href="https://osv.dev/vulnerability/${encodeURIComponent(String(v.id || ''))}">${escapeHtml(v.id)}</a><span class="priority-label priority-${escapeHtml(v.triage || 'REVIEW')}">${escapeHtml(priorityText(v))}</span></div>${summary}${aliases}${provenance}<div class="vuln-meta">${fix}</div>${cvss}${!v.enriched ? '<div class="vuln-meta warn">Détail non enrichi : seule la correspondance OSV est disponible.</div>' : ''}</li>`;
+      const kev = kevMatches(v, s.kevEvidence);
+      const kevBadge = !v.withdrawn && kev.length
+        ? `<span class="kev-badge" title="CISA KEV : exploitation observée dans la nature, pas nécessairement sur votre application.">CISA KEV · Exploitation observée</span><div class="vuln-meta">CVE confirmée(s) : ${escapeHtml(kev.join(', '))}. Ajout au catalogue : ${escapeHtml(s.kevEvidence.matchedCves[kev[0]] || 'date inconnue')}.</div>`
+        : '';
+      return `<li data-vuln-item data-severity="${escapeHtml(severity)}" class="vuln-item"><div class="vuln-head"><a target="_blank" rel="noopener noreferrer" href="https://osv.dev/vulnerability/${encodeURIComponent(String(v.id || ''))}">${escapeHtml(v.id)}</a><span class="priority-label priority-${escapeHtml(v.triage || 'REVIEW')}">${escapeHtml(priorityText(v))}</span>${kevBadge}</div>${summary}${aliases}${provenance}<div class="vuln-meta">${fix}</div>${cvss}${!v.enriched ? '<div class="vuln-meta warn">Détail non enrichi : seule la correspondance OSV est disponible.</div>' : ''}</li>`;
     }).join('');
     return `<details class="vuln-group"${i === 0 ? ' open' : ''}><summary><span>${escapeHtml(group.component)} <small>@ ${escapeHtml(group.version)}</small></span><span class="panel-count">${group.items.length} avis</span></summary><ul class="recs vuln-list">${rows}</ul></details>`;
   }).join('');
@@ -276,7 +321,11 @@ function renderDetail(s) {
   const suggestions = (s.vulnerabilities || []).filter(v => (v.fixedVersions || []).length && !v.withdrawn).length;
   const unqualified = (s.vulnerabilities || []).filter(v => !v.enriched || v.withdrawn
     || !v.severity || v.severity === 'UNKNOWN' || v.severity === 'NONE').length;
-  detail.innerHTML = `<div class="panel-title"><div><span class="eyebrow dark">RAPPORT D'ANALYSE</span><h3>Détail du rapport</h3></div><span class="status ${escapeHtml(s.status)}">${statusText(s.status)}</span></div><div class="detail-body"><h4 class="detail-project">${escapeHtml(s.project)}</h4><div class="detail-caption">Analysé le ${escapeHtml(dateText(s.createdAt))} · Java ${escapeHtml(s.javaVersion || 'non détecté')} · Spring Boot ${escapeHtml(s.springBootVersion || 'non détecté')}</div><div class="detail-stats"><div><span>Composants</span><b>${s.componentCount}</b></div><div><span>Avis OSV</span><b>${s.vulnerabilityCount}</b></div><div><span>Signal /100</span><b>${s.riskScore ?? 'N/A'}</b></div></div><section class="decision-summary" aria-label="Actions prioritaires"><h4>Les prochaines décisions</h4><ol>${topFive}</ol><p>Priorisation indicative issue du SBOM et des avis connus. Les correctifs et leur compatibilité ne sont pas validés automatiquement.</p></section>${renderOsvCoverage(s)}${renderOsvGaps(s)}<p class="risk-caveat">Le signal /100 est un indicateur volumétrique plafonné à 100. Il ne représente ni un score CVSS, ni une probabilité d'exploitation.</p><div class="insight-grid"><div><strong>${critical}</strong><span>Avis critiques ou hauts (source déclarée ou base CVSS v3 calculée)</span></div><div><strong>${suggestions}</strong><span>Avis avec pistes de versions corrigées, non retirés</span></div><div class="insight-review"><strong>${unqualified}</strong><span>Avis non qualifiés, détails absents ou fiches retirées — revue nécessaire</span></div></div>${unqualified ? `<div class="risk-data-warning" role="note">${unqualified} avis demandent une vérification des métadonnées. Un compteur de gravité haute égal à zéro ne signifie pas absence de vulnérabilités graves.</div>` : ''}<h4 class="detail-subheading">Plan d'action recommandé</h4><ol class="recs">${recs}</ol>${migration ? `<h4 class="detail-subheading">Plan de migration séquencé</h4><ol class="migration-list">${migration}</ol>` : ''}${graphSection}${remediationSection}${vulnerabilities ? `<h4 class="detail-subheading">Avis de sécurité identifiés (${s.vulnerabilityCount})</h4><p class="vuln-hint">Regroupés par dépendance et triés par priorité indicative issue des données OSV ou du calcul CVSS v3. Les avis non qualifiés restent à examiner. Les propositions de version ne garantissent pas la suppression de toutes les failles.</p><div class="vuln-filters"><label>Rechercher un avis<input id="vuln-search" type="search" placeholder="CVE, GHSA, composant, résumé…" autocomplete="off"></label><label>Sévérité qualifiée<select id="vuln-severity"><option value="ALL">Toutes</option><option value="CRITICAL">Critique</option><option value="HIGH">Haute</option><option value="MEDIUM">Moyenne</option><option value="LOW">Basse</option><option value="UNKNOWN">Inconnue</option><option value="NONE">CVSS 0.0 (à examiner)</option></select></label></div><p class="vuln-hint" id="vuln-filter-count"></p><div id="vuln-groups">${vulnerabilities}</div>` : '<p class="vuln-hint">Aucun avis répertorié dans le périmètre interrogé. Cela ne constitue pas un certificat de sécurité.</p>'}<div id="scan-comparison" class="comparison-panel"></div><h4 class="detail-subheading">Périmètre et limites</h4>${warns}<div class="report-actions"><a href="${api}/${encodeURIComponent(s.id)}/report" download>↧ Rapport HTML / PDF</a><a href="${api}/${encodeURIComponent(s.id)}/vulnerabilities.csv" download>↧ Export CSV</a><a href="${api}/${encodeURIComponent(s.id)}/remediations.csv" download>↧ Plan de remédiation CSV</a><a href="${api}/${encodeURIComponent(s.id)}/dependencies.csv" download>↧ Graphe CSV</a><a href="${api}/${encodeURIComponent(s.id)}/osv-gaps.csv" download>↧ Dépendances non interrogées CSV</a><button type="button" id="delete-scan">Supprimer</button></div></div>`;
+  const kevCount = (s.vulnerabilities || []).filter(v => !v.withdrawn && kevMatches(v, s.kevEvidence).length).length;
+  const kevSummary = s.kevEvidence?.available === true
+    ? `Catalogue CISA KEV du ${escapeHtml(String(s.kevEvidence.catalogDate || '').slice(0, 10))} · ${kevCount} avis OSV associés à une CVE du catalogue. Un avis absent du catalogue n'est pas nécessairement non exploité.`
+    : 'CISA KEV non évalué pour ce rapport (source indisponible, données historiques ou aucun alias CVE exploitable). Aucun résultat négatif ne peut être déduit.';
+  detail.innerHTML = `<div class="panel-title"><div><span class="eyebrow dark">RAPPORT D'ANALYSE</span><h3>Détail du rapport</h3></div><span class="status ${escapeHtml(s.status)}">${statusText(s.status)}</span></div><div class="detail-body"><h4 class="detail-project">${escapeHtml(s.project)}</h4><div class="detail-caption">Analysé le ${escapeHtml(dateText(s.createdAt))} · Java ${escapeHtml(s.javaVersion || 'non détecté')} · Spring Boot ${escapeHtml(s.springBootVersion || 'non détecté')}</div><div class="detail-stats"><div><span>Composants</span><b>${s.componentCount}</b></div><div><span>Avis OSV</span><b>${s.vulnerabilityCount}</b></div><div><span>Signal /100</span><b>${s.riskScore ?? 'N/A'}</b></div></div><section class="decision-summary" aria-label="Actions prioritaires"><h4>Les prochaines décisions</h4><ol>${topFive}</ol><p>${kevSummary}</p><p>La présence dans KEV signifie une exploitation observée dans la nature, pas une exploitation de cette application. Les correctifs et leur compatibilité ne sont pas validés automatiquement.</p></section>${renderOsvCoverage(s)}${renderOsvGaps(s)}<p class="risk-caveat">Le signal /100 est un indicateur volumétrique plafonné à 100. Il ne représente ni un score CVSS, ni une probabilité d'exploitation.</p><div class="insight-grid"><div><strong>${critical}</strong><span>Avis critiques ou hauts (source déclarée ou base CVSS v3 calculée)</span></div><div><strong>${suggestions}</strong><span>Avis avec pistes de versions corrigées, non retirés</span></div><div class="insight-review"><strong>${unqualified}</strong><span>Avis non qualifiés, détails absents ou fiches retirées — revue nécessaire</span></div></div>${unqualified ? `<div class="risk-data-warning" role="note">${unqualified} avis demandent une vérification des métadonnées. Un compteur de gravité haute égal à zéro ne signifie pas absence de vulnérabilités graves.</div>` : ''}<h4 class="detail-subheading">Plan d'action recommandé</h4><ol class="recs">${recs}</ol>${migration ? `<h4 class="detail-subheading">Plan de migration séquencé</h4><ol class="migration-list">${migration}</ol>` : ''}${graphSection}${remediationSection}${vulnerabilities ? `<h4 class="detail-subheading">Avis de sécurité identifiés (${s.vulnerabilityCount})</h4><p class="vuln-hint">Regroupés par dépendance et triés par priorité indicative issue des données OSV ou du calcul CVSS v3. Les avis non qualifiés restent à examiner. Les propositions de version ne garantissent pas la suppression de toutes les failles.</p><div class="vuln-filters"><label>Rechercher un avis<input id="vuln-search" type="search" placeholder="CVE, GHSA, composant, résumé…" autocomplete="off"></label><label>Sévérité qualifiée<select id="vuln-severity"><option value="ALL">Toutes</option><option value="CRITICAL">Critique</option><option value="HIGH">Haute</option><option value="MEDIUM">Moyenne</option><option value="LOW">Basse</option><option value="UNKNOWN">Inconnue</option><option value="NONE">CVSS 0.0 (à examiner)</option></select></label></div><p class="vuln-hint" id="vuln-filter-count"></p><div id="vuln-groups">${vulnerabilities}</div>` : '<p class="vuln-hint">Aucun avis répertorié dans le périmètre interrogé. Cela ne constitue pas un certificat de sécurité.</p>'}<div id="scan-comparison" class="comparison-panel"></div><h4 class="detail-subheading">Périmètre et limites</h4>${warns}<div class="report-actions"><a href="${api}/${encodeURIComponent(s.id)}/report" download>↧ Rapport HTML / PDF</a><a href="${api}/${encodeURIComponent(s.id)}/vulnerabilities.csv" download>↧ Export CSV</a><a href="${api}/${encodeURIComponent(s.id)}/remediations.csv" download>↧ Plan de remédiation CSV</a><a href="${api}/${encodeURIComponent(s.id)}/dependencies.csv" download>↧ Graphe CSV</a><a href="${api}/${encodeURIComponent(s.id)}/osv-gaps.csv" download>↧ Dépendances non interrogées CSV</a><button type="button" id="delete-scan">Supprimer</button></div></div>`;
   if (typeof window !== 'undefined' && window.LegacyGuardAuth && !window.LegacyGuardAuth.can('ADMIN')) {
     const del=detail.querySelector('#delete-scan');if(del){del.disabled=true;del.title='Rôle administrateur requis';}
   }
