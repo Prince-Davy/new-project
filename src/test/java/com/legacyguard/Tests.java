@@ -515,6 +515,8 @@ public final class Tests {
                         new OsvClient(URI.create("http://127.0.0.1:" + mock.getAddress().getPort() + "/v1/querybatch")))
                         .scan(sample,true);
                 ok(checked.status().equals("CHECKED"),"complete lookup and enriched detail expected");
+                ok(checked.recommendations().stream().anyMatch(x -> x.contains("en priorité les 1 avis")),
+                        "actionable CVSS-based priority must be included in the recommendations");
                 ok(checked.vulnerabilities().size()==1,"one OSV advisory expected");
                 var v=checked.vulnerabilities().get(0);
                 ok(v.severity().equals("CRITICAL") && v.triage().equals("P0"),
@@ -542,6 +544,10 @@ public final class Tests {
                 var partial = new ScanEngine(new SbomParser(), new OsvClient(URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/v1/querybatch"))).scan(sample, true);
                 ok(partial.status().equals("PARTIAL") && partial.riskScore() == null, "missing detail must be PARTIAL");
                 ok(partial.vulnerabilities().size() == 1, "matched IDs must survive detail failures");
+                ok(partial.recommendations().stream().anyMatch(x -> x.contains("Qualifier 1 avis")),
+                        "missing detail must create an explicit manual qualification action");
+                ok(partial.recommendations().stream().noneMatch(x -> x.contains("en priorité les 0 avis")),
+                        "never suggest reviewing zero high-severity advisories as an action");
             } finally { server.stop(0); }
         });
         test("OSV querybatch pagination follows next_page_token", () -> {
