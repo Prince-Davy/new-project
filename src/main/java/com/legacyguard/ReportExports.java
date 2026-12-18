@@ -9,12 +9,22 @@ public final class ReportExports {
     private ReportExports() {}
 
     public static String vulnerabilitiesCsv(Scan scan) {
-        StringBuilder csv = new StringBuilder("\uFEFFOSV ID,Composant,Version,Sévérité (déclarée ou CVSS v3 calculée),Source sévérité,Score de base CVSS v3 calculé,Vecteur CVSS,Priorité indicative,CVE / Alias,Versions fixes citées,Description,Statut enrichissement,URL OSV\r\n");
+        StringBuilder csv = new StringBuilder("\uFEFFOSV ID,Composant,Version,Sévérité (déclarée ou CVSS v3 calculée),Source sévérité,Score de base CVSS v3 calculé,Vecteur CVSS,Priorité indicative,CVE / Alias,CISA KEV,CVE figurant dans KEV,Versions fixes citées,Description,Statut enrichissement,URL OSV\r\n");
         for (Vulnerability v : scan.vulnerabilities()) {
             String cvssBase = CvssV3.assess(v.cvssVector()).map(s -> String.valueOf(s.base())).orElse("");
+            String listedCve = "";
+            if (scan.kevEvidence().available() && !v.withdrawn()) {
+                for (String id : new java.util.ArrayList<String>() {{ add(v.id()); addAll(v.aliases()); }}) {
+                    if (scan.kevEvidence().matchedCves().containsKey(id)) {
+                        listedCve = id; break;
+                    }
+                }
+            }
+            String kevLabel = !scan.kevEvidence().available() ? "NON_EVALUE"
+                    : listedCve.isEmpty() ? "NON_LISTE_DANS_L_INSTANTANE" : "EXPLOITATION_OBSERVEE_CISA";
             String[] fields = {v.id(), v.component(), v.version(), v.severity(), v.severitySource(),
                     cvssBase, v.cvssVector(), v.triage(), String.join("; ", v.aliases()),
-                    String.join("; ", v.fixedVersions()), v.summary(),
+                    kevLabel, listedCve, String.join("; ", v.fixedVersions()), v.summary(),
                     v.enriched() ? "Détaillé" : "Identifiant seul", v.sourceUrl()};
             for (int i = 0; i < fields.length; i++) {
                 if (i > 0) csv.append(',');
