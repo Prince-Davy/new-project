@@ -187,3 +187,7 @@ button:disabled{opacity:.5;cursor:not-allowed!important}
 .maven-import-trace h4{margin-top:0}
 .maven-import-trace p{font-size:12px;line-height:1.6;overflow-wrap:anywhere}
 .maven-trace-hash{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px!important;color:#c7d7e9;word-break:break-all}
+
+/* V1.7: qualitative OSV evidence gaps must not look like zero vulnerability risk. */
+.insight-review{grid-column:1 / -1}
+.risk-data-warning{padding:12px 15px;border-radius:9px;border:1px solid #896537;background:#2c241c;color:#f5d6ab;font-size:12px;line-height:1.6;margin:-8px 0 20px}
