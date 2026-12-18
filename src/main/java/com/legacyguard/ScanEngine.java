@@ -52,7 +52,7 @@ public final class ScanEngine {
         if (gaps.size() != inventory.components().size() - confirmedQueries)
             throw new IllegalStateException("OSV coverage and detailed gaps are inconsistent");
         warnings.add("Un inventaire de dépendances ne détecte pas les failles de logique applicative, de configuration ou d’exécution.");
-        if (online) warnings.add("La gravité OSV provient de la source ; P0/P1/P2/P3 sont des priorités indicatives, pas une preuve d’exploitabilité. Les correctifs proposés ne sont pas certifiés sûrs.");
+        if (online) warnings.add("La gravité d'un avis OSV est déclarée par la source ou calculée depuis un vecteur CVSS v3 de base complet. P0/P1/P2/P3 restent indicatifs, sans preuve d'exploitabilité ou de compatibilité des correctifs.");
         List<String> recommendations = new ArrayList<>();
         String boot = inventory.springBootVersion();
         if (!boot.isBlank() && boot.startsWith("2."))
@@ -62,11 +62,18 @@ public final class ScanEngine {
         else if (boot.isBlank())
             recommendations.add("Aucune dépendance principale Spring Boot identifiée ; vérifier manuellement le framework et la configuration de build.");
         if (!vulnerabilities.isEmpty()) {
-            long high = vulnerabilities.stream().filter(v -> v.severity().equals("CRITICAL") || v.severity().equals("HIGH")).count();
-            long fixes = vulnerabilities.stream().filter(v -> !v.fixedVersions().isEmpty()).count();
-            recommendations.add("Examiner d’abord les " + high + " avis OSV déclarés élevés ou critiques, puis vérifier leur atteignabilité et l’exposition métier.");
-            recommendations.add(fixes + " avis proposent une version corrigée selon OSV. Vérifier chaque candidat sur toutes les alertes, la compatibilité et les tests ; aucune version n’est approuvée automatiquement.");
-            recommendations.add("Examiner les avis de gravité inconnue et ceux dont les détails ne sont pas enrichis avant de conclure.");
+            long high = vulnerabilities.stream().filter(v -> !v.withdrawn() &&
+                    (v.severity().equals("CRITICAL") || v.severity().equals("HIGH"))).count();
+            long unqualified = vulnerabilities.stream().filter(v -> v.withdrawn() ||
+                    !v.enriched() || v.severity().equals("UNKNOWN") || v.severity().equals("NONE")).count();
+            long fixes = vulnerabilities.stream().filter(v -> !v.withdrawn()
+                    && !v.fixedVersions().isEmpty()).count();
+            if (high > 0) recommendations.add("Qualifier en priorité les " + high
+                    + " avis de gravité élevée ou critique (déclarée ou calculée depuis CVSS v3) : vérifier le contexte d'exécution, l'atteignabilité et l'exposition métier.");
+            if (unqualified > 0) recommendations.add("Qualifier " + unqualified
+                    + " avis sans gravité exploitable, à détails incomplets ou retirés. Un compteur HIGH/CRITICAL à zéro n'exclut pas des vulnérabilités graves.");
+            if (fixes > 0) recommendations.add(fixes + " avis citent des versions corrigées dans OSV : contrôler chaque candidat sur tous les avis, la compatibilité et les tests, sans approbation automatique.");
+            else recommendations.add("Aucune version candidate non retirée n'est documentée dans cet instantané OSV ; consulter les avis sources et les guides de migration.");
         }
         else if ("CHECKED".equals(status)) recommendations.add("Aucun avis OSV connu correspondant aux dépendances Maven contrôlées ; poursuivre la surveillance.");
         if (online && !gaps.isEmpty())
