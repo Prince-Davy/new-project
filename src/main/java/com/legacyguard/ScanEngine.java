@@ -3,6 +3,7 @@ package com.legacyguard;
 import com.legacyguard.ScanModel.OsvCoverage;
 import com.legacyguard.ScanModel.OsvDiagnostics;
 import com.legacyguard.ScanModel.OsvGap;
+import com.legacyguard.ScanModel.OsvPerformance;
 import com.legacyguard.ScanModel.Scan;
 import com.legacyguard.ScanModel.Vulnerability;
 import java.time.Instant;
@@ -24,10 +25,15 @@ public final class ScanEngine {
         String status = "NOT_CHECKED";
         Integer score = null;
         int confirmedQueries = 0;
+        OsvPerformance performance = OsvPerformance.unavailable();
         List<OsvGap> gaps = new ArrayList<>();
         if (online) {
             var result = osv.check(inventory.components());
             confirmedQueries = result.queried();
+            var measured = result.performance();
+            performance = new OsvPerformance(true, measured.uniqueEligible(),
+                    measured.reusedEntries(), measured.batchRequests(),
+                    measured.detailRequests(), measured.elapsedMillis());
             vulnerabilities = result.vulnerabilities();
             for (var gap : result.gaps()) {
                 var component = inventory.components().get(gap.index());
@@ -85,6 +91,6 @@ public final class ScanEngine {
                 status, score, boot, inventory.javaVersion(), inventory.components(),
                 List.copyOf(vulnerabilities), List.copyOf(recommendations), List.copyOf(warnings), inventory.graph(),
                 new OsvCoverage(true, inventory.components().size(), confirmedQueries),
-                new OsvDiagnostics(true, List.copyOf(gaps)));
+                new OsvDiagnostics(true, List.copyOf(gaps)), performance);
     }
 }
