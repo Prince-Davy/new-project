@@ -149,6 +149,10 @@ function renderOsvCoverage(s) {
 }
 function renderOsvPerformance(s) {
   const p = s.osvPerformance;
+  if (s.status === 'NOT_CHECKED' && p?.available !== true) {
+    return '<section class="osv-performance"><h4>Mesures du moteur OSV · V1.8</h4>' +
+      '<p>Contrôle OSV non demandé : aucune métrique réseau à afficher pour cette analyse hors ligne.</p></section>';
+  }
   const valid = p?.available === true &&
     ['uniqueEligible','reusedEntries','batchRequests','detailRequests','durationMillis']
       .every(key => Number.isSafeInteger(p[key]) && p[key] >= 0) &&
