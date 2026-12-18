@@ -406,7 +406,7 @@ public final class Tests {
                     "optional temporal metrics must not affect base scoring");
             for (String invalid : java.util.List.of("9.8", "CVSS:4.0/AV:N/AC:L/PR:N/UI:N",
                     "CVSS:3.1/AV:N", critical + "/AV:P", critical.replace("PR:N", "PR:X"),
-                    critical.replace("C:H", "C:X"), "not-a-vector")) {
+                    critical.replace("C:H", "C:X"), critical + "/FOO:X", "not-a-vector")) {
                 ok(CvssV3.assess(invalid).isEmpty(), "reject incomplete/invalid CVSS vector: " + invalid);
             }
         });
@@ -484,6 +484,47 @@ public final class Tests {
             ok(((java.util.List<?>)diff.get("newMatches")).size() == 1, "new finding count");
             ok(((java.util.List<?>)diff.get("noLongerMatched")).size() == 1, "absent finding count");
             ok(!Boolean.TRUE.equals(ScanComparison.compare(offline, after).get("comparable")), "offline cannot be compared");
+        });
+        test("Full OSV scan derives CVSS severity from an advisory vector only", () -> {
+            var mock = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+            mock.createContext("/v1/querybatch", exchange -> {
+                var payload = Json.object(Json.parse(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)));
+                var response = new java.util.ArrayList<Object>();
+                for (Object q : Json.array(payload.get("queries"))) {
+                    String name = Json.string(Json.object(Json.object(q).get("package")).get("name"));
+                    response.add("org.apache.logging.log4j:log4j-core".equals(name)
+                            ? Map.of("vulns",java.util.List.of(Map.of("id","GHSA-cvss-vector-only")))
+                            : Map.of());
+                }
+                byte[] bytes = Json.stringify(Map.of("results",response)).getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200,bytes.length);exchange.getResponseBody().write(bytes);exchange.close();
+            });
+            mock.createContext("/v1/vulns/GHSA-cvss-vector-only", exchange -> {
+                String vector = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H";
+                var affected = Map.of("package", Map.of("ecosystem","Maven",
+                        "name","org.apache.logging.log4j:log4j-core"));
+                byte[] bytes = Json.stringify(Map.of("id","GHSA-cvss-vector-only",
+                        "severity",java.util.List.of(Map.of("type","CVSS_V3","score",vector)),
+                        "affected",java.util.List.of(affected))).getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200,bytes.length);exchange.getResponseBody().write(bytes);exchange.close();
+            });
+            mock.start();
+            try {
+                var checked = new ScanEngine(new SbomParser(),
+                        new OsvClient(URI.create("http://127.0.0.1:" + mock.getAddress().getPort() + "/v1/querybatch")))
+                        .scan(sample,true);
+                ok(checked.status().equals("CHECKED"),"complete lookup and enriched detail expected");
+                ok(checked.vulnerabilities().size()==1,"one OSV advisory expected");
+                var v=checked.vulnerabilities().get(0);
+                ok(v.severity().equals("CRITICAL") && v.triage().equals("P0"),
+                        "CVSS v3.1 should qualify severity without database_specific labels");
+                ok(v.severitySource().contains("calculé"),"computed evidence must not be presented as declared");
+                ok(checked.riskScore()==15,"existing volumetric signal must remain unchanged, not CVSS");
+                ok(ReportExports.vulnerabilitiesCsv(checked).contains("9.8"),
+                        "export should carry numeric score and provenance");
+                ok(HtmlReport.render(checked).contains("Base CVSS v3.1 : 9.8/10"),
+                        "printable report should identify the computed CVSS base");
+            } finally { mock.stop(0); }
         });
         test("OSV detail failure marked PARTIAL, never misleadingly verified", () -> {
             var server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
