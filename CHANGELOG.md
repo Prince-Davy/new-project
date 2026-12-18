@@ -1,3 +1,11 @@
+## 1.8.0 — Regroupement des interrogations OSV et mesures d'exécution
+
+- Requêtes identiques Maven coordonnées/version regroupées dans chaque scan ; pagination, défaillances et couvertures propagées à chaque index original du SBOM.
+- Limite de 1 000 requêtes appliquée aux coordonnées/version distinctes ; aucun résultat créé à partir d'une entrée non interrogée.
+- Métriques enregistrées : nombre de coordonnées/version éligibles uniques, entrées regroupées, appels querybatch/détails effectués, durée observée en millisecondes.
+- Affichage dashboard et rapport HTML, anciennes analyses sans métriques explicitement marquées « indisponibles ».
+- Tests locaux Java/HTTP et JavaScript : déduplication, erreurs OSV, pagination, limite 1000, persistance, compatibilité des anciens rapports et bornage des données.
+
 ## 1.7.0 — Classification CVSS v3 explicite et qualité de qualification
 
 - Calcul de la gravité depuis les vecteurs OSV CVSS v3.0/v3.1 complets (FIRST), avec sélection prudente d'une gravité propre au package Maven quand elle est applicable.

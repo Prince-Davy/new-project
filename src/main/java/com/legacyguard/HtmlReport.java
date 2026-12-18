@@ -58,6 +58,19 @@ public final class HtmlReport {
         }
         b.append("<p class='muted'>Ces compteurs portent seulement sur l'inventaire SBOM et les recherches OSV. ")
                 .append("Ils ne garantissent pas l'exhaustivité du SBOM, l'absence de failles ni l'exploitabilité ou la correction des avis.</p>");
+        b.append("<h2>Mesures de l'analyse OSV — V1.8</h2>");
+        var metrics = scan.osvPerformance();
+        if (!metrics.available()) {
+            b.append("<p class='notice'>Mesures de temps et de requêtes indisponibles pour cet ancien rapport. Aucun chiffre n'est reconstitué.</p>");
+        } else {
+            b.append("<table><thead><tr><th>Mesure</th><th>Valeur observée</th></tr></thead><tbody>");
+            b.append("<tr><td>Coordonnées/version distinctes éligibles</td><td>").append(metrics.uniqueEligible()).append("</td></tr>");
+            b.append("<tr><td>Entrées SBOM regroupées</td><td>").append(metrics.reusedEntries()).append("</td></tr>");
+            b.append("<tr><td>Appels de recherche OSV (pagination comprise)</td><td>").append(metrics.batchRequests()).append("</td></tr>");
+            b.append("<tr><td>Appels de fiches détaillées OSV</td><td>").append(metrics.detailRequests()).append("</td></tr>");
+            b.append("<tr><td>Durée observée du contrôle OSV</td><td>").append(metrics.durationMillis()).append(" ms</td></tr>");
+            b.append("</tbody></table><p class='muted'>Mesures de cette seule exécution. Le regroupement des appels n'atteste pas l'exhaustivité du SBOM, la disponibilité du service ni une amélioration de vitesse garantie.</p>");
+        }
         b.append("<h2>Dépendances non interrogées par OSV — diagnostic V1.4</h2>");
         var diagnostics = scan.osvDiagnostics();
         if (!diagnostics.available()) {

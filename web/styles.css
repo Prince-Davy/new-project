@@ -191,3 +191,12 @@ button:disabled{opacity:.5;cursor:not-allowed!important}
 /* V1.7: qualitative OSV evidence gaps must not look like zero vulnerability risk. */
 .insight-review{grid-column:1 / -1}
 .risk-data-warning{padding:12px 15px;border-radius:9px;border:1px solid #896537;background:#2c241c;color:#f5d6ab;font-size:12px;line-height:1.6;margin:-8px 0 20px}
+
+/* V1.8: measured OSV activity, not an assurance of scan completeness or safety. */
+.osv-performance{margin:12px 0 16px;padding:13px 17px;border:1px solid #344a67;border-radius:10px;background:#141e30;color:#d4deed}
+.osv-performance h4{font-size:13px;margin:0 0 10px;color:#eff3ff}
+.osv-performance p{font-size:11px;line-height:1.6;margin:10px 0 0;color:#acbad0}
+.osv-performance-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px}
+.osv-performance-grid>div{padding:9px 10px;border:1px solid #2f3c53;border-radius:8px;background:#1a2539}
+.osv-performance-grid b{display:block;color:#f0e9ff;font-size:16px;margin-bottom:5px}
+.osv-performance-grid span{font-size:11px;line-height:1.4;color:#b9c9de}

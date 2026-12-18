@@ -245,6 +245,40 @@ test('V1.7 never interprets unsupported CVSS vectors or unsourced numerical data
   assert.doesNotMatch(html,/Score de base CVSS v3\.x/);
 });
 
+test('V1.8 shows recorded OSV workload without representing it as security completeness', () => {
+  const e=environment();
+  e.ctx.sample={...reports[0],
+    osvCoverage:{available:true,total:6,queried:6,notQueried:0},
+    osvPerformance:{available:true,uniqueEligible:5,reusedEntries:1,batchRequests:1,
+      detailRequests:1,durationMillis:87}
+  };
+  vm.runInContext('renderDetail(sample)',e.ctx);
+  const html=e.nodes.get('detail-panel').innerHTML;
+  assert.match(html,/Mesures du moteur OSV · V1\.8/);
+  assert.match(html,/Coordonnées\/version distinctes éligibles/);
+  assert.match(html,/>1<\/b><span>Entrées SBOM regroupées/);
+  assert.match(html,/>87 ms<\/b><span>Durée observée du contrôle OSV/);
+  assert.match(html,/pas un score de sécurité/);
+  assert.match(html,/sans preuve d.exhaustivité/);
+});
+
+test('V1.8 reports old or inconsistent workload metadata as unavailable, never as zero', () => {
+  const e=environment();
+  e.ctx.sample={...reports[0]};
+  vm.runInContext('renderDetail(sample)',e.ctx);
+  let html=e.nodes.get('detail-panel').innerHTML;
+  assert.match(html,/Mesures indisponibles pour ce rapport historique ou incohérentes/);
+  e.ctx.sample={...reports[0],
+    osvCoverage:{available:true,total:2,queried:2},
+    osvPerformance:{available:true,uniqueEligible:3,reusedEntries:0,batchRequests:1,
+      detailRequests:0,durationMillis:2}
+  };
+  vm.runInContext('renderDetail(sample)',e.ctx);
+  html=e.nodes.get('detail-panel').innerHTML;
+  assert.match(html,/Mesures indisponibles pour ce rapport historique ou incohérentes/);
+  assert.doesNotMatch(html,/>3<\/b><span>Coordonnées\/version distinctes éligibles/);
+});
+
 test('dashboard does not inflate projects or findings when one application is rescanned', () => {
   const repeated = [
     {...reports[0], project:' legacy-payment-api ', createdAt:'2026-12-15T10:00:00Z'},
