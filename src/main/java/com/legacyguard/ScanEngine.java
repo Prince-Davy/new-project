@@ -1,5 +1,6 @@
 package com.legacyguard;
 
+import com.legacyguard.ScanModel.KevEvidence;
 import com.legacyguard.ScanModel.OsvCoverage;
 import com.legacyguard.ScanModel.OsvDiagnostics;
 import com.legacyguard.ScanModel.OsvGap;
@@ -14,8 +15,13 @@ import java.util.UUID;
 public final class ScanEngine {
     private final SbomParser parser;
     private final OsvClient osv;
-    public ScanEngine() { this(new SbomParser(), new OsvClient()); }
-    public ScanEngine(SbomParser parser, OsvClient osv) { this.parser = parser; this.osv = osv; }
+    private final KevClient kev;
+    public ScanEngine() { this(new SbomParser(), new OsvClient(), new KevClient()); }
+    /** Existing mock-OSV tests remain deterministic and do not contact CISA. */
+    public ScanEngine(SbomParser parser, OsvClient osv) { this(parser, osv, KevClient.disabled()); }
+    public ScanEngine(SbomParser parser, OsvClient osv, KevClient kev) {
+        this.parser = parser; this.osv = osv; this.kev = kev;
+    }
 
     public Scan scan(String sbom, boolean online) {
         var inventory = parser.read(sbom);
@@ -23,12 +29,15 @@ public final class ScanEngine {
         List<String> warnings = new ArrayList<>();
         String status = "NOT_CHECKED";
         Integer score = null;
+        KevEvidence kevEvidence = KevEvidence.unavailable();
         int confirmedQueries = 0;
         List<OsvGap> gaps = new ArrayList<>();
         if (online) {
             var result = osv.check(inventory.components());
             confirmedQueries = result.queried();
             vulnerabilities = result.vulnerabilities();
+            if (!vulnerabilities.isEmpty())
+                kevEvidence = kev.check(vulnerabilities);
             for (var gap : result.gaps()) {
                 var component = inventory.components().get(gap.index());
                 gaps.add(new OsvGap(gap.index(), component.coordinate(), component.version(), gap.reason()));
@@ -85,6 +94,6 @@ public final class ScanEngine {
                 status, score, boot, inventory.javaVersion(), inventory.components(),
                 List.copyOf(vulnerabilities), List.copyOf(recommendations), List.copyOf(warnings), inventory.graph(),
                 new OsvCoverage(true, inventory.components().size(), confirmedQueries),
-                new OsvDiagnostics(true, List.copyOf(gaps)));
+                new OsvDiagnostics(true, List.copyOf(gaps)), kevEvidence);
     }
 }
