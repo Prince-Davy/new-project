@@ -9,11 +9,13 @@ public final class ReportExports {
     private ReportExports() {}
 
     public static String vulnerabilitiesCsv(Scan scan) {
-        StringBuilder csv = new StringBuilder("\uFEFFOSV ID,Composant,Version,Sévérité déclarée,Source sévérité,Priorité indicative,CVE / Alias,Versions fixes citées,Description,Statut enrichissement,URL OSV\r\n");
+        StringBuilder csv = new StringBuilder("\uFEFFOSV ID,Composant,Version,Sévérité (déclarée ou CVSS v3 calculée),Source sévérité,Score de base CVSS v3 calculé,Vecteur CVSS,Priorité indicative,CVE / Alias,Versions fixes citées,Description,Statut enrichissement,URL OSV\r\n");
         for (Vulnerability v : scan.vulnerabilities()) {
+            String cvssBase = CvssV3.assess(v.cvssVector()).map(s -> String.valueOf(s.base())).orElse("");
             String[] fields = {v.id(), v.component(), v.version(), v.severity(), v.severitySource(),
-                    v.triage(), String.join("; ", v.aliases()), String.join("; ", v.fixedVersions()),
-                    v.summary(), v.enriched() ? "Détaillé" : "Identifiant seul", v.sourceUrl()};
+                    cvssBase, v.cvssVector(), v.triage(), String.join("; ", v.aliases()),
+                    String.join("; ", v.fixedVersions()), v.summary(),
+                    v.enriched() ? "Détaillé" : "Identifiant seul", v.sourceUrl()};
             for (int i = 0; i < fields.length; i++) {
                 if (i > 0) csv.append(',');
                 csv.append(cell(fields[i]));
