@@ -1,3 +1,11 @@
+## Correctifs avant pilote client (sur branche, à valider)
+
+- Le seuil d'enrichissement OSV passe de 60 à 400 avis distincts, avec quatre requêtes parallèles au maximum et un budget temporel de 45 secondes. Aucun faux contrôle complet en cas de dépassement.
+- Les avis OSV connus des scans `PARTIAL` sont visibles dans les indicateurs, avec détail séparé du nombre de scans complets/partiels.
+- Calcul uniquement indicatif du premier seuil commun d'événements `fixed` ; confirmation OSV en direct et tests Maven nécessaires, sinon état non déterminable.
+- Synthèse des cinq décisions à examiner avant l'annexe détaillée, numéros de versions internes retirés des intitulés visibles.
+- Tests ciblés sur 70 avis enrichis, métriques partielles, filtre des scans hors ligne, seuil de version non certifié et compatibilité des historiques.
+
 ## 1.7.0 — Classification CVSS v3 explicite et qualité de qualification
 
 - Calcul de la gravité depuis les vecteurs OSV CVSS v3.0/v3.1 complets (FIRST), avec sélection prudente d'une gravité propre au package Maven quand elle est applicable.
