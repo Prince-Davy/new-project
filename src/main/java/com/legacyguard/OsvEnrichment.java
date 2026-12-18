@@ -22,12 +22,15 @@ public final class OsvEnrichment {
         String severity = severityValue(Json.objectOrEmpty(detail.get("database_specific")).get("severity"));
         String source = severity.equals("UNKNOWN") ? "" : "OSV database_specific";
         String vector = vector(Json.arrayOrEmpty(detail.get("severity")));
+        var affectedWithVectors = new ArrayList<Map<String,Object>>();
         LinkedHashSet<String> fixed = new LinkedHashSet<>();
         for (Object x : Json.arrayOrEmpty(detail.get("affected"))) {
             Map<String,Object> affected = Json.objectOrEmpty(x);
             Map<String,Object> pkg = Json.objectOrEmpty(affected.get("package"));
             if (!"Maven".equalsIgnoreCase(Json.string(pkg.get("ecosystem"))) ||
                     !existing.component().equals(Json.string(pkg.get("name")))) continue;
+            if (!Json.arrayOrEmpty(affected.get("severity")).isEmpty())
+                affectedWithVectors.add(affected);
             if (severity.equals("UNKNOWN")) {
                 severity = severityValue(Json.objectOrEmpty(affected.get("ecosystem_specific")).get("severity"));
                 if (!severity.equals("UNKNOWN")) source = "OSV ecosystem_specific";
@@ -36,7 +39,6 @@ public final class OsvEnrichment {
                 severity = severityValue(Json.objectOrEmpty(affected.get("database_specific")).get("severity"));
                 if (!severity.equals("UNKNOWN")) source = "OSV affected.database_specific";
             }
-            if (vector.isBlank()) vector = vector(Json.arrayOrEmpty(affected.get("severity")));
             for (Object rangeObj : Json.arrayOrEmpty(affected.get("ranges"))) {
                 Map<String,Object> range = Json.objectOrEmpty(rangeObj);
                 if (!"ECOSYSTEM".equals(Json.string(range.get("type")))) continue;
@@ -45,6 +47,24 @@ public final class OsvEnrichment {
                     if (!value.isBlank() && value.length() < 100 && fixed.size() < 12) fixed.add(value);
                 }
             }
+        }
+        if (!affectedWithVectors.isEmpty()) {
+            // OSV package-level vectors supersede global vectors for the matching Maven package.
+            // If several entries claim different versions, do not guess which one the query matched.
+            Map<String,Object> applicable = affectedWithVectors.size() == 1
+                    ? affectedWithVectors.get(0) : null;
+            if (affectedWithVectors.size() > 1) {
+                var explicit = affectedWithVectors.stream()
+                        .filter(a -> Json.arrayOrEmpty(a.get("versions")).stream()
+                                .anyMatch(v -> existing.version().equals(Json.string(v)))).toList();
+                if (explicit.size() == 1) applicable = explicit.get(0);
+            }
+            vector = applicable == null ? "" : vector(Json.arrayOrEmpty(applicable.get("severity")));
+        }
+        var calculated = CvssV3.assess(vector);
+        if (calculated.isPresent()) {
+            severity = calculated.get().severity();
+            source = "CVSS v" + calculated.get().version() + " base calculé depuis le vecteur OSV";
         }
         return new Vulnerability(existing.id(), existing.component(), existing.version(), existing.sourceUrl(),
                 limit(Json.string(detail.get("summary")), 400), List.copyOf(aliases), severity,
@@ -62,13 +82,28 @@ public final class OsvEnrichment {
         };
     }
     private static String vector(List<Object> severity) {
-        for (Object s : severity) {
-            Map<String,Object> item = Json.objectOrEmpty(s);
-            String score = Json.string(item.get("score"));
+        String best = "";
+        double bestScore = -1;
+        String unscored = "";
+        for (Object entry : severity) {
+            var item = Json.objectOrEmpty(entry);
             String type = Json.string(item.get("type"));
-            if (type.startsWith("CVSS") && (score.startsWith("CVSS:") || score.matches("[0-9]+(\\.[0-9]+)?")))
-                return score;
+            String score = Json.string(item.get("score"));
+            if (score.length() > 250) continue;
+            if ("CVSS_V3".equals(type)) {
+                var parsed = CvssV3.assess(score);
+                if (parsed.isPresent() && parsed.get().base() > bestScore) {
+                    best = score;
+                    bestScore = parsed.get().base();
+                } else if (unscored.isBlank() && score.startsWith("CVSS:3.")) {
+                    unscored = score;
+                }
+            } else if ("CVSS_V4".equals(type) && score.startsWith("CVSS:4.")
+                    && unscored.isBlank()) {
+                // Stored for evidence; no CVSS v4 interpretation by this engine.
+                unscored = score;
+            }
         }
-        return "";
+        return !best.isBlank() ? best : unscored;
     }
 }
