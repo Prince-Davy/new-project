@@ -458,7 +458,7 @@ test('re-rendering the same report replaces its HTML instead of duplicating tech
   }};
   vm.runInContext('renderDetail(sample);renderDetail(sample)',e.ctx);
   const html=e.nodes.get('detail-panel').innerHTML;
-  assert.equal((html.match(/<h4 class="detail-subheading">Graphe Maven V0\.5<\/h4>/g)||[]).length,1);
-  assert.equal((html.match(/<h4 class="detail-subheading">Moteur de remédiation V0\.4<\/h4>/g)||[]).length,1);
+  assert.equal((html.match(/<h4 class="detail-subheading">Relations entre dépendances<\/h4>/g)||[]).length,1);
+  assert.equal((html.match(/<h4 class="detail-subheading">Pistes de remédiation<\/h4>/g)||[]).length,1);
   assert.equal((html.match(/class="report-actions"/g)||[]).length,1);
 });
