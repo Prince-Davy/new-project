@@ -76,6 +76,25 @@ public final class RemediationPlanner {
                 candidateEvidence.computeIfAbsent(fixed, k -> new LinkedHashSet<>()).add(v.id());
             }
         }
+        // Earliest numeric 'fixed' threshold jointly documented by all active
+        // advisory records. This is only a candidate for live OSV validation:
+        // range reintroduction and Maven/BOM compatibility remain unknown.
+        var active = vulns.stream().filter(v -> !v.withdrawn()).toList();
+        String minimumCommon = "";
+        boolean enoughEvidence = !active.isEmpty() && active.stream().allMatch(v ->
+                v.enriched() && !v.fixedVersions().isEmpty()
+                        && v.fixedVersions().stream().allMatch(value -> NUMERIC.matcher(value).matches()));
+        if (enoughEvidence) {
+            var ascending = new ArrayList<>(candidateEvidence.keySet());
+            ascending.sort(RemediationPlanner::compareVersions);
+            for (String candidate : ascending) {
+                if (active.stream().allMatch(v -> v.fixedVersions().stream().anyMatch(fixed ->
+                        compareVersions(fixed, candidate) <= 0))) {
+                    minimumCommon = candidate;
+                    break;
+                }
+            }
+        }
         List<Map<String,Object>> candidates = new ArrayList<>();
         List<String> sorted = new ArrayList<>(candidateEvidence.keySet());
         sorted.sort((a,b) -> {
@@ -99,6 +118,9 @@ public final class RemediationPlanner {
         data.put("advisoryIds", vulns.stream().map(Vulnerability::id).distinct().toList());
         data.put("evidenceStatus", insufficient == 0 ? "COMPLETE_METADATA" : "INCOMPLETE_METADATA");
         data.put("candidateHint", candidates.isEmpty() ? "" : candidates.get(0).get("version"));
+        data.put("minimumCommonCandidate", minimumCommon);
+        data.put("minimumCommonCandidateStatus", minimumCommon.isEmpty()
+                ? "INSUFFICIENT_OR_AMBIGUOUS_EVIDENCE" : "FIX_EVENTS_ONLY_NOT_VERIFIED");
         data.put("candidates", List.copyOf(candidates));
         data.put("verification", "NOT_TESTED");
         data.put("checklist", List.of(
@@ -109,9 +131,9 @@ public final class RemediationPlanner {
                 "Executer build, tests unitaires, integration, securite et verification runtime.",
                 "Regenerer un SBOM, rescanner OSV, comparer les resultats et valider manuellement."
         ));
-        data.put("warning", "Les versions fixed provenant d'avis differents peuvent concerner des branches "
-                + "distinctes. Une version citee par OSV ne prouve pas qu'elle resout les "
-                + "autres avis, ni qu'elle est compatible avec le projet.");
+        data.put("warning", "La premiere borne commune calculee depuis les evenements fixed OSV "
+                + "n'est PAS une version minimale corrigee prouvee : branches, reintroductions et nouveaux avis "
+                + "restent possibles. Utiliser le controle OSV en direct, verifier le graphe Maven/BOM et les tests.");
         return data;
     }
 
