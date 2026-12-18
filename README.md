@@ -1,8 +1,19 @@
-# LegacyGuard v1.6.1 — validation guidée des fichiers Maven importés
+# LegacyGuard v1.7.0 — qualification CVSS v3 des avis OSV
 
-**Java 21, zero external runtime dependencies, local web dashboard.** Import CycloneDX JSON SBOMs, optionally query OSV for Maven advisories, inspect advisory details and source-declared severity, identify candidate fixed versions from affected Maven ranges, plan upgrades, compare consecutive checked scans, export HTML and CSV.
+**Java 21, zero external runtime dependencies, local web dashboard.** Import CycloneDX JSON SBOMs, optionally query OSV for Maven advisories, inspect advisory details and source-declared or CVSS-v3-calculated severity, identify candidate fixed versions from affected Maven ranges, plan upgrades, compare consecutive checked scans, export HTML and CSV.
 
 > **Scope:** working **local prototype**, not a production SaaS, vulnerability verification, exploitability assessment or compliance certificate. The service binds to **127.0.0.1 only**, uses **ephemeral local role codes (not enterprise identity)**, and must NEVER be exposed to the Internet or another computer. Existing v0.1 scan files remain readable.
+
+## V1.7.0 — Qualifier les avis OSV avec leur score de base CVSS v3
+
+- Analyse des vecteurs complets **CVSS v3.0 et v3.1** selon les formules FIRST : score de base (/10) et classe de sévérité. Les sources CVSS spécifiques à un package Maven sont prises en compte lorsque leur association est non ambiguë.
+- Gravité et provenance du calcul visibles dans l'application, les rapports HTML et les exports CSV. Les vecteurs CVSS v4, incomplets ou non attribuables restent non interprétés.
+- Un compteur supplémentaire **avis non qualifiés / retirés / non enrichis** évite d'assimiler l'absence de sévérité haute à l'absence de problème.
+- **Aucune modification rétroactive des priorités stockées** des anciens rapports. Les vecteurs CVSS v3 déjà conservés peuvent être évalués pour affichage, mais cela ne remplace pas un nouveau contrôle OSV.
+
+Les niveaux P0–P3 ne représentent **ni une probabilité d'exploitation, ni un risque métier** ; un CVSS est une gravité intrinsèque et les versions candidates doivent toujours être validées humainement.
+
+[Guide V1.7, méthode de calcul et limites](docs/OSV_CVSS_V17.md).
 
 ## V1.6.1 — Éviter la confusion entre SBOM et arbre Maven
 
