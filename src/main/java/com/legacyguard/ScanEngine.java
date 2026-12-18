@@ -1,5 +1,6 @@
 package com.legacyguard;
 
+import com.legacyguard.ScanModel.EpssEvidence;
 import com.legacyguard.ScanModel.KevEvidence;
 import com.legacyguard.ScanModel.OsvCoverage;
 import com.legacyguard.ScanModel.OsvDiagnostics;
@@ -16,11 +17,16 @@ public final class ScanEngine {
     private final SbomParser parser;
     private final OsvClient osv;
     private final KevClient kev;
-    public ScanEngine() { this(new SbomParser(), new OsvClient(), new KevClient()); }
+    private final EpssClient epss;
+    public ScanEngine() { this(new SbomParser(), new OsvClient(), new KevClient(), new EpssClient()); }
     /** Existing mock-OSV tests remain deterministic and do not contact CISA. */
     public ScanEngine(SbomParser parser, OsvClient osv) { this(parser, osv, KevClient.disabled()); }
+    /** KEV-only callers (existing tests) never contact FIRST EPSS. */
     public ScanEngine(SbomParser parser, OsvClient osv, KevClient kev) {
-        this.parser = parser; this.osv = osv; this.kev = kev;
+        this(parser, osv, kev, EpssClient.disabled());
+    }
+    public ScanEngine(SbomParser parser, OsvClient osv, KevClient kev, EpssClient epss) {
+        this.parser = parser; this.osv = osv; this.kev = kev; this.epss = epss;
     }
 
     public Scan scan(String sbom, boolean online) {
@@ -30,14 +36,17 @@ public final class ScanEngine {
         String status = "NOT_CHECKED";
         Integer score = null;
         KevEvidence kevEvidence = KevEvidence.unavailable();
+        EpssEvidence epssEvidence = EpssEvidence.unavailable();
         int confirmedQueries = 0;
         List<OsvGap> gaps = new ArrayList<>();
         if (online) {
             var result = osv.check(inventory.components());
             confirmedQueries = result.queried();
             vulnerabilities = result.vulnerabilities();
-            if (!vulnerabilities.isEmpty())
+            if (!vulnerabilities.isEmpty()) {
                 kevEvidence = kev.check(vulnerabilities);
+                epssEvidence = epss.check(vulnerabilities);
+            }
             for (var gap : result.gaps()) {
                 var component = inventory.components().get(gap.index());
                 gaps.add(new OsvGap(gap.index(), component.coordinate(), component.version(), gap.reason()));
@@ -94,6 +103,6 @@ public final class ScanEngine {
                 status, score, boot, inventory.javaVersion(), inventory.components(),
                 List.copyOf(vulnerabilities), List.copyOf(recommendations), List.copyOf(warnings), inventory.graph(),
                 new OsvCoverage(true, inventory.components().size(), confirmedQueries),
-                new OsvDiagnostics(true, List.copyOf(gaps)), kevEvidence);
+                new OsvDiagnostics(true, List.copyOf(gaps)), kevEvidence, epssEvidence);
     }
 }

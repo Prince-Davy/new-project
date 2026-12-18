@@ -315,6 +315,40 @@ test('every CISA KEV component reaches the summary, highest CVSS first', () => {
     'highest CVSS component must come first in the summary');
 });
 
+test('EPSS >= 10 % ranks right after KEV and is shown per advisory', () => {
+  const e=environment();
+  const adv=(id,component,version,cve,triage)=>({id,component,version,severity:'HIGH',triage,
+    aliases:[cve],enriched:true,withdrawn:false});
+  e.ctx.sample={...reports[0],vulnerabilityCount:3,
+    kevEvidence:{available:true,fetchedAt:'2026-12-19T00:00:00Z',catalogDate:'2026-12-18T12:00:00Z',
+      matchedCves:{'CVE-2021-44228':'2021-12-10'}},
+    epssEvidence:{available:true,fetchedAt:'2026-12-19T00:00:00Z',scoreDate:'2026-12-18',
+      scores:{'CVE-2021-44228':{epss:0.99999,percentile:1},'CVE-2020-36518':{epss:0.15,percentile:0.95},
+        'CVE-2020-0001':{epss:0.001,percentile:0.3}}},
+    vulnerabilities:[
+      adv('GHSA-low','g:low','1.0','CVE-2020-0001','P0'),
+      adv('GHSA-57j2-w4cx-62h2','com.fasterxml.jackson.core:jackson-databind','2.9.8','CVE-2020-36518','P1'),
+      adv('GHSA-jfh8-c2jp-5v3q','org.apache.logging.log4j:log4j-core','2.14.1','CVE-2021-44228','P1')
+    ]};
+  vm.runInContext('renderDetail(sample)',e.ctx);
+  const html=e.nodes.get('detail-panel').innerHTML;
+  assert.ok(html.indexOf('GHSA-jfh8-c2jp-5v3q') < html.indexOf('GHSA-57j2-w4cx-62h2') &&
+    html.indexOf('GHSA-57j2-w4cx-62h2') < html.indexOf('GHSA-low'), 'KEV, then EPSS >= 10 %, then P0 without signal');
+  assert.match(html,/EPSS ≥ 10 % : 1 avis hors KEV .*jackson-databind 2\.9\.8/);
+  assert.match(html,/EPSS \(FIRST\) : <strong>15,0 %<\/strong>/);
+  assert.match(html,/Scores EPSS \(FIRST\) du 2026-12-18/);
+});
+
+test('missing EPSS evidence is shown as not evaluated, never as low', () => {
+  const e=environment();
+  e.ctx.sample={...reports[0],vulnerabilities:[{id:'GHSA-x',component:'g:x',version:'1',severity:'HIGH',
+    triage:'P1',aliases:['CVE-2020-0001'],enriched:true,withdrawn:false}]};
+  vm.runInContext('renderDetail(sample)',e.ctx);
+  const html=e.nodes.get('detail-panel').innerHTML;
+  assert.match(html,/EPSS non évalué pour ce rapport/);
+  assert.doesNotMatch(html,/EPSS \(FIRST\) : <strong>/);
+});
+
 test('historic or offline scans do not fabricate a negative CISA KEV result', () => {
   const e=environment();
   e.ctx.sample={...reports[0],kevEvidence:{available:false,fetchedAt:'',catalogDate:'',matchedCves:{}},
