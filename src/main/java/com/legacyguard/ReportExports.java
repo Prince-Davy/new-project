@@ -14,7 +14,10 @@ public final class ReportExports {
             String cvssBase = CvssV3.assess(v.cvssVector()).map(s -> String.valueOf(s.base())).orElse("");
             String listedCve = "";
             if (scan.kevEvidence().available() && !v.withdrawn()) {
-                for (String id : new java.util.ArrayList<String>() {{ add(v.id()); addAll(v.aliases()); }}) {
+                var ids = new java.util.ArrayList<String>();
+                ids.add(v.id());
+                ids.addAll(v.aliases());
+                for (String id : ids) {
                     if (scan.kevEvidence().matchedCves().containsKey(id)) {
                         listedCve = id; break;
                     }
