@@ -263,6 +263,32 @@ function kevComponentGroups(vulnerabilities, evidence) {
     return {component: g.component, version: g.version, cves, maxCvss: Math.max(...g.scores.values())};
   }).sort((a, b) => b.maxCvss - a.maxCvss || a.component.localeCompare(b.component) || a.version.localeCompare(b.version));
 }
+const CHANGE_LABELS = {PATCH:'correctif sur la branche actuelle', MINOR:'montée de version mineure', MAJOR:'montée de version MAJEURE'};
+// Remediation target computed from OSV affected ranges (and Maven Central when checked).
+function remediationTarget(p) {
+  const target = String(p.minimumCommonCandidate || '');
+  const verify = (version, label) => `<button type="button" class="verify-candidate" data-component="${escapeHtml(p.component)}" data-installed="${escapeHtml(p.currentVersion)}" data-candidate="${escapeHtml(version)}">${label}</button><span class="candidate-result" role="status" aria-live="polite"></span>`;
+  if (p.minimumCommonCandidateStatus !== 'RANGES_CLEAR_FOR_KNOWN_ADVISORIES') {
+    if (target) return `<p class="candidate-threshold">Premier seuil commun documenté par les événements OSV : <strong>${escapeHtml(target)}</strong> · <em>À contrôler, non certifié comme version corrigée.</em> ${verify(target, 'Tester ce seuil sur OSV')}</p>`;
+    return `<p class="candidate-threshold">${escapeHtml(p.targetNote || 'Seuil commun non déterminable à partir des métadonnées OSV : revue humaine nécessaire.')}</p>`;
+  }
+  const change = CHANGE_LABELS[p.recommendedChange] || 'changement à qualifier';
+  const published = p.releaseCheck === 'MAVEN_CENTRAL' ? 'publiée sur Maven Central' : 'existence sur Maven Central non vérifiée';
+  let html = `<p class="candidate-threshold${p.majorUpgradeRequired ? ' major' : ''}">Version cible : <strong>${escapeHtml(target)}</strong> · ${escapeHtml(change)} · ${escapeHtml(published)} · hors de toutes les plages affectées des avis connus. ${verify(target, 'Contrôler sur OSV')}</p>`;
+  if (p.targetNote) html += `<p class="vuln-hint">${escapeHtml(p.targetNote)}</p>`;
+  const best = p.bestOnCurrentMajor || {};
+  if (best.version) {
+    const left = Array.isArray(best.remainingAdvisories) ? best.remainingAdvisories : [];
+    html += `<p class="vuln-hint">Pour rester sur la version majeure actuelle : <strong>${escapeHtml(best.version)}</strong> · ${left.length} avis resteraient ouverts${left.length ? ' (' + escapeHtml(left.slice(0, 6).join(', ')) + (left.length > 6 ? '…' : '') + ')' : ''}.</p>`;
+  }
+  const f = p.family || {};
+  if (f.groupId) {
+    const stay = f.familyStayOnMajor || {};
+    const stayLeft = Array.isArray(stay.remainingAdvisories) ? stay.remainingAdvisories.length : 0;
+    html += `<p class="vuln-hint family">Famille ${escapeHtml(f.groupId)} ${escapeHtml(f.installedVersion)} : ${escapeHtml(f.note || '')}${stay.version ? ` Pour rester sur la version majeure : ${escapeHtml(stay.version)} (${stayLeft} avis resteraient ouverts sur la famille).` : ''}</p>`;
+  }
+  return html;
+}
 function pilotTopActions(s) {
   const values = [];
   const vulnerabilities = Array.isArray(s.vulnerabilities) ? s.vulnerabilities : [];
@@ -342,9 +368,7 @@ function renderDetail(s) {
       return `<li><strong>${escapeHtml(c.version)}</strong> · ${escapeHtml(kind)} · ${Number(c.citedByCount) || 0} fiche(s) OSV citent cette version · <em>Non testée</em><div class="candidate-action"><button type="button" class="verify-candidate" data-component="${escapeHtml(p.component)}" data-installed="${escapeHtml(p.currentVersion)}" data-candidate="${escapeHtml(c.version)}">Contrôler cette version sur OSV</button><div class="candidate-result" role="status" aria-live="polite"></div></div></li>`;
     }).join('');
     const status = p.evidenceStatus === 'COMPLETE_METADATA' ? 'Métadonnées disponibles (pas une validation)' : 'Métadonnées incomplètes';
-    const common = p.minimumCommonCandidate
-      ? `<p class="candidate-threshold">Premier seuil commun documenté par les événements OSV : <strong>${escapeHtml(p.minimumCommonCandidate)}</strong> · <em>À contrôler, non certifié comme version corrigée.</em> <button type="button" class="verify-candidate" data-component="${escapeHtml(p.component)}" data-installed="${escapeHtml(p.currentVersion)}" data-candidate="${escapeHtml(p.minimumCommonCandidate)}">Tester ce seuil sur OSV</button><span class="candidate-result" role="status" aria-live="polite"></span></p>`
-      : '<p class="candidate-threshold">Seuil commun non déterminable à partir des métadonnées OSV : revue humaine nécessaire.</p>';
+    const common = remediationTarget(p);
     return `<details class="remediation-group"><summary><strong>${escapeHtml(p.component)}</strong> @ ${escapeHtml(p.currentVersion)} · ${Number(p.advisoryCount) || 0} avis · ${escapeHtml(p.priority)}</summary><div class="remediation-body"><p class="vuln-hint">${escapeHtml(status)}. Aucune mise à jour automatique.</p>${common}${versions ? `<p>Versions candidates issues des fiches OSV :</p><ul class="recs">${versions}</ul>` : '<p>Aucune version candidate exploitable dans les fiches sources.</p>'}<p class="graph-impact">Impact du graphe déclaré : ${(p.dependencyImpact?.classifications || []).map(escapeHtml).join(', ') || 'inconnu'} · Parents directs connus : ${Number(p.dependencyImpact?.immediateParents?.length)||0} · Gestion BOM : inconnue.</p><p class="vuln-hint">${escapeHtml(localizedReportText(p.warning || ''))}</p><ol class="recs">${(p.checklist || []).map(step => `<li>${escapeHtml(localizedReportText(step))}</li>`).join('')}</ol></div></details>`;
   }).join('');
   const graph = s.dependencyAnalysis || {status:'UNAVAILABLE', summary:{}, components:[], versionVariants:[], warnings:['Graphe non disponible dans cet ancien rapport.']};

@@ -1,5 +1,6 @@
 package com.legacyguard;
 
+import com.legacyguard.ScanModel.AffectedRange;
 import com.legacyguard.ScanModel.Vulnerability;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -24,6 +25,8 @@ public final class OsvEnrichment {
         String vector = vector(Json.arrayOrEmpty(detail.get("severity")));
         var affectedWithVectors = new ArrayList<Map<String,Object>>();
         LinkedHashSet<String> fixed = new LinkedHashSet<>();
+        List<AffectedRange> ranges = new ArrayList<>();
+        boolean rangesTruncated = false;
         for (Object x : Json.arrayOrEmpty(detail.get("affected"))) {
             Map<String,Object> affected = Json.objectOrEmpty(x);
             Map<String,Object> pkg = Json.objectOrEmpty(affected.get("package"));
@@ -42,10 +45,22 @@ public final class OsvEnrichment {
             for (Object rangeObj : Json.arrayOrEmpty(affected.get("ranges"))) {
                 Map<String,Object> range = Json.objectOrEmpty(rangeObj);
                 if (!"ECOSYSTEM".equals(Json.string(range.get("type")))) continue;
+                String introduced = null;
                 for (Object eventObj : Json.arrayOrEmpty(range.get("events"))) {
-                    String value = Json.string(Json.objectOrEmpty(eventObj).get("fixed"));
-                    if (!value.isBlank() && value.length() < 100 && fixed.size() < 12) fixed.add(value);
+                    Map<String,Object> event = Json.objectOrEmpty(eventObj);
+                    String value = Json.string(event.get("fixed"));
+                    if (!value.isBlank() && value.length() < 100 && fixed.size() < MAX_FIXED) fixed.add(value);
+                    String intro = Json.string(event.get("introduced"));
+                    String last = Json.string(event.get("last_affected"));
+                    if (!intro.isBlank()) {
+                        if (introduced != null) rangesTruncated |= !add(ranges, new AffectedRange(introduced, "", ""));
+                        introduced = intro;
+                    } else if (introduced != null && (!value.isBlank() || !last.isBlank())) {
+                        rangesTruncated |= !add(ranges, new AffectedRange(introduced, value, value.isBlank() ? last : ""));
+                        introduced = null;
+                    }
                 }
+                if (introduced != null) rangesTruncated |= !add(ranges, new AffectedRange(introduced, "", ""));
             }
         }
         if (!affectedWithVectors.isEmpty()) {
@@ -69,7 +84,22 @@ public final class OsvEnrichment {
         return new Vulnerability(existing.id(), existing.component(), existing.version(), existing.sourceUrl(),
                 limit(Json.string(detail.get("summary")), 400), List.copyOf(aliases), severity,
                 source, limit(vector, 250), List.copyOf(fixed), limit(Json.string(detail.get("published")), 60),
-                true, !Json.string(detail.get("withdrawn")).isBlank());
+                true, !Json.string(detail.get("withdrawn")).isBlank(),
+                rangesTruncated ? List.of() : List.copyOf(ranges)); // Incomplete ranges are never used as evidence.
+    }
+
+    private static final int MAX_FIXED = 64;
+    private static final int MAX_RANGES = 64;
+
+    /** Adds a well-formed range; returns false when the record cannot be represented faithfully. */
+    private static boolean add(List<AffectedRange> ranges, AffectedRange range) {
+        if (ranges.size() >= MAX_RANGES) return false;
+        try {
+            ranges.add(new AffectedRange(range.introduced(), range.fixed(), range.lastAffected()));
+            return true;
+        } catch (IllegalArgumentException ex) {
+            return false;
+        }
     }
 
     private static String limit(String s, int max) { return s.length() > max ? s.substring(0, max) : s; }

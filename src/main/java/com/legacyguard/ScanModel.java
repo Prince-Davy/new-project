@@ -20,14 +20,48 @@ public final class ScanModel {
         public String coordinate() { return group.isBlank() ? name : group + ":" + name; }
     }
 
+    /** One OSV ECOSYSTEM range for the component: affected from {@code introduced} ("0" = from the start)
+     * up to {@code fixed} (excluded) or {@code lastAffected} (included); both blank = still affected. */
+    public record AffectedRange(String introduced, String fixed, String lastAffected) {
+        public AffectedRange {
+            introduced = introduced == null || introduced.isBlank() ? "0" : introduced;
+            fixed = fixed == null ? "" : fixed;
+            lastAffected = lastAffected == null ? "" : lastAffected;
+            if (introduced.length() > 100 || fixed.length() > 100 || lastAffected.length() > 100)
+                throw new IllegalArgumentException("Range bound too long");
+        }
+        /** True when this range covers {@code version} (Maven ordering). */
+        public boolean contains(String version) {
+            if (!"0".equals(introduced) && MavenVersion.compare(version, introduced) < 0) return false;
+            if (!fixed.isBlank()) return MavenVersion.compare(version, fixed) < 0;
+            if (!lastAffected.isBlank()) return MavenVersion.compare(version, lastAffected) <= 0;
+            return true;
+        }
+        public Map<String,Object> toMap() {
+            Map<String,Object> m = new LinkedHashMap<>();
+            m.put("introduced", introduced); m.put("fixed", fixed); m.put("lastAffected", lastAffected);
+            return m;
+        }
+    }
+
     /** OSV source data only; no automatic claim that a vulnerability is exploitable or fixed. */
     public record Vulnerability(String id, String component, String version, String sourceUrl,
                                 String summary, List<String> aliases, String severity,
                                 String severitySource, String cvssVector, List<String> fixedVersions,
-                                String published, boolean enriched, boolean withdrawn) {
+                                String published, boolean enriched, boolean withdrawn,
+                                List<AffectedRange> affectedRanges) {
         public Vulnerability {
             aliases = List.copyOf(aliases);
             fixedVersions = List.copyOf(fixedVersions);
+            affectedRanges = affectedRanges == null ? List.of() : List.copyOf(affectedRanges);
+        }
+        /** Scans and callers from before range support: no affected ranges recorded. */
+        public Vulnerability(String id, String component, String version, String sourceUrl,
+                             String summary, List<String> aliases, String severity,
+                             String severitySource, String cvssVector, List<String> fixedVersions,
+                             String published, boolean enriched, boolean withdrawn) {
+            this(id, component, version, sourceUrl, summary, aliases, severity, severitySource, cvssVector,
+                    fixedVersions, published, enriched, withdrawn, List.of());
         }
         public Vulnerability(String id, String component, String version, String sourceUrl) {
             this(id, component, version, sourceUrl, "", List.of(), "UNKNOWN", "", "", List.of(), "", false, false);
@@ -54,6 +88,7 @@ public final class ScanModel {
             m.put("fixedVersions", fixedVersions);
             m.put("published", published); m.put("enriched", enriched);
             m.put("withdrawn", withdrawn); m.put("triage", triage());
+            m.put("affectedRanges", affectedRanges.stream().map(AffectedRange::toMap).toList());
             return m;
         }
         public static Vulnerability fromMap(Map<String,Object> m) {
@@ -63,7 +98,24 @@ public final class ScanModel {
                     blankAsUnknown(Json.string(m.get("severity"))),
                     Json.string(m.get("severitySource")), Json.string(m.get("cvssVector")),
                     strings(m.get("fixedVersions")), Json.string(m.get("published")),
-                    Boolean.TRUE.equals(m.get("enriched")), Boolean.TRUE.equals(m.get("withdrawn")));
+                    Boolean.TRUE.equals(m.get("enriched")), Boolean.TRUE.equals(m.get("withdrawn")),
+                    ranges(m.get("affectedRanges")));
+        }
+        /** Invalid or oversized stored ranges are dropped: the planner then reports missing range data. */
+        private static List<AffectedRange> ranges(Object value) {
+            List<AffectedRange> out = new ArrayList<>();
+            try {
+                List<Object> raw = Json.arrayOrEmpty(value);
+                if (raw.size() > 64) return List.of();
+                for (Object x : raw) {
+                    Map<String,Object> r = Json.object(x);
+                    out.add(new AffectedRange(Json.string(r.get("introduced")), Json.string(r.get("fixed")),
+                            Json.string(r.get("lastAffected"))));
+                }
+            } catch (RuntimeException ex) {
+                return List.of();
+            }
+            return List.copyOf(out);
         }
         private static String blankAsUnknown(String value) { return value.isBlank() ? "UNKNOWN" : value; }
         private static List<String> strings(Object value) {
@@ -279,18 +331,72 @@ public final class ScanModel {
         }
     }
 
+    /** Versions published on Maven Central for vulnerable artifacts, read at scan time.
+     * Unavailable (or an artifact absent from the map) means "not checked", never "does not exist". */
+    public record ReleaseEvidence(boolean available, String fetchedAt, Map<String,List<String>> versions) {
+        public ReleaseEvidence {
+            Map<String,List<String>> copy = new LinkedHashMap<>();
+            for (var e : versions.entrySet()) copy.put(e.getKey(), List.copyOf(e.getValue()));
+            versions = java.util.Collections.unmodifiableMap(copy);
+            if (!available && (!fetchedAt.isBlank() || !versions.isEmpty()))
+                throw new IllegalArgumentException("Unverified release data must be empty");
+            if (versions.size() > 300) throw new IllegalArgumentException("Too many artifacts");
+        }
+        public static ReleaseEvidence unavailable() { return new ReleaseEvidence(false, "", Map.of()); }
+        public Map<String,Object> toMap() {
+            return Map.of("available", available, "fetchedAt", fetchedAt, "versions", versions);
+        }
+        public static ReleaseEvidence fromMap(Object input) {
+            if (!(input instanceof Map<?,?> raw) || !Boolean.TRUE.equals(raw.get("available")))
+                return unavailable();
+            try {
+                String fetchedAt = Json.string(raw.get("fetchedAt"));
+                java.time.Instant.parse(fetchedAt);
+                Map<String,Object> stored = Json.object(raw.get("versions"));
+                if (stored.size() > 300) return unavailable();
+                Map<String,List<String>> versions = new LinkedHashMap<>();
+                for (var e : stored.entrySet()) {
+                    if (!MavenCentralClient.valid(e.getKey())) return unavailable();
+                    List<String> list = new ArrayList<>();
+                    for (Object v : Json.array(e.getValue())) {
+                        String value = Json.string(v);
+                        if (value.isBlank() || value.length() > 100) return unavailable();
+                        list.add(value);
+                    }
+                    if (list.size() > 5_000) return unavailable();
+                    versions.put(e.getKey(), list);
+                }
+                return new ReleaseEvidence(true, fetchedAt, versions);
+            } catch (RuntimeException ex) {
+                return unavailable();
+            }
+        }
+    }
+
     public record Scan(String id, String project, String createdAt, String status, Integer riskScore,
                        String springBootVersion, String javaVersion,
                        List<Component> components, List<Vulnerability> vulnerabilities,
                        List<String> recommendations, List<String> warnings,
                        DependencyGraph.Data graph, OsvCoverage osvCoverage, OsvDiagnostics osvDiagnostics,
-                       KevEvidence kevEvidence, EpssEvidence epssEvidence) {
+                       KevEvidence kevEvidence, EpssEvidence epssEvidence, ReleaseEvidence releaseEvidence) {
         public Scan {
             graph = graph == null ? DependencyGraph.Data.empty() : graph;
             osvCoverage = osvCoverage == null ? OsvCoverage.unavailable() : osvCoverage;
             osvDiagnostics = osvDiagnostics == null ? OsvDiagnostics.unavailable() : osvDiagnostics;
             kevEvidence = kevEvidence == null ? KevEvidence.unavailable() : kevEvidence;
             epssEvidence = epssEvidence == null ? EpssEvidence.unavailable() : epssEvidence;
+            releaseEvidence = releaseEvidence == null ? ReleaseEvidence.unavailable() : releaseEvidence;
+        }
+        /** Keeps the EPSS-aware constructor signature for callers that do not read Maven Central. */
+        public Scan(String id, String project, String createdAt, String status, Integer riskScore,
+                    String springBootVersion, String javaVersion,
+                    List<Component> components, List<Vulnerability> vulnerabilities,
+                    List<String> recommendations, List<String> warnings,
+                    DependencyGraph.Data graph, OsvCoverage osvCoverage, OsvDiagnostics osvDiagnostics,
+                    KevEvidence kevEvidence, EpssEvidence epssEvidence) {
+            this(id, project, createdAt, status, riskScore, springBootVersion, javaVersion,
+                    components, vulnerabilities, recommendations, warnings, graph, osvCoverage,
+                    osvDiagnostics, kevEvidence, epssEvidence, ReleaseEvidence.unavailable());
         }
         /** Keeps the KEV-aware constructor signature for callers that do not evaluate EPSS. */
         public Scan(String id, String project, String createdAt, String status, Integer riskScore,
@@ -350,6 +456,7 @@ public final class ScanModel {
             data.put("osvCoverage", osvCoverage.toMap());
             data.put("kevEvidence", kevEvidence.toMap());
             data.put("epssEvidence", epssEvidence.toMap());
+            data.put("releaseEvidence", releaseEvidence.toMap());
             if (includeComponents) {
                 data.put("migrationPlan", MigrationPlanner.forScan(this));
                 data.put("remediationPlan", RemediationPlanner.forScan(this));
@@ -384,7 +491,8 @@ public final class ScanModel {
                     List.copyOf(cs), List.copyOf(vs), List.copyOf(recs), List.copyOf(warns),
                     DependencyGraph.Data.fromMap(data.get("dependencyGraph")),
                     coverage, diagnostics, KevEvidence.fromMap(data.get("kevEvidence")),
-                    EpssEvidence.fromMap(data.get("epssEvidence")));
+                    EpssEvidence.fromMap(data.get("epssEvidence")),
+                    ReleaseEvidence.fromMap(data.get("releaseEvidence")));
         }
     }
 }

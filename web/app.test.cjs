@@ -349,6 +349,29 @@ test('missing EPSS evidence is shown as not evaluated, never as low', () => {
   assert.doesNotMatch(html,/EPSS \(FIRST\) : <strong>/);
 });
 
+test('remediation target states major upgrades, the stay-on-major option and the family target', () => {
+  const html = (() => { const e=environment(); return vm.runInContext(`remediationTarget(${JSON.stringify({
+    component:'org.springframework:spring-web', currentVersion:'5.3.7',
+    minimumCommonCandidate:'7.0.9', minimumCommonCandidateStatus:'RANGES_CLEAR_FOR_KNOWN_ADVISORIES',
+    recommendedChange:'MAJOR', majorUpgradeRequired:true, releaseCheck:'MAVEN_CENTRAL',
+    targetNote:'Aucune version de la branche 5.3 ne couvre tous les avis connus : montée de version MAJEURE nécessaire.',
+    bestOnCurrentMajor:{version:'5.3.39', remainingAdvisories:['GHSA-a','GHSA-b']},
+    family:{groupId:'org.springframework', installedVersion:'5.3.7', familyTarget:'7.0.9',
+      note:'Monter ensemble les modules org.springframework 5.3.7.', familyStayOnMajor:{version:'5.3.39', remainingAdvisories:['GHSA-a','GHSA-b','GHSA-c']}}
+  })})`, e.ctx); })();
+  assert.match(html,/Version cible : <strong>7\.0\.9<\/strong> · montée de version MAJEURE · publiée sur Maven Central/);
+  assert.match(html,/class="candidate-threshold major"/);
+  assert.match(html,/rester sur la version majeure actuelle : <strong>5\.3\.39<\/strong> · 2 avis resteraient ouverts/);
+  assert.match(html,/Famille org\.springframework 5\.3\.7 .* 5\.3\.39 \(3 avis resteraient ouverts sur la famille\)/);
+});
+
+test('legacy remediation threshold keeps its unverified wording', () => {
+  const e=environment();
+  const html = vm.runInContext(`remediationTarget(${JSON.stringify({component:'g:a',currentVersion:'1.0',
+    minimumCommonCandidate:'1.4',minimumCommonCandidateStatus:'FIX_EVENTS_ONLY_NOT_VERIFIED'})})`, e.ctx);
+  assert.match(html,/Premier seuil commun documenté par les événements OSV : <strong>1\.4<\/strong>/);
+});
+
 test('historic or offline scans do not fabricate a negative CISA KEV result', () => {
   const e=environment();
   e.ctx.sample={...reports[0],kevEvidence:{available:false,fetchedAt:'',catalogDate:'',matchedCves:{}},
