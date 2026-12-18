@@ -1,8 +1,19 @@
-# LegacyGuard v1.7.0 — qualification CVSS v3 des avis OSV
+# LegacyGuard v1.8.0 — requêtes OSV regroupées et performances mesurables
 
 **Java 21, zero external runtime dependencies, local web dashboard.** Import CycloneDX JSON SBOMs, optionally query OSV for Maven advisories, inspect advisory details and source-declared or CVSS-v3-calculated severity, identify candidate fixed versions from affected Maven ranges, plan upgrades, compare consecutive checked scans, export HTML and CSV.
 
 > **Scope:** working **local prototype**, not a production SaaS, vulnerability verification, exploitability assessment or compliance certificate. The service binds to **127.0.0.1 only**, uses **ephemeral local role codes (not enterprise identity)**, and must NEVER be exposed to the Internet or another computer. Existing v0.1 scan files remain readable.
+
+## V1.8.0 — Réduire les interrogations OSV redondantes sans réduire le périmètre
+
+- Les entrées CycloneDX Maven ayant le **même `groupId:artifactId` et la même version** sont regroupées pour la recherche OSV. Les entrées possédant des PURL ou métadonnées différents restent **individuellement comptées** dans les résultats de couverture, même en cas d'erreur, de pagination inachevée ou de limite réseau.
+- La borne de **1 000 interrogations OSV** s'applique aux **coordonnées/version distinctes**, non au nombre brut d'entrées du SBOM. Les entrées redondantes réutilisent uniquement les réponses à des requêtes réellement effectuées. Une réponse incomplète n'est jamais considérée comme vérifiée.
+- Les nouveaux rapports enregistrent les **coordonnées/version distinctes éligibles**, les **entrées regroupées**, les **appels querybatch** (y compris les pages supplémentaires), les **appels de détails d'avis** et la **durée mesurée du contrôle OSV**. Ces chiffres sont visibles dans l'application et le rapport HTML imprimable ; les anciens rapports restent « mesures indisponibles ».
+- Aucune mise en cache partagée entre scans ni envoi de code source : une nouvelle analyse OSV effectue de nouvelles requêtes. Les durées et regroupements **ne prouvent ni vitesse garantie, ni conformité, ni sécurité applicative**.
+
+Tests localisés avec faux serveur OSV, intégration au script CI et conservation des rapports historiques.
+
+[Guide V1.8 et mesures vérifiables](docs/OSV_PERFORMANCE_V18.md).
 
 ## V1.7.0 — Qualifier les avis OSV avec leur score de base CVSS v3
 
