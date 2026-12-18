@@ -22,6 +22,18 @@ Après KEV, LegacyGuard interroge l'API publique **EPSS de FIRST** pour les CVE 
 
 Source : [API EPSS de FIRST](https://api.first.org/epss), [modèle EPSS](https://www.first.org/epss/).
 
+## Versions cibles de correction
+
+Pour chaque dépendance vulnérable, LegacyGuard calcule une **version cible hors de toutes les plages affectées** des avis OSV connus (événements `introduced`, `fixed` et `last_affected`, branche par branche), au lieu d'un simple seuil tiré des versions « fixed » :
+
+- **Branche actuelle d'abord** : un correctif 5.3.x est préféré à une 6.x ; une montée de version mineure ou **MAJEURE** est signalée explicitement.
+- **Versions publiées uniquement** : pendant une analyse en ligne, la liste des versions publiées est lue sur Maven Central (`maven-metadata.xml`, coordonnées groupId/artifactId seulement). OSV cite aussi des versions commerciales (par exemple Spring 5.3.40+) qui ne sont donc jamais proposées.
+- **Option « rester sur la version majeure »** : quand seule une montée majeure couvre tout, la meilleure version de la branche actuelle est donnée avec les avis qui resteraient ouverts.
+- **Familles** : les modules publiés ensemble (même groupId et même version, par exemple Spring Framework 5.3.7) reçoivent une cible commune ; les autres modules de la famille présents dans le SBOM sont listés.
+- **Variantes conservées** : `guava 29.0-jre` reste en `-jre`.
+
+**Limites :** la cible couvre les avis connus pour la version installée ; d'autres avis peuvent viser la version cible (bouton « Contrôler sur OSV »). La compatibilité (Java, API, BOM Spring Boot) n'est pas testée. Les anciens scans, sans plages OSV, gardent l'ancien seuil marqué « non vérifié ».
+
 ## Préparation du pilote B2B — corrections de lisibilité et d'exhaustivité
 
 À la suite de l'audit indépendant du produit : correction de quatre blocages de démonstration **sans ajouter de fonctionnalité produit**. Détailler jusqu'à 400 avis distincts dans une enveloppe réseau bornée, compter les avis déjà trouvés dans les scans partiels, afficher les prochaines décisions en premier et distinguer un **seuil documentaire OSV** d'une version réellement vérifiée. Le code est encore un prototype local ; ne pas le présenter comme conforme CRA.

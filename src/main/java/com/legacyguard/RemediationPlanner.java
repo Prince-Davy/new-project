@@ -31,12 +31,18 @@ public final class RemediationPlanner {
             }
         }
         Map<String,Object> graph = DependencyGraph.forScan(scan);
+        Map<Map<String,Object>,List<Vulnerability>> activeByPlan = new java.util.IdentityHashMap<>();
+        Map<Map<String,Object>,List<String>> releasedByPlan = new java.util.IdentityHashMap<>();
         for (List<Vulnerability> vulns : groups.values()) {
-            Map<String,Object> p = plan(vulns);
+            List<String> released = scan.releaseEvidence().versions().get(vulns.get(0).component());
+            Map<String,Object> p = plan(vulns, released);
             p.put("dependencyImpact", DependencyGraph.impactFromAnalysis(graph,
                     Json.string(p.get("component")), Json.string(p.get("currentVersion"))));
             plans.add(p);
+            activeByPlan.put(p, vulns.stream().filter(v -> !v.withdrawn()).toList());
+            releasedByPlan.put(p, released);
         }
+        alignFamilies(scan, plans, activeByPlan, releasedByPlan);
         plans.sort(Comparator.comparingInt((Map<String,Object> p) -> priorityRank((String)p.get("priority")))
                 .thenComparing(p -> (String)p.get("component")));
         long withCandidates = plans.stream().filter(p -> !((List<?>)p.get("candidates")).isEmpty()).count();
@@ -59,7 +65,7 @@ public final class RemediationPlanner {
         return response;
     }
 
-    private static Map<String,Object> plan(List<Vulnerability> vulns) {
+    private static Map<String,Object> plan(List<Vulnerability> vulns, List<String> released) {
         Vulnerability first = vulns.get(0);
         int highest = vulns.stream().filter(v -> !v.withdrawn())
                 .mapToInt(v -> priorityRank(v.triage())).min().orElse(4);
@@ -71,40 +77,27 @@ public final class RemediationPlanner {
             if (v.withdrawn()) continue; // Withdrawn sources require human review, never a fix claim.
             if (!v.enriched() || v.fixedVersions().isEmpty()) insufficient++;
             for (String fixed : v.fixedVersions()) {
-                if (!NUMERIC.matcher(fixed).matches()) continue;
-                if (compareVersions(fixed, first.version()) <= 0) continue;
+                if (!MavenVersion.isUsable(fixed) || MavenVersion.isPreRelease(fixed)) continue;
+                if (MavenVersion.compare(fixed, first.version()) <= 0) continue;
                 candidateEvidence.computeIfAbsent(fixed, k -> new LinkedHashSet<>()).add(v.id());
             }
         }
-        // Earliest numeric 'fixed' threshold jointly documented by all active
-        // advisory records. This is only a candidate for live OSV validation:
-        // range reintroduction and Maven/BOM compatibility remain unknown.
         var active = vulns.stream().filter(v -> !v.withdrawn()).toList();
-        String minimumCommon = "";
-        boolean enoughEvidence = !active.isEmpty() && active.stream().allMatch(v ->
-                v.enriched() && !v.fixedVersions().isEmpty()
-                        && v.fixedVersions().stream().allMatch(value -> NUMERIC.matcher(value).matches()));
-        if (enoughEvidence) {
-            var ascending = new ArrayList<>(candidateEvidence.keySet());
-            ascending.sort(RemediationPlanner::compareVersions);
-            for (String candidate : ascending) {
-                if (active.stream().allMatch(v -> v.fixedVersions().stream().anyMatch(fixed ->
-                        compareVersions(fixed, candidate) <= 0))) {
-                    minimumCommon = candidate;
-                    break;
-                }
-            }
-        }
+        Target target = rangeTarget(first.version(), active, released);
+        String minimumCommon = target == null ? legacyThreshold(active, candidateEvidence) : target.recommended();
+        String status = target != null ? target.status()
+                : minimumCommon.isEmpty() ? "INSUFFICIENT_OR_AMBIGUOUS_EVIDENCE" : "FIX_EVENTS_ONLY_NOT_VERIFIED";
         List<Map<String,Object>> candidates = new ArrayList<>();
         List<String> sorted = new ArrayList<>(candidateEvidence.keySet());
         sorted.sort((a,b) -> {
-            int compatibility = Integer.compare(changeRank(changeKind(first.version(), a)), changeRank(changeKind(first.version(), b)));
-            return compatibility != 0 ? compatibility : compareVersions(b,a); // recent source fix events first
+            int compatibility = Integer.compare(changeRank(MavenVersion.changeKind(first.version(), a)),
+                    changeRank(MavenVersion.changeKind(first.version(), b)));
+            return compatibility != 0 ? compatibility : MavenVersion.compare(b, a); // recent source fix events first
         });
         for (String version : sorted.stream().limit(MAX_CANDIDATES).toList()) {
             Map<String,Object> c = new LinkedHashMap<>();
             c.put("version", version);
-            c.put("changeType", changeKind(first.version(), version));
+            c.put("changeType", MavenVersion.changeKind(first.version(), version));
             c.put("citedByCount", candidateEvidence.get(version).size());
             c.put("citedByAdvisories", List.copyOf(candidateEvidence.get(version)));
             c.put("verification", "NOT_TESTED");
@@ -119,8 +112,20 @@ public final class RemediationPlanner {
         data.put("evidenceStatus", insufficient == 0 ? "COMPLETE_METADATA" : "INCOMPLETE_METADATA");
         data.put("candidateHint", candidates.isEmpty() ? "" : candidates.get(0).get("version"));
         data.put("minimumCommonCandidate", minimumCommon);
-        data.put("minimumCommonCandidateStatus", minimumCommon.isEmpty()
-                ? "INSUFFICIENT_OR_AMBIGUOUS_EVIDENCE" : "FIX_EVENTS_ONLY_NOT_VERIFIED");
+        data.put("minimumCommonCandidateStatus", status);
+        data.put("recommendedChange", minimumCommon.isEmpty() ? "" : MavenVersion.changeKind(first.version(), minimumCommon));
+        data.put("majorUpgradeRequired", !minimumCommon.isEmpty()
+                && "MAJOR".equals(MavenVersion.changeKind(first.version(), minimumCommon)));
+        Map<String,Object> branches = new LinkedHashMap<>();
+        branches.put("currentBranch", MavenVersion.branch(first.version()));
+        branches.put("sameBranch", target == null ? "" : target.patch());
+        branches.put("sameMajor", target == null ? "" : target.minor());
+        branches.put("nextMajor", target == null ? "" : target.major());
+        data.put("branchTargets", branches);
+        data.put("targetNote", targetNote(first.version(), minimumCommon, status, target));
+        data.put("bestOnCurrentMajor", "MAJOR".equals(data.get("recommendedChange")) || "NO_FIX_DOCUMENTED".equals(status)
+                ? bestOnCurrentMajor(first.version(), active, released) : Map.of());
+        data.put("releaseCheck", released == null ? "NOT_CHECKED" : "MAVEN_CENTRAL");
         data.put("candidates", List.copyOf(candidates));
         data.put("verification", "NOT_TESTED");
         data.put("checklist", List.of(
@@ -131,10 +136,237 @@ public final class RemediationPlanner {
                 "Executer build, tests unitaires, integration, securite et verification runtime.",
                 "Regenerer un SBOM, rescanner OSV, comparer les resultats et valider manuellement."
         ));
-        data.put("warning", "La premiere borne commune calculee depuis les evenements fixed OSV "
-                + "n'est PAS une version minimale corrigee prouvee : branches, reintroductions et nouveaux avis "
-                + "restent possibles. Utiliser le controle OSV en direct, verifier le graphe Maven/BOM et les tests.");
+        data.put("warning", "RANGES_CLEAR_FOR_KNOWN_ADVISORIES".equals(status)
+                ? "La cible est hors des plages affectées par les avis OSV connus pour la version installée. "
+                  + "Elle n'est pas testée : d'autres avis peuvent viser la version cible. Contrôler la cible sur OSV, "
+                  + "vérifier le graphe Maven/BOM, compiler, tester et rescanner."
+                : "La première borne commune calculée depuis les événements fixed OSV n'est PAS une version minimale "
+                  + "corrigée prouvée : branches, réintroductions et nouveaux avis restent possibles. Utiliser le contrôle "
+                  + "OSV en direct, vérifier le graphe Maven/BOM et les tests.");
         return data;
+    }
+
+    private static String groupId(String component) {
+        int colon = component.indexOf(':');
+        return colon > 0 ? component.substring(0, colon) : "";
+    }
+
+    private static String artifactId(String component) {
+        int colon = component.indexOf(':');
+        return colon > 0 ? component.substring(colon + 1) : component;
+    }
+
+    /** "2.12.7" for "2.12.7.1": modules of one family share the first three segments, not always the fourth. */
+    private static String line3(String version) {
+        return MavenVersion.segment(version, 0) + "." + MavenVersion.segment(version, 1) + "." + MavenVersion.segment(version, 2);
+    }
+
+    /**
+     * Modules released together (same groupId and same installed version, e.g. Spring Framework 5.3.7)
+     * must move together. The family target is the highest per-module target (on three segments);
+     * each module then gets the smallest version at or above it that clears its own known advisories.
+     */
+    private static void alignFamilies(Scan scan, List<Map<String,Object>> plans,
+                                      Map<Map<String,Object>,List<Vulnerability>> activeByPlan,
+                                      Map<Map<String,Object>,List<String>> releasedByPlan) {
+        Map<String,List<Map<String,Object>>> families = new LinkedHashMap<>();
+        for (Map<String,Object> p : plans) {
+            String group = groupId(Json.string(p.get("component")));
+            if (group.isEmpty()) continue;
+            families.computeIfAbsent(group + "\u0000" + Json.string(p.get("currentVersion")), k -> new ArrayList<>()).add(p);
+        }
+        for (var family : families.values()) {
+            if (family.size() < 2) continue;
+            String current = Json.string(family.get(0).get("currentVersion"));
+            String group = groupId(Json.string(family.get(0).get("component")));
+            List<String> modules = family.stream().map(p -> artifactId(Json.string(p.get("component")))).sorted().toList();
+            List<String> unaffected = scan.components().stream()
+                    .filter(c -> group.equals(c.group()) && current.equals(c.version()))
+                    .map(ScanModel.Component::name)
+                    .filter(name -> !modules.contains(name)).distinct().sorted().toList();
+            boolean allRanges = family.stream().allMatch(p ->
+                    "RANGES_CLEAR_FOR_KNOWN_ADVISORIES".equals(p.get("minimumCommonCandidateStatus")));
+            String baseline = "";
+            if (allRanges) {
+                for (var p : family) {
+                    String own = line3(Json.string(p.get("minimumCommonCandidate")));
+                    if (baseline.isEmpty() || MavenVersion.compare(own, baseline) > 0) baseline = own;
+                }
+            }
+            // Option for teams that cannot change major yet: highest per-module best-on-major (three segments).
+            Map<String,Object> stayOnMajor = Map.of();
+            if (allRanges && family.stream().anyMatch(p -> Boolean.TRUE.equals(p.get("majorUpgradeRequired")))) {
+                String floor = "";
+                for (var p : family) {
+                    Map<String,Object> best = Json.objectOrEmpty(p.get("bestOnCurrentMajor"));
+                    String own = !best.isEmpty() ? Json.string(best.get("version"))
+                            : Boolean.TRUE.equals(p.get("majorUpgradeRequired")) ? "" : Json.string(p.get("minimumCommonCandidate"));
+                    if (own.isEmpty()) continue;
+                    own = line3(own);
+                    if (floor.isEmpty() || MavenVersion.compare(own, floor) > 0) floor = own;
+                }
+                if (!floor.isEmpty()) {
+                    List<String> remaining = new ArrayList<>();
+                    for (var p : family) {
+                        List<Vulnerability> active = activeByPlan.get(p);
+                        String current0 = Json.string(p.get("currentVersion"));
+                        final String f0 = floor;
+                        String effective = rangeCandidates(current0, active, releasedByPlan.get(p)).stream()
+                                .filter(c -> MavenVersion.compare(c, f0) >= 0)
+                                .filter(c -> !"MAJOR".equals(MavenVersion.changeKind(current0, c)))
+                                .findFirst().orElse(floor);
+                        remaining.addAll(stillAffecting(effective, active));
+                    }
+                    Map<String,Object> option = new LinkedHashMap<>();
+                    option.put("version", floor);
+                    option.put("remainingAdvisories", remaining.stream().distinct().sorted().toList());
+                    stayOnMajor = option;
+                }
+            }
+            for (var p : family) {
+                Map<String,Object> f = new LinkedHashMap<>();
+                f.put("groupId", group);
+                f.put("installedVersion", current);
+                f.put("affectedModules", modules);
+                f.put("otherModulesSameVersion", unaffected);
+                String aligned = "";
+                if (!baseline.isEmpty()) {
+                    List<Vulnerability> active = activeByPlan.get(p);
+                    List<String> released = releasedByPlan.get(p);
+                    Set<String> options = new LinkedHashSet<>(rangeCandidates(current, active, released));
+                    if (released == null) options.add(baseline);
+                    final String floor = baseline;
+                    aligned = options.stream().filter(c -> MavenVersion.compare(c, floor) >= 0)
+                            .filter(c -> clearOf(c, active)).min(MavenVersion::compare).orElse("");
+                }
+                f.put("familyTarget", aligned);
+                f.put("familyStayOnMajor", stayOnMajor);
+                f.put("familyChange", aligned.isEmpty() ? "" : MavenVersion.changeKind(current, aligned));
+                f.put("note", aligned.isEmpty()
+                        ? "Cible commune non déterminable pour la famille " + group + " " + current + " : revue manuelle."
+                        : "Monter ensemble les modules " + group + " " + current + " (" + String.join(", ", modules)
+                          + (unaffected.isEmpty() ? "" : " et " + String.join(", ", unaffected)) + ") : "
+                          + artifactId(Json.string(p.get("component"))) + " → " + aligned
+                          + ". Vérifier l'existence de chaque module dans cette version (Maven Central / BOM).");
+                p.put("family", f);
+            }
+        }
+    }
+
+    /** Smallest safe target per release line, computed from OSV affected ranges. */
+    record Target(String patch, String minor, String major, String status) {
+        String recommended() { return !patch.isEmpty() ? patch : !minor.isEmpty() ? minor : major; }
+    }
+
+    /** True when no active advisory's affected range contains {@code version}. */
+    static boolean clearOf(String version, List<Vulnerability> active) {
+        return active.stream().noneMatch(v -> v.affectedRanges().stream().anyMatch(r -> r.contains(version)));
+    }
+
+    /** Candidate versions above the installed one, release versions only: every version published on
+     * Maven Central when known (OSV also cites commercial-only versions), else every OSV fixed bound. */
+    private static List<String> rangeCandidates(String current, List<Vulnerability> active, List<String> released) {
+        Set<String> out = new LinkedHashSet<>();
+        if (released != null) out.addAll(released);
+        else for (Vulnerability v : active) {
+            for (var range : v.affectedRanges())
+                if (!range.fixed().isBlank()) out.add(range.fixed());
+            out.addAll(v.fixedVersions());
+        }
+        // Keep the installed build flavour (guava "-jre" stays "-jre" even when OSV cites "-android").
+        String flavor = MavenVersion.flavor(current);
+        return out.stream().map(c -> MavenVersion.withFlavor(c, flavor))
+                .filter(MavenVersion::isUsable).filter(c -> !MavenVersion.isPreRelease(c))
+                .filter(c -> MavenVersion.flavor(c).equals(flavor))
+                .filter(c -> MavenVersion.compare(c, current) > 0)
+                .distinct().sorted(MavenVersion::compare).toList();
+    }
+
+    /** Returns null when range data is missing (older scans): the caller falls back to fixed events only. */
+    static Target rangeTarget(String current, List<Vulnerability> active, List<String> released) {
+        if (active.isEmpty() || !MavenVersion.isUsable(current)
+                || active.stream().anyMatch(v -> !v.enriched() || v.affectedRanges().isEmpty())) return null;
+        String patch = "", minor = "", major = "";
+        for (String candidate : rangeCandidates(current, active, released)) {
+            if (!clearOf(candidate, active)) continue;
+            switch (MavenVersion.changeKind(current, candidate)) {
+                case "PATCH" -> { if (patch.isEmpty()) patch = candidate; }
+                case "MINOR" -> { if (minor.isEmpty()) minor = candidate; }
+                case "MAJOR" -> { if (major.isEmpty()) major = candidate; }
+                default -> { }
+            }
+        }
+        boolean found = !patch.isEmpty() || !minor.isEmpty() || !major.isEmpty();
+        return new Target(patch, minor, major, found ? "RANGES_CLEAR_FOR_KNOWN_ADVISORIES" : "NO_FIX_DOCUMENTED");
+    }
+
+    /** Advisories (ids) whose affected ranges still contain {@code version}. */
+    static List<String> stillAffecting(String version, List<Vulnerability> active) {
+        return active.stream().filter(v -> v.affectedRanges().stream().anyMatch(r -> r.contains(version)))
+                .map(Vulnerability::id).distinct().sorted().toList();
+    }
+
+    /**
+     * When only a major upgrade clears everything, the version on the installed major line that clears
+     * the most known advisories (smallest such version), with the advisories that would remain open.
+     */
+    static Map<String,Object> bestOnCurrentMajor(String current, List<Vulnerability> active, List<String> released) {
+        if (active.isEmpty() || active.stream().anyMatch(v -> v.affectedRanges().isEmpty())) return Map.of();
+        String best = "";
+        List<String> bestRemaining = stillAffecting(current, active);
+        // Fewest remaining advisories; on a tie prefer the installed branch, then the latest patch of it.
+        for (String candidate : rangeCandidates(current, active, released)) {
+            String change = MavenVersion.changeKind(current, candidate);
+            if ("MAJOR".equals(change)) continue;
+            List<String> remaining = stillAffecting(candidate, active);
+            if (remaining.size() >= stillAffecting(current, active).size()) continue;
+            boolean better = best.isEmpty() || remaining.size() < bestRemaining.size()
+                    || (remaining.size() == bestRemaining.size()
+                        && (changeRank(change) < changeRank(MavenVersion.changeKind(current, best))
+                            || (change.equals(MavenVersion.changeKind(current, best))
+                                && MavenVersion.compare(candidate, best) > 0)));
+            if (better) { best = candidate; bestRemaining = remaining; }
+        }
+        if (best.isEmpty()) return Map.of();
+        Map<String,Object> out = new LinkedHashMap<>();
+        out.put("version", best);
+        out.put("change", MavenVersion.changeKind(current, best));
+        out.put("clearedAdvisories", active.stream().map(Vulnerability::id).distinct().count() - bestRemaining.size());
+        out.put("remainingAdvisories", bestRemaining);
+        return out;
+    }
+
+    /** Pre-range behaviour, kept for scans saved without OSV ranges. */
+    private static String legacyThreshold(List<Vulnerability> active, Map<String,Set<String>> candidateEvidence) {
+        boolean enoughEvidence = !active.isEmpty() && active.stream().allMatch(v ->
+                v.enriched() && !v.fixedVersions().isEmpty()
+                        && v.fixedVersions().stream().allMatch(value -> NUMERIC.matcher(value).matches()));
+        if (!enoughEvidence) return "";
+        var ascending = new ArrayList<>(candidateEvidence.keySet());
+        ascending.removeIf(c -> !NUMERIC.matcher(c).matches());
+        ascending.sort(RemediationPlanner::compareVersions);
+        for (String candidate : ascending) {
+            if (active.stream().allMatch(v -> v.fixedVersions().stream().anyMatch(fixed ->
+                    NUMERIC.matcher(fixed).matches() && compareVersions(fixed, candidate) <= 0)))
+                return candidate;
+        }
+        return "";
+    }
+
+    private static String targetNote(String current, String target, String status, Target ranges) {
+        String branch = MavenVersion.branch(current);
+        return switch (status) {
+            case "RANGES_CLEAR_FOR_KNOWN_ADVISORIES" -> ranges.patch().isEmpty()
+                    ? "Aucune version de la branche " + branch + " ne couvre tous les avis connus : "
+                      + ("MAJOR".equals(MavenVersion.changeKind(current, target))
+                         ? "montée de version MAJEURE nécessaire (compatibilité Java, API et framework à évaluer)."
+                         : "montée de version mineure nécessaire.")
+                    : "Correctif disponible sur la branche " + branch + " pour tous les avis connus.";
+            case "NO_FIX_DOCUMENTED" -> "Aucune version documentée par OSV ne couvre tous les avis connus : "
+                    + "remplacement, atténuation ou support commercial à étudier.";
+            case "FIX_EVENTS_ONLY_NOT_VERIFIED" -> "Seuil calculé sans plages OSV (ancien scan) : relancer l'analyse.";
+            default -> "Données OSV insuffisantes pour proposer une cible : revue manuelle.";
+        };
     }
 
     /** Strict numeric dot-segment ordering, not a generic Maven version comparison. */
@@ -147,14 +379,6 @@ public final class RemediationPlanner {
             if (ax != by) return Integer.compare(ax, by);
         }
         return 0;
-    }
-    private static String changeKind(String current, String candidate) {
-        if (!NUMERIC.matcher(current).matches() || !NUMERIC.matcher(candidate).matches()) return "UNKNOWN";
-        String[] a=current.split("\\."), b=candidate.split("\\.");
-        if (!a[0].equals(b[0])) return "MAJOR";
-        if (a.length < 2 || b.length < 2) return "UNKNOWN";
-        if (!a[1].equals(b[1])) return "MINOR";
-        return "PATCH";
     }
     private static int changeRank(String change) {
         return switch (change) {case "PATCH" -> 0; case "MINOR" -> 1; case "MAJOR" -> 2; default -> 3;};

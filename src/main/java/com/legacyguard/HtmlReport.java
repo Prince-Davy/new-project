@@ -26,6 +26,15 @@ public final class HtmlReport {
         return "";
     }
 
+    private static String changeLabel(String change) {
+        return switch (change) {
+            case "PATCH" -> "correctif sur la branche actuelle";
+            case "MINOR" -> "montée de version mineure";
+            case "MAJOR" -> "montée de version MAJEURE";
+            default -> "changement à qualifier";
+        };
+    }
+
     /** French percentage with one decimal, e.g. 0.97123 -> "97,1 %". */
     static String percent(double value) {
         return String.format(java.util.Locale.FRANCE, "%.1f %%", value * 100);
@@ -163,9 +172,21 @@ public final class HtmlReport {
             var item = Json.object(raw);
             String hint = Json.string(item.get("candidateHint"));
             String common = Json.string(item.get("minimumCommonCandidate"));
-            String description = hint.isEmpty() ? "Pas de candidat disponible dans les fiches OSV" : hint;
-            if (!common.isBlank()) description += " ; premier seuil commun OSV à contrôler : " + common
-                    + " (non validé)";
+            String description;
+            if ("RANGES_CLEAR_FOR_KNOWN_ADVISORIES".equals(Json.string(item.get("minimumCommonCandidateStatus")))) {
+                description = "Cible : " + common + " (" + changeLabel(Json.string(item.get("recommendedChange"))) + ", "
+                        + ("MAVEN_CENTRAL".equals(Json.string(item.get("releaseCheck"))) ? "publiée sur Maven Central"
+                           : "existence non vérifiée") + "). " + Json.string(item.get("targetNote"));
+                var best = Json.objectOrEmpty(item.get("bestOnCurrentMajor"));
+                if (!best.isEmpty()) description += " Pour rester sur la version majeure : " + Json.string(best.get("version"))
+                        + " (" + Json.arrayOrEmpty(best.get("remainingAdvisories")).size() + " avis resteraient ouverts).";
+                var family = Json.objectOrEmpty(item.get("family"));
+                if (!family.isEmpty()) description += " " + Json.string(family.get("note"));
+            } else {
+                description = hint.isEmpty() ? "Pas de candidat disponible dans les fiches OSV" : hint;
+                if (!common.isBlank()) description += " ; premier seuil commun OSV à contrôler : " + common + " (non validé)";
+                else if (!Json.string(item.get("targetNote")).isBlank()) description += " ; " + Json.string(item.get("targetNote"));
+            }
             b.append("<tr><td>").append(escape(Json.string(item.get("component"))))
                     .append("<small>@ ").append(escape(Json.string(item.get("currentVersion")))).append("</small></td>")
                     .append("<td>").append(item.get("advisoryCount")).append("</td>")

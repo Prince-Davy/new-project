@@ -7,6 +7,11 @@ import java.nio.file.Path;
 public final class Main {
     private Main() {}
     public static void main(String[] args) throws Exception {
+        // JSON and messages are always UTF-8, whatever the terminal or CI locale (no "vuln?rabilit?s").
+        System.setOut(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true,
+                java.nio.charset.StandardCharsets.UTF_8));
+        System.setErr(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.err), true,
+                java.nio.charset.StandardCharsets.UTF_8));
         if (args.length > 0 && "--help".equals(args[0])) {
             System.out.println("Usage: java ... com.legacyguard.Main [--server PORT] | --scan FILE [--online]");
             return;

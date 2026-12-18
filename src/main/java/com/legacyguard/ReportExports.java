@@ -49,7 +49,7 @@ public final class ReportExports {
     /** Grouped candidate worksheet. Values are hints, never approved fixes. */
     public static String remediationsCsv(Scan scan) {
         var worksheet = RemediationPlanner.forScan(scan);
-        StringBuilder csv = new StringBuilder("\uFEFFComposant,Version installee,Priorite indicative,Avis OSV,Metadonnees OSV,Candidat indicatif,Borne commune fixed OSV non validee,Type de changement,Verification,Caveat\r\n");
+        StringBuilder csv = new StringBuilder("\uFEFFComposant,Version installee,Priorite indicative,Avis OSV,Metadonnees OSV,Candidat indicatif,Borne commune fixed OSV non validee,Type de changement,Statut de la cible,Type de changement cible,Publication Maven Central,Cible commune famille,Rester sur la version majeure,Avis restants si version majeure conservee,Verification,Caveat\r\n");
         for (Object raw : (java.util.List<?>)worksheet.get("plans")) {
             var p = Json.object(raw);
             var first = Json.arrayOrEmpty(p.get("candidates"));
@@ -58,7 +58,13 @@ public final class ReportExports {
                     Json.string(p.get("priority")), String.valueOf(p.get("advisoryCount")),
                     Json.string(p.get("evidenceStatus")), Json.string(p.get("candidateHint")),
                     Json.string(p.get("minimumCommonCandidate")),
-                    Json.string(hint.get("changeType")), "NOT_TESTED", Json.string(p.get("warning"))};
+                    Json.string(hint.get("changeType")), Json.string(p.get("minimumCommonCandidateStatus")),
+                    Json.string(p.get("recommendedChange")), Json.string(p.get("releaseCheck")),
+                    Json.string(Json.objectOrEmpty(p.get("family")).get("familyTarget")),
+                    Json.string(Json.objectOrEmpty(p.get("bestOnCurrentMajor")).get("version")),
+                    String.join("; ", Json.arrayOrEmpty(Json.objectOrEmpty(p.get("bestOnCurrentMajor")).get("remainingAdvisories"))
+                            .stream().map(Json::string).toList()),
+                    "NOT_TESTED", Json.string(p.get("warning"))};
             for (int i=0; i<fields.length; i++) {
                 if (i>0) csv.append(',');
                 csv.append(cell(fields[i]));
