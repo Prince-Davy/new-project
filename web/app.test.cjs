@@ -295,6 +295,26 @@ test('CISA KEV-listed Log4Shell is first even when another finding has higher CV
   assert.equal((html.match(/class="kev-badge"/g)||[]).length,1);
 });
 
+test('every CISA KEV component reaches the summary, highest CVSS first', () => {
+  const e=environment();
+  const kev=(id,component,version,cve,score)=>({id,component,version,severity:'CRITICAL',triage:'P0',
+    aliases:[cve],enriched:true,withdrawn:false,cvssBaseScore:score});
+  e.ctx.sample={...reports[0],vulnerabilityCount:3,
+    kevEvidence:{available:true,fetchedAt:'2026-12-18T20:00:00Z',catalogDate:'2026-12-18T12:00:00Z',
+      matchedCves:{'CVE-2021-44228':'2021-12-10','CVE-2021-45046':'2023-05-01','CVE-2022-22965':'2022-04-04'}},
+    vulnerabilities:[
+      kev('GHSA-7rjr-3q55-vv33','org.apache.logging.log4j:log4j-core','2.14.1','CVE-2021-45046',9.0),
+      kev('GHSA-36p3-wjmg-h94x','org.springframework:spring-beans','5.3.17','CVE-2022-22965',9.8),
+      kev('GHSA-jfh8-c2jp-5v3q','org.apache.logging.log4j:log4j-core','2.14.1','CVE-2021-44228',10)
+    ]};
+  vm.runInContext('renderDetail(sample)',e.ctx);
+  const html=e.nodes.get('detail-panel').innerHTML;
+  assert.match(html,/CISA KEV : org\.apache\.logging\.log4j:log4j-core @ 2\.14\.1 — CVE-2021-44228, CVE-2021-45046/);
+  assert.match(html,/CISA KEV : org\.springframework:spring-beans @ 5\.3\.17 — CVE-2022-22965/);
+  assert.ok(html.indexOf('log4j-core @ 2.14.1 —') < html.indexOf('spring-beans @ 5.3.17 —'),
+    'highest CVSS component must come first in the summary');
+});
+
 test('historic or offline scans do not fabricate a negative CISA KEV result', () => {
   const e=environment();
   e.ctx.sample={...reports[0],kevEvidence:{available:false,fetchedAt:'',catalogDate:'',matchedCves:{}},

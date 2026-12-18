@@ -10,7 +10,7 @@ public final class ReportExports {
 
     public static String vulnerabilitiesCsv(Scan scan) {
         StringBuilder csv = new StringBuilder("\uFEFFOSV ID,Composant,Version,Sévérité (déclarée ou CVSS v3 calculée),Source sévérité,Score de base CVSS v3 calculé,Vecteur CVSS,Priorité indicative,CVE / Alias,CISA KEV,CVE figurant dans KEV,Versions fixes citées,Description,Statut enrichissement,URL OSV\r\n");
-        for (Vulnerability v : scan.vulnerabilities()) {
+        for (Vulnerability v : KevPriority.kevFirst(scan.vulnerabilities(), scan.kevEvidence())) {
             String cvssBase = CvssV3.assess(v.cvssVector()).map(s -> String.valueOf(s.base())).orElse("");
             String listedCve = "";
             boolean cveKnown = false;

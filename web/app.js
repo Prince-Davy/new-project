@@ -204,13 +204,37 @@ function kevMatches(v, evidence) {
 function kevSort(v, s) {
   return kevMatches(v, s.kevEvidence).length ? 0 : 1;
 }
+const KEV_SUMMARY_LINES = 3;
+function cvssScore(v) {
+  return typeof v.cvssBaseScore === 'number' && Number.isFinite(v.cvssBaseScore) ? v.cvssBaseScore : -1;
+}
+// One entry per component@version with every KEV-listed CVE, highest CVSS first.
+function kevComponentGroups(vulnerabilities, evidence) {
+  const groups = new Map();
+  for (const v of vulnerabilities) {
+    if (v.withdrawn) continue;
+    const cves = kevMatches(v, evidence);
+    if (!cves.length) continue;
+    const key = String(v.component) + '\u0000' + String(v.version);
+    if (!groups.has(key)) groups.set(key, {component: String(v.component), version: String(v.version), scores: new Map()});
+    const scores = groups.get(key).scores;
+    for (const cve of cves) scores.set(cve, Math.max(scores.has(cve) ? scores.get(cve) : -1, cvssScore(v)));
+  }
+  return [...groups.values()].map(g => {
+    const cves = [...g.scores.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(e => e[0]);
+    return {component: g.component, version: g.version, cves, maxCvss: Math.max(...g.scores.values())};
+  }).sort((a, b) => b.maxCvss - a.maxCvss || a.component.localeCompare(b.component) || a.version.localeCompare(b.version));
+}
 function pilotTopActions(s) {
   const values = [];
   const vulnerabilities = Array.isArray(s.vulnerabilities) ? s.vulnerabilities : [];
-  const topKev = vulnerabilities.find(v => !v.withdrawn && kevMatches(v, s.kevEvidence).length);
-  if (topKev) values.push('CISA KEV : ' + topKev.component + ' @ ' + topKev.version +
-    ' — ' + kevMatches(topKev, s.kevEvidence).join(', ') +
+  const kevGroups = kevComponentGroups(vulnerabilities, s.kevEvidence);
+  for (const g of kevGroups.slice(0, KEV_SUMMARY_LINES)) values.push('CISA KEV : ' + g.component + ' @ ' + g.version +
+    ' — ' + g.cves.join(', ') +
     ' ; exploitation observée dans la nature. Qualifier l’exposition et traiter en priorité.');
+  const hiddenKev = kevGroups.length - KEV_SUMMARY_LINES;
+  if (hiddenKev > 0) values.push('CISA KEV : ' + hiddenKev + (hiddenKev === 1 ? ' autre composant' : ' autres composants') +
+    ' avec exploitation observée ; voir le détail des avis.');
   const severe = vulnerabilities.filter(v => !v.withdrawn && (v.triage === 'P0' || v.triage === 'P1')).length;
   const uncertain = vulnerabilities.filter(v => !v.enriched || v.withdrawn ||
     !v.severity || v.severity === 'UNKNOWN' || v.severity === 'NONE').length;

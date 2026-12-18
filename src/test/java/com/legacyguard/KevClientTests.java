@@ -47,6 +47,55 @@ public final class KevClientTests {
                 "CVSS v3.1", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H",
                 List.of("2.17.1"), "", true, false);
     }
+
+    private static Vulnerability advisory(String id, String component, String version, String cve, String vector) {
+        return new Vulnerability(id, component, version, "https://osv.dev/vulnerability/" + id, "summary",
+                List.of(cve), "CRITICAL", "CVSS_V3", vector, List.of(), "", true, false);
+    }
+
+    /** Every KEV component must reach the executive summary, highest CVSS first (real-feed regression). */
+    private static void summaryListsEveryKevComponent(Scan template) {
+        String log4shell = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:C/C:H/I:H/A:H";   // 10.0
+        String incomplete = "CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:C/C:H/I:H/A:H";  // 9.0
+        String spring4shell = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"; // 9.8
+        List<Vulnerability> list = List.of(
+                advisory("GHSA-not-kev", "g:other", "1.0", "CVE-2020-0001", log4shell),
+                advisory("GHSA-7rjr-3q55-vv33", "org.apache.logging.log4j:log4j-core", "2.14.1", "CVE-2021-45046", incomplete),
+                advisory("GHSA-36p3-wjmg-h94x", "org.springframework:spring-beans", "5.3.17", "CVE-2022-22965", spring4shell),
+                advisory("GHSA-jfh8-c2jp-5v3q", "org.apache.logging.log4j:log4j-core", "2.14.1", "CVE-2021-44228", log4shell));
+        KevEvidence evidence = new KevEvidence(true, "2026-12-18T20:00:00Z", "2026-12-18T12:00:00Z", Map.of(
+                "CVE-2021-44228", "2021-12-10", "CVE-2021-45046", "2023-05-01", "CVE-2022-22965", "2022-04-04"));
+        List<String> lines = KevPriority.summaryLines(list, evidence);
+        ok(lines.size() == 2, "two KEV components must give two summary lines: " + lines);
+        ok(lines.get(0).contains("log4j-core @ 2.14.1 (CVE-2021-44228, CVE-2021-45046)"),
+                "Log4Shell must be named first inside its component line: " + lines.get(0));
+        ok(lines.get(1).contains("spring-beans @ 5.3.17 (CVE-2022-22965)"),
+                "Spring4Shell on a second component must not be dropped: " + lines.get(1));
+        ok(KevPriority.kevFirst(list, evidence).get(3).id().equals("GHSA-not-kev"),
+                "non-KEV advisories sort after KEV advisories in tables and exports");
+
+        var data = new java.util.LinkedHashMap<String,Object>(template.toMap(true));
+        data.put("vulnerabilities", list.stream().map(Vulnerability::toMap).toList());
+        data.put("kevEvidence", evidence.toMap());
+        Scan scan = Scan.fromMap(data);
+        String html = HtmlReport.render(scan);
+        ok(html.contains("spring-beans @ 5.3.17 (CVE-2022-22965)"), "HTML summary names Spring4Shell");
+        ok(html.indexOf("GHSA-36p3-wjmg-h94x") < html.indexOf("GHSA-not-kev"), "HTML table lists KEV first");
+        String csv = ReportExports.vulnerabilitiesCsv(scan);
+        ok(csv.indexOf("GHSA-not-kev") > csv.indexOf("GHSA-36p3-wjmg-h94x"), "CSV lists KEV first");
+
+        List<Vulnerability> many = new ArrayList<>();
+        java.util.Map<String,String> matched = new java.util.LinkedHashMap<>();
+        for (int i = 1; i <= 5; i++) {
+            String cve = "CVE-2023-000" + i;
+            many.add(advisory("GHSA-k" + i, "g:lib" + i, "1." + i, cve, spring4shell));
+            matched.put(cve, "2023-01-01");
+        }
+        var overflow = KevPriority.summaryLines(many, new KevEvidence(true, "x", "y", matched));
+        ok(overflow.size() == 4 && overflow.get(3).contains("2 autres composants"),
+                "more than three KEV components end with an overflow line: " + overflow);
+    }
+
     public static void main(String[] args) throws Exception {
         Path dir = Files.createTempDirectory("legacyguard-kev-test");
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -118,6 +167,7 @@ public final class KevClientTests {
             ok(scan.kevEvidence().matchedCves().containsKey("CVE-2021-44228"),
                     "Log4Shell must appear in KEV matches after OSV enrichment");
             ok(scan.status().equals("CHECKED"), "CISA KEV must not change OSV completeness semantics");
+            summaryListsEveryKevComponent(scan);
             ok(HtmlReport.render(scan).contains("CISA KEV · Exploitation observée"),
                     "printable client report must show recognized KEV finding");
             ok(ReportExports.vulnerabilitiesCsv(scan).contains("EXPLOITATION_OBSERVEE_CISA"),

@@ -28,10 +28,7 @@ public final class HtmlReport {
 
     private static List<String> executiveActions(Scan scan) {
         List<String> actions = new ArrayList<>();
-        scan.vulnerabilities().stream().filter(v -> !kevCve(v, scan).isBlank()).findFirst().ifPresent(v ->
-                actions.add("CISA KEV : " + v.component() + " @ " + v.version()
-                        + " (" + kevCve(v, scan) + ") : exploitation observée dans la nature ; "
-                        + "prioriser l'analyse de l'exposition et la correction."));
+        actions.addAll(KevPriority.summaryLines(scan.vulnerabilities(), scan.kevEvidence()));
         long severe = scan.vulnerabilities().stream().filter(v -> !v.withdrawn()
                 && ("P0".equals(v.triage()) || "P1".equals(v.triage()))).count();
         long unknown = scan.vulnerabilities().stream().filter(v -> !v.enriched() || v.withdrawn()
@@ -170,7 +167,7 @@ public final class HtmlReport {
         for (String warning : scan.warnings()) b.append("<div class='notice'>").append(escape(warning)).append("</div>");
         b.append("<div class='notice'>Les étiquettes P0–P3 découlent d'une sévérité déclarée ou d'un score de BASE CVSS v3 calculé depuis un vecteur OSV complet. Elles ne mesurent pas l'exploitabilité ni le risque propre à votre application. Les avis UNKNOWN / NONE, fiches retirées et métadonnées manquantes doivent être examinés. Une version 'fixed' citée par OSV reste un candidat à tester ; ce document n'est ni un pentest ni une attestation réglementaire.</div>")
                 .append("<h2>Avis de sécurité — pistes de correction</h2><table><thead><tr><th>OSV / CVE</th><th>Dépendance</th><th>Source / priorité</th><th>Versions 'fixed' citées</th><th>Résumé source</th></tr></thead><tbody>");
-        scan.vulnerabilities().stream().sorted(Comparator.comparingInt((Vulnerability v) -> order(v.triage())).thenComparing(Vulnerability::component)).forEach(v -> {
+        scan.vulnerabilities().stream().sorted(Comparator.comparingInt((Vulnerability v) -> KevPriority.isKev(v, scan.kevEvidence()) ? 0 : 1).thenComparingInt(v -> order(v.triage())).thenComparing(Vulnerability::component)).forEach(v -> {
             b.append("<tr><td>").append(escape(v.id()));
             if (!kevCve(v, scan).isBlank())
                 b.append("<small class='kev'>CISA KEV · Exploitation observée : ")
