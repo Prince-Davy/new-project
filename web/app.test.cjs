@@ -192,12 +192,58 @@ test('remediation metadata is safely rendered with priority and candidate fixes'
   e.ctx.sample={...reports[0],vulnerabilityCount:1,vulnerabilities:[{id:'GHSA-fix-test',component:'group:artifact',version:'1.0',severity:'HIGH',triage:'P1',summary:'Needs <script>review</script>',aliases:['CVE-2026-4321'],fixedVersions:['2.0.0'],enriched:true}]};
   vm.runInContext('renderDetail(sample)',e.ctx);
   const html=e.nodes.get('detail-panel').innerHTML;
-  assert.match(html,/P1 · Haute déclarée/);
+  assert.match(html,/P1 · Haute \(source ou CVSS\)/);
   assert.match(html,/2.0.0/);
   assert.match(html,/CVE-2026-4321/);
   assert.ok(!html.includes('<script>review</script>'));
 });
 
+
+test('V1.7 warns that unqualified advisories do not imply absence of serious issues', () => {
+  const e=environment();
+  e.ctx.sample={...reports[0], vulnerabilities:Array.from({length:23},(_,i)=>({
+    id:'GHSA-unknown-'+i,component:'group:lib',version:'1.0',severity:'UNKNOWN',
+    triage:'REVIEW',enriched:false,withdrawn:false
+  }))};
+  vm.runInContext('renderDetail(sample)',e.ctx);
+  const html=e.nodes.get('detail-panel').innerHTML;
+  assert.match(html,/23<\/strong><span>Avis non qualifiés/);
+  assert.match(html,/Un compteur de gravité haute égal à zéro ne signifie pas absence/);
+  assert.match(html,/Détail non enrichi/);
+});
+
+test('V1.7 shows computed CVSS 3.1 base, source and clear non-risk boundary', () => {
+  const e=environment();
+  e.ctx.sample={...reports[0],vulnerabilityCount:1,vulnerabilities:[{
+    id:'GHSA-cvss-example',component:'example:service',version:'1.0',
+    severity:'CRITICAL',triage:'P0',cvssVersion:'3.1',cvssBaseScore:9.8,
+    cvssVector:'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H',
+    severitySource:'CVSS v3.1 base calculé depuis le vecteur OSV',
+    enriched:true,withdrawn:false,fixedVersions:[]
+  }]};
+  vm.runInContext('renderDetail(sample)',e.ctx);
+  const html=e.nodes.get('detail-panel').innerHTML;
+  assert.match(html,/P0 · Critique \(source ou CVSS\)/);
+  assert.match(html,/9.8\/10/);
+  assert.match(html,/base CVSS v3 calculée/);
+  assert.match(html,/pas un score de risque métier/);
+  assert.match(html,/CVSS v3.1 base calculé depuis le vecteur OSV/);
+  assert.match(html,/0<\/strong><span>Avis non qualifiés/);
+});
+
+test('V1.7 never interprets unsupported CVSS vectors or unsourced numerical data', () => {
+  const e=environment();
+  e.ctx.sample={...reports[0],vulnerabilityCount:1,vulnerabilities:[{
+    id:'GHSA-unsupported',component:'example:service',version:'1.0',severity:'UNKNOWN',
+    triage:'REVIEW',cvssVector:'CVSS:4.0/AV:N/AC:L',
+    cvssBaseScore:null,cvssVersion:'',severitySource:'',enriched:true
+  }]};
+  vm.runInContext('renderDetail(sample)',e.ctx);
+  const html=e.nodes.get('detail-panel').innerHTML;
+  assert.match(html,/Vecteur CVSS enregistré mais non interprété/);
+  assert.match(html,/Gravité : UNKNOWN/);
+  assert.doesNotMatch(html,/Score de base CVSS v3\.x/);
+});
 
 test('dashboard does not inflate projects or findings when one application is rescanned', () => {
   const repeated = [
