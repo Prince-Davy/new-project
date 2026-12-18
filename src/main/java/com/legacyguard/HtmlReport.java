@@ -4,6 +4,8 @@ import com.legacyguard.ScanModel.Component;
 import com.legacyguard.ScanModel.Scan;
 import com.legacyguard.ScanModel.Vulnerability;
 import java.util.Comparator;
+import java.util.ArrayList;
+import java.util.List;
 
 /** Audit-ready local printable report; no external resources, scripts or private source code. */
 public final class HtmlReport {
@@ -13,6 +15,29 @@ public final class HtmlReport {
         return text.replace("&", "&amp;").replace("<", "&lt;")
                 .replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;");
     }
+    private static List<String> executiveActions(Scan scan) {
+        List<String> actions = new ArrayList<>();
+        long severe = scan.vulnerabilities().stream().filter(v -> !v.withdrawn()
+                && ("P0".equals(v.triage()) || "P1".equals(v.triage()))).count();
+        long unknown = scan.vulnerabilities().stream().filter(v -> !v.enriched() || v.withdrawn()
+                || "UNKNOWN".equals(v.severity()) || "NONE".equals(v.severity())).count();
+        long hints = scan.vulnerabilities().stream().filter(v -> !v.withdrawn()
+                && !v.fixedVersions().isEmpty()).count();
+        if ("PARTIAL".equals(scan.status()))
+            actions.add("Compléter le contrôle OSV : le résultat est partiel et certaines fiches peuvent manquer.");
+        if ("NOT_CHECKED".equals(scan.status()))
+            actions.add("Effectuer un contrôle OSV autorisé pour connaître les avis référencés.");
+        if (severe > 0) actions.add("Qualifier en priorité " + severe
+                + " avis graves avec le contexte d'exposition et les usages métiers.");
+        if (unknown > 0) actions.add("Qualifier " + unknown
+                + " avis incomplets, non enrichis ou retirés avant toute conclusion.");
+        if (hints > 0) actions.add("Vérifier sur OSV les versions candidates pour tous les avis : aucun correctif n'est certifié.");
+        if (scan.springBootVersion().startsWith("2."))
+            actions.add("Planifier l'étude de migration Spring Boot 2 vers 3 et les tests de non-régression.");
+        actions.add("Prévoir compilation, tests d'intégration, nouveau SBOM et contrôle OSV après modification.");
+        return actions.stream().limit(5).toList();
+    }
+
     public static String render(Scan scan) {
         StringBuilder b = new StringBuilder();
         b.append("<!doctype html><html lang='fr'><head><meta charset='utf-8'>")
@@ -25,7 +50,7 @@ public final class HtmlReport {
                 .append(".muted{color:#697a92;font-size:12px}.pill{display:inline-block;background:#e8f1f8;padding:5px 12px;border-radius:20px}")
                 .append(".notice{padding:12px 16px;background:#fff8e4;border-left:4px solid #e6a23c;margin:12px 0;font-size:12px}")
                 .append(".metric{display:inline-block;padding:13px;border:1px solid #dae1e8;border-radius:10px;margin:5px 9px 5px 0;min-width:125px}")
-                .append(".metric strong{display:block;font-size:28px}.priority{font-weight:bold}a{color:#285ec5}small{display:block;color:#697a92}")
+                .append(".metric strong{display:block;font-size:28px}.decision{border:2px solid #e4d8ff;padding:14px 20px;border-radius:12px;background:#faf8ff}.decision li{margin:8px 0}.priority{font-weight:bold}a{color:#285ec5}small{display:block;color:#697a92}")
                 .append("@media print{body{margin:0}.metric{break-inside:avoid}tr{break-inside:avoid}a{color:#192338}}</style></head><body>")
                 .append("<p class='muted'>LEGACYGUARD / RAPPORT DE DÉPENDANCES ET DE REMÉDIATION</p><h1>")
                 .append(escape(scan.project())).append("</h1><p class='muted'>Référence ").append(escape(scan.id()))
@@ -42,6 +67,10 @@ public final class HtmlReport {
                 .append("Les correspondances OSV nécessitent une qualification humaine de leur exploitabilité et du plan de remédiation. Aucune mise à jour automatique n'a été exécutée.</p>")
                 .append("<p>Java : <strong>").append(escape(nonBlank(scan.javaVersion()))).append("</strong> · Spring Boot : <strong>")
                 .append(escape(nonBlank(scan.springBootVersion()))).append("</strong></p>");
+        b.append("<section class='decision'><h2>Priorités opérationnelles</h2><ol>");
+        for (String action : executiveActions(scan))
+            b.append("<li>").append(escape(action)).append("</li>");
+        b.append("</ol><p class='muted'>Ces décisions sont indicatives : aucune correction ni compatibilité n'a été validée automatiquement.</p></section>");
         b.append("<h2>Couverture de la recherche OSV</h2>");
         var coverage = scan.osvCoverage();
         if (coverage.available()) {
@@ -58,7 +87,7 @@ public final class HtmlReport {
         }
         b.append("<p class='muted'>Ces compteurs portent seulement sur l'inventaire SBOM et les recherches OSV. ")
                 .append("Ils ne garantissent pas l'exhaustivité du SBOM, l'absence de failles ni l'exploitabilité ou la correction des avis.</p>");
-        b.append("<h2>Dépendances non interrogées par OSV — diagnostic V1.4</h2>");
+        b.append("<h2>Dépendances non interrogées par OSV</h2>");
         var diagnostics = scan.osvDiagnostics();
         if (!diagnostics.available()) {
             b.append("<div class='notice'>Motifs indisponibles pour ce rapport historique. Les raisons ne peuvent pas être reconstituées à partir des seuls compteurs.</div>");
@@ -100,7 +129,10 @@ public final class HtmlReport {
         for (Object raw : remediationPlans) {
             var item = Json.object(raw);
             String hint = Json.string(item.get("candidateHint"));
+            String common = Json.string(item.get("minimumCommonCandidate"));
             String description = hint.isEmpty() ? "Pas de candidat disponible dans les fiches OSV" : hint;
+            if (!common.isBlank()) description += " ; premier seuil commun OSV à contrôler : " + common
+                    + " (non validé)";
             b.append("<tr><td>").append(escape(Json.string(item.get("component"))))
                     .append("<small>@ ").append(escape(Json.string(item.get("currentVersion")))).append("</small></td>")
                     .append("<td>").append(item.get("advisoryCount")).append("</td>")
@@ -167,7 +199,7 @@ public final class HtmlReport {
         b.append("</tbody></table><h2>Inventaire des composants</h2><table><thead><tr><th>Groupe</th><th>Artefact</th><th>Version</th></tr></thead><tbody>");
         for (Component c : scan.components()) b.append("<tr><td>").append(escape(c.group())).append("</td><td>")
                 .append(escape(c.name())).append("</td><td>").append(escape(c.version())).append("</td></tr>");
-        b.append("</tbody></table><p class='muted'>LegacyGuard V0.5 · Export HTML autonome imprimable en PDF · Les informations OSV peuvent évoluer après le scan.</p></body></html>");
+        b.append("</tbody></table><p class='muted'>LegacyGuard · Rapport HTML autonome imprimable en PDF · Les informations OSV peuvent évoluer après le scan.</p></body></html>");
         return b.toString();
     }
     private static int order(String triage) { return switch (triage) { case "P0" -> 0; case "P1" -> 1; case "P2" -> 2; case "P3" -> 3; default -> 4; }; }
