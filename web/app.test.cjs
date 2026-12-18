@@ -398,7 +398,7 @@ test('v0.5 older scan without graph shows a transparent unavailable status', () 
   e.ctx.sample={...reports[0]};
   vm.runInContext('renderDetail(sample)',e.ctx);
   const html=e.nodes.get('detail-panel').innerHTML;
-  assert.match(html,/Graphe Maven V0.5/);
+  assert.match(html,/Relations entre dépendances/);
   assert.match(html,/UNAVAILABLE/);
   assert.match(html,/régénérer un SBOM CycloneDX/);
 });
