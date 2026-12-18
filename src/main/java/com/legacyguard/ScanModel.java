@@ -47,7 +47,11 @@ public final class ScanModel {
             m.put("id", id); m.put("component", component); m.put("version", version);
             m.put("sourceUrl", sourceUrl); m.put("summary", summary); m.put("aliases", aliases);
             m.put("severity", severity); m.put("severitySource", severitySource);
-            m.put("cvssVector", cvssVector); m.put("fixedVersions", fixedVersions);
+            m.put("cvssVector", cvssVector);
+            var parsedCvss = CvssV3.assess(cvssVector);
+            m.put("cvssBaseScore", parsedCvss.map(CvssV3.Score::base).orElse(null));
+            m.put("cvssVersion", parsedCvss.map(CvssV3.Score::version).orElse(""));
+            m.put("fixedVersions", fixedVersions);
             m.put("published", published); m.put("enriched", enriched);
             m.put("withdrawn", withdrawn); m.put("triage", triage());
             return m;
