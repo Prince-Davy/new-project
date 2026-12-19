@@ -152,6 +152,14 @@ public final class RemediationTargetTests {
         var js = scan(List.of(databind, jcore), List.of(), ReleaseEvidence.unavailable());
         ok("2.12.7.1".equals(Json.object(plan(js, "c.f.j:databind").get("family")).get("familyTarget")), "databind keeps 2.12.7.1");
         ok("2.12.7".equals(Json.object(plan(js, "c.f.j:core").get("family")).get("familyTarget")), "core aligned on 2.12.7");
+        // Corpus regression (Spring Boot 2.5): spring-boot is clear at 3.0.0 but a newer advisory affects
+        // [3.5.0, 3.5.14), so the family must converge on 3.5.14 for every module, not stop at 3.5.12.
+        var bootCore = adv("GHSA-b1", "o.s.boot:spring-boot", "2.5.0", List.of(r("0", "3.0.0"), r("3.5.0", "3.5.14")));
+        var bootStarter = adv("GHSA-b2", "o.s.boot:starter", "2.5.0", List.of(r("0", "3.5.12")));
+        var bs = scan(List.of(bootCore, bootStarter), List.of(), ReleaseEvidence.unavailable());
+        ok("3.5.14".equals(Json.object(plan(bs, "o.s.boot:spring-boot").get("family")).get("familyTarget"))
+                && "3.5.14".equals(Json.object(plan(bs, "o.s.boot:starter").get("family")).get("familyTarget")),
+                "family converges on one line: " + Json.object(plan(bs, "o.s.boot:starter").get("family")).get("familyTarget"));
         String csv = ReportExports.remediationsCsv(js);
         ok(csv.contains("Cible commune famille") && csv.contains("2.12.7"), "CSV exposes the family target");
     }
