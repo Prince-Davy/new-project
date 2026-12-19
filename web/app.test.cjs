@@ -372,6 +372,24 @@ test('legacy remediation threshold keeps its unverified wording', () => {
   assert.match(html,/Premier seuil commun documenté par les événements OSV : <strong>1\.4<\/strong>/);
 });
 
+test('Spring Boot panel lists each line and the decision summary includes it', () => {
+  const e=environment();
+  const springBoot={available:true,currentVersion:'2.5.0',totalAdvisories:170,bestSameMajor:'2.7.18',fullFixOnBomManaged:'4.0.11',
+    summaryLine:'Spring Boot 2.5.0 : passer à 2.7.18 corrige 39 avis sur 170 ; 4.0.11 corrige 153 avis.',
+    notice:'Versions gérées lues dans les BOM Spring Boot publiés.',
+    options:[{version:'2.7.18',change:'MINOR',clearedAdvisories:39,remainingOnBomManaged:119,outsideBom:['g:a@1'],migrationNote:'Même version majeure.'},
+      {version:'4.0.11',change:'MAJOR',clearedAdvisories:153,remainingOnBomManaged:0,outsideBom:['g:a@1','g:b@1'],migrationNote:'Spring Boot 3+ : Java 17 minimum.'}]};
+  const html=vm.runInContext(`springBootPanel(${JSON.stringify(springBoot)})`, e.ctx);
+  assert.match(html,/Monter Spring Boot plutôt que chaque dépendance/);
+  assert.match(html,/<strong>2\.7\.18<\/strong><br><small>meilleure option sans changement de version majeure/);
+  assert.match(html,/<strong>4\.0\.11<\/strong><br><small>corrige tout ce que gère Spring Boot/);
+  assert.match(html,/153 \/ 170/);
+  e.ctx.sample={...reports[0],remediationPlan:{plans:[],springBoot}};
+  vm.runInContext('renderDetail(sample)',e.ctx);
+  assert.match(e.nodes.get('detail-panel').innerHTML,/<li>Spring Boot 2\.5\.0 : passer à 2\.7\.18 corrige 39 avis sur 170/);
+  assert.equal(vm.runInContext('springBootPanel({available:false})', e.ctx), '');
+});
+
 test('historic or offline scans do not fabricate a negative CISA KEV result', () => {
   const e=environment();
   e.ctx.sample={...reports[0],kevEvidence:{available:false,fetchedAt:'',catalogDate:'',matchedCves:{}},

@@ -48,43 +48,53 @@ public final class KevPriority {
         return CvssV3.assess(advisory.cvssVector()).map(CvssV3.Score::base).orElse(-1.0);
     }
 
-    /** KEV components ordered by their highest CVSS base score, CVEs ordered likewise inside a group. */
+    /** KEV findings grouped by family (same groupId and version: spring-beans and spring-webmvc 5.3.7 are one
+     * line), highest CVSS base first; CVEs ordered likewise inside a group. */
     public static List<Group> groups(List<Vulnerability> advisories, KevEvidence evidence) {
-        Map<String, Map<String, Double>> byComponent = new LinkedHashMap<>();
+        Map<String, Map<String, Double>> byFamily = new LinkedHashMap<>();
         Map<String, String[]> coordinates = new LinkedHashMap<>();
+        Map<String, Set<String>> artifacts = new LinkedHashMap<>();
         for (Vulnerability advisory : advisories) {
             List<String> cves = matchedCves(advisory, evidence);
             if (cves.isEmpty()) continue;
-            String key = advisory.component() + "\u0000" + advisory.version();
-            coordinates.putIfAbsent(key, new String[] {advisory.component(), advisory.version()});
-            Map<String, Double> scores = byComponent.computeIfAbsent(key, k -> new LinkedHashMap<>());
+            int colon = advisory.component().indexOf(':');
+            String group = colon > 0 ? advisory.component().substring(0, colon) : advisory.component();
+            String key = group + "\u0000" + advisory.version();
+            coordinates.putIfAbsent(key, new String[] {group, advisory.version()});
+            artifacts.computeIfAbsent(key, k -> new java.util.TreeSet<>()).add(advisory.component());
+            Map<String, Double> scores = byFamily.computeIfAbsent(key, k -> new LinkedHashMap<>());
             double score = cvss(advisory);
             for (String cve : cves) scores.merge(cve, score, Math::max);
         }
         List<Group> result = new ArrayList<>();
-        for (var entry : byComponent.entrySet()) {
+        for (var entry : byFamily.entrySet()) {
             List<String> ordered = entry.getValue().entrySet().stream()
                     .sorted(Map.Entry.<String, Double>comparingByValue().reversed()
                             .thenComparing(Map.Entry.comparingByKey()))
                     .map(Map.Entry::getKey).toList();
             double max = entry.getValue().values().stream().mapToDouble(Double::doubleValue).max().orElse(-1.0);
             String[] c = coordinates.get(entry.getKey());
-            result.add(new Group(c[0], c[1], ordered, max));
+            Set<String> members = artifacts.get(entry.getKey());
+            String label = members.size() == 1 ? members.iterator().next()
+                    : c[0] + " (" + String.join(", ", members.stream().map(m -> m.substring(m.indexOf(':') + 1)).toList()) + ")";
+            result.add(new Group(label, c[1], ordered, max));
         }
         result.sort(Comparator.comparingDouble(Group::maxCvss).reversed()
                 .thenComparing(Group::component).thenComparing(Group::version));
         return List.copyOf(result);
     }
 
-    /** Summary lines: up to {@link #MAX_SUMMARY_LINES} named components, then one overflow line. */
+    /** At most {@link #MAX_SUMMARY_LINES} lines: every family when they fit, else the first ones and an overflow
+     * line, so that the EPSS and Spring Boot decisions always stay visible in a five-line summary. */
     public static List<String> summaryLines(List<Vulnerability> advisories, KevEvidence evidence) {
         List<Group> groups = groups(advisories, evidence);
+        int named = groups.size() <= MAX_SUMMARY_LINES ? groups.size() : MAX_SUMMARY_LINES - 1;
         List<String> lines = new ArrayList<>();
-        for (Group group : groups.subList(0, Math.min(MAX_SUMMARY_LINES, groups.size())))
+        for (Group group : groups.subList(0, named))
             lines.add("CISA KEV : " + group.component() + " @ " + group.version()
                     + " (" + String.join(", ", group.cves()) + ") : exploitation observée dans la nature ; "
                     + "prioriser l'analyse de l'exposition et la correction.");
-        int hidden = groups.size() - MAX_SUMMARY_LINES;
+        int hidden = groups.size() - named;
         if (hidden > 0)
             lines.add("CISA KEV : " + hidden + (hidden == 1 ? " autre composant" : " autres composants")
                     + " avec exploitation observée ; voir le détail des avis.");

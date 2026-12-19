@@ -246,21 +246,27 @@ const KEV_SUMMARY_LINES = 3;
 function cvssScore(v) {
   return typeof v.cvssBaseScore === 'number' && Number.isFinite(v.cvssBaseScore) ? v.cvssBaseScore : -1;
 }
-// One entry per component@version with every KEV-listed CVE, highest CVSS first.
+// One entry per family (groupId + version) with every KEV-listed CVE, highest CVSS first.
 function kevComponentGroups(vulnerabilities, evidence) {
   const groups = new Map();
   for (const v of vulnerabilities) {
     if (v.withdrawn) continue;
     const cves = kevMatches(v, evidence);
     if (!cves.length) continue;
-    const key = String(v.component) + '\u0000' + String(v.version);
-    if (!groups.has(key)) groups.set(key, {component: String(v.component), version: String(v.version), scores: new Map()});
-    const scores = groups.get(key).scores;
-    for (const cve of cves) scores.set(cve, Math.max(scores.has(cve) ? scores.get(cve) : -1, cvssScore(v)));
+    const component = String(v.component);
+    const group = component.includes(':') ? component.slice(0, component.indexOf(':')) : component;
+    const key = group + '\u0000' + String(v.version);
+    if (!groups.has(key)) groups.set(key, {group, version: String(v.version), members: new Set(), scores: new Map()});
+    const g = groups.get(key);
+    g.members.add(component);
+    for (const cve of cves) g.scores.set(cve, Math.max(g.scores.has(cve) ? g.scores.get(cve) : -1, cvssScore(v)));
   }
   return [...groups.values()].map(g => {
     const cves = [...g.scores.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(e => e[0]);
-    return {component: g.component, version: g.version, cves, maxCvss: Math.max(...g.scores.values())};
+    const members = [...g.members].sort();
+    const component = members.length === 1 ? members[0]
+      : g.group + ' (' + members.map(m => m.slice(m.indexOf(':') + 1)).join(', ') + ')';
+    return {component, version: g.version, cves, maxCvss: Math.max(...g.scores.values())};
   }).sort((a, b) => b.maxCvss - a.maxCvss || a.component.localeCompare(b.component) || a.version.localeCompare(b.version));
 }
 const CHANGE_LABELS = {PATCH:'correctif sur la branche actuelle', MINOR:'montée de version mineure', MAJOR:'montée de version MAJEURE'};
@@ -289,18 +295,34 @@ function remediationTarget(p) {
   }
   return html;
 }
+// "Upgrade Spring Boot instead of 30 dependencies": advisories cleared by each Spring Boot line.
+function springBootPanel(sb) {
+  if (!sb || sb.available !== true || !Array.isArray(sb.options) || !sb.options.length) return '';
+  const total = Number(sb.totalAdvisories) || 0;
+  const rows = sb.options.map(o => {
+    const tags = [];
+    if (o.version === sb.bestSameMajor) tags.push('meilleure option sans changement de version majeure');
+    if (o.version === sb.fullFixOnBomManaged) tags.push('corrige tout ce que gère Spring Boot');
+    const outside = Array.isArray(o.outsideBom) ? o.outsideBom.length : 0;
+    return `<tr${tags.length ? ' class="boot-highlight"' : ''}><td><strong>${escapeHtml(o.version)}</strong>${tags.length ? '<br><small>' + escapeHtml(tags.join(' · ')) + '</small>' : ''}</td><td>${escapeHtml(({PATCH:'Correctif',MINOR:'Mineure',MAJOR:'MAJEURE'})[o.change] || o.change)}</td><td>${Number(o.clearedAdvisories) || 0} / ${total}</td><td>${Number(o.remainingOnBomManaged) || 0}</td><td>${outside}</td><td><small>${escapeHtml(o.migrationNote || '')}</small></td></tr>`;
+  }).join('');
+  return `<section class="boot-plan" aria-label="Options Spring Boot"><h5>Monter Spring Boot plutôt que chaque dépendance</h5><p>${escapeHtml(sb.summaryLine || '')}</p><div class="graph-table-wrap"><table class="graph-table"><thead><tr><th>Spring Boot</th><th>Changement</th><th>Avis corrigés</th><th>Restants (gérés par Boot)</th><th>Dépendances hors BOM</th><th>Migration</th></tr></thead><tbody>${rows}</tbody></table></div><p class="vuln-hint">${escapeHtml(sb.notice || '')}</p></section>`;
+}
 function pilotTopActions(s) {
   const values = [];
   const vulnerabilities = Array.isArray(s.vulnerabilities) ? s.vulnerabilities : [];
   const kevGroups = kevComponentGroups(vulnerabilities, s.kevEvidence);
-  for (const g of kevGroups.slice(0, KEV_SUMMARY_LINES)) values.push('CISA KEV : ' + g.component + ' @ ' + g.version +
+  const namedKev = kevGroups.length <= KEV_SUMMARY_LINES ? kevGroups.length : KEV_SUMMARY_LINES - 1;
+  for (const g of kevGroups.slice(0, namedKev)) values.push('CISA KEV : ' + g.component + ' @ ' + g.version +
     ' — ' + g.cves.join(', ') +
     ' ; exploitation observée dans la nature. Qualifier l’exposition et traiter en priorité.');
-  const hiddenKev = kevGroups.length - KEV_SUMMARY_LINES;
+  const hiddenKev = kevGroups.length - namedKev;
   if (hiddenKev > 0) values.push('CISA KEV : ' + hiddenKev + (hiddenKev === 1 ? ' autre composant' : ' autres composants') +
     ' avec exploitation observée ; voir le détail des avis.');
   const epssLine = epssSummary(vulnerabilities, s);
   if (epssLine) values.push(epssLine);
+  const boot = s.remediationPlan?.springBoot;
+  if (boot?.available === true && boot.summaryLine) values.push(boot.summaryLine);
   const severe = vulnerabilities.filter(v => !v.withdrawn && (v.triage === 'P0' || v.triage === 'P1')).length;
   const uncertain = vulnerabilities.filter(v => !v.enriched || v.withdrawn ||
     !v.severity || v.severity === 'UNKNOWN' || v.severity === 'NONE').length;
@@ -385,7 +407,7 @@ function renderDetail(s) {
     ${(graph.warnings || []).map(w => `<p class="graph-warning">${escapeHtml(localizedReportText(w))}</p>`).join('')}
     ${variantRows ? `<details class="graph-variants"><summary>Versions multiples détectées (${(graph.versionVariants||[]).length}) — conflit Maven non prouvé</summary><ul>${variantRows}</ul></details>` : ''}
     ${graphRows ? `<details class="graph-variants"><summary>Explorer les dépendances classées (${(graph.components||[]).length})</summary><div class="graph-table-wrap"><table class="graph-table"><thead><tr><th>Composant</th><th>Version</th><th>Classement</th><th>Chemin exemple</th></tr></thead><tbody>${graphRows}</tbody></table></div>${(graph.components||[]).length > 100 ? '<p class="graph-warning">Aperçu limité aux 100 premières lignes. Export CSV complet disponible ci-dessous.</p>' : ''}</details>` : '<p class="vuln-hint">Aucune relation exploitable : régénérer un SBOM CycloneDX avec sa section dependencies.</p>'}`;
-  const remediationSection = `<h4 class="detail-subheading">Pistes de remédiation</h4><p class="risk-caveat">Cliquez sur « Contrôler cette version sur OSV » pour interroger la version candidate en direct. Des coordonnées Maven seront envoyées à OSV.dev. Le contrôle ne valide pas les dépendances transitives, le BOM, la compilation ou l'exploitabilité. Aucun correctif n'est appliqué automatiquement.</p>${remediations || '<p class="vuln-hint">Aucune proposition disponible : contrôle OSV absent ou sans correspondance.</p>'}`;
+  const remediationSection = `<h4 class="detail-subheading">Pistes de remédiation</h4>${springBootPanel(s.remediationPlan?.springBoot)}<p class="risk-caveat">Cliquez sur « Contrôler cette version sur OSV » pour interroger la version candidate en direct. Des coordonnées Maven seront envoyées à OSV.dev. Le contrôle ne valide pas les dépendances transitives, le BOM, la compilation ou l'exploitabilité. Aucun correctif n'est appliqué automatiquement.</p>${remediations || '<p class="vuln-hint">Aucune proposition disponible : contrôle OSV absent ou sans correspondance.</p>'}`;
   const critical = (s.vulnerabilities || []).filter(v => v.triage === 'P0' || v.triage === 'P1').length;
   const suggestions = (s.vulnerabilities || []).filter(v => (v.fixedVersions || []).length && !v.withdrawn).length;
   const unqualified = (s.vulnerabilities || []).filter(v => !v.enriched || v.withdrawn

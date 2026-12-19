@@ -92,8 +92,14 @@ public final class KevClientTests {
             matched.put(cve, "2023-01-01");
         }
         var overflow = KevPriority.summaryLines(many, new KevEvidence(true, "x", "y", matched));
-        ok(overflow.size() == 4 && overflow.get(3).contains("2 autres composants"),
+        ok(overflow.size() == 3 && overflow.get(2).contains("3 autres composants"),
                 "more than three KEV components end with an overflow line: " + overflow);
+        var family = KevPriority.summaryLines(List.of(
+                advisory("GHSA-36p3-wjmg-h94x", "org.springframework:spring-beans", "5.3.7", "CVE-2022-22965", spring4shell),
+                advisory("GHSA-36p3-wjmg-h94y", "org.springframework:spring-webmvc", "5.3.7", "CVE-2022-22965", spring4shell)),
+                new KevEvidence(true, "x", "y", Map.of("CVE-2022-22965", "2022-04-04")));
+        ok(family.size() == 1 && family.get(0).contains("org.springframework (spring-beans, spring-webmvc) @ 5.3.7"),
+                "one line per family, not per module: " + family);
     }
 
     public static void main(String[] args) throws Exception {

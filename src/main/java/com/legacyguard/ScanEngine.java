@@ -2,6 +2,7 @@ package com.legacyguard;
 
 import com.legacyguard.ScanModel.EpssEvidence;
 import com.legacyguard.ScanModel.ReleaseEvidence;
+import com.legacyguard.ScanModel.BootEvidence;
 import com.legacyguard.ScanModel.KevEvidence;
 import com.legacyguard.ScanModel.OsvCoverage;
 import com.legacyguard.ScanModel.OsvDiagnostics;
@@ -20,6 +21,7 @@ public final class ScanEngine {
     private final KevClient kev;
     private final EpssClient epss;
     private final MavenCentralClient central;
+    private final SpringBootBomClient bootBoms;
     public ScanEngine() {
         this(new SbomParser(), new OsvClient(), new KevClient(), new EpssClient(), new MavenCentralClient());
     }
@@ -35,6 +37,7 @@ public final class ScanEngine {
     }
     public ScanEngine(SbomParser parser, OsvClient osv, KevClient kev, EpssClient epss, MavenCentralClient central) {
         this.parser = parser; this.osv = osv; this.kev = kev; this.epss = epss; this.central = central;
+        this.bootBoms = new SpringBootBomClient(central);
     }
 
     public Scan scan(String sbom, boolean online) {
@@ -83,6 +86,9 @@ public final class ScanEngine {
         if (online) warnings.add("La gravité d'un avis OSV est déclarée par la source ou calculée depuis un vecteur CVSS v3 de base complet. P0/P1/P2/P3 restent indicatifs, sans preuve d'exploitabilité ou de compatibilité des correctifs.");
         List<String> recommendations = new ArrayList<>();
         String boot = inventory.springBootVersion();
+        BootEvidence bootEvidence = online && !vulnerabilities.isEmpty() && !boot.isBlank()
+                ? bootBoms.check(boot, vulnerabilities.stream().map(Vulnerability::component).toList())
+                : BootEvidence.unavailable();
         if (!boot.isBlank() && boot.startsWith("2."))
             recommendations.add("Préparer la migration Spring Boot 2 vers 3 (Jakarta et configuration de sécurité), puis valider avant d’envisager Spring Boot 4.");
         else if (!boot.isBlank() && boot.startsWith("3."))
@@ -113,6 +119,6 @@ public final class ScanEngine {
                 status, score, boot, inventory.javaVersion(), inventory.components(),
                 List.copyOf(vulnerabilities), List.copyOf(recommendations), List.copyOf(warnings), inventory.graph(),
                 new OsvCoverage(true, inventory.components().size(), confirmedQueries),
-                new OsvDiagnostics(true, List.copyOf(gaps)), kevEvidence, epssEvidence, releaseEvidence);
+                new OsvDiagnostics(true, List.copyOf(gaps)), kevEvidence, epssEvidence, releaseEvidence, bootEvidence);
     }
 }

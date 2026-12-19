@@ -59,6 +59,7 @@ public final class RemediationPlanner {
         response.put("method", "OSV_FIXED_EVENTS_UNVERIFIED");
         response.put("summary", summary);
         response.put("plans", plans);
+        response.put("springBoot", SpringBootPlan.forScan(scan));
         response.put("notice", "Versions candidates issues des evenements fixed OSV. Aucun correctif n'est valide, "
                 + "aucune compatibilite n'est garantie, aucune modification du code n'est effectuee. "
                 + "Verifier le graphe Maven, les avis concernant la version cible, compiler et tester, puis rescanner.");
