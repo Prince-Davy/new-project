@@ -39,11 +39,13 @@ Il lève seul les blocages courants :
 
 Garanties de fiabilité :
 
-- **SBOM toujours régénéré** : les tâches CycloneDX sont forcées à s'exécuter, et seul un SBOM écrit pendant cette exécution est analysé ; un fichier plus ancien (autre outil, ancienne version du projet) est refusé avec un message.
+- **SBOM toujours régénéré** : les tâches CycloneDX sont forcées à s'exécuter, et seul un SBOM créé ou réécrit pendant cette exécution est analysé (état des fichiers comparé avant et après le build, sans fenêtre de temps) ; un fichier déjà présent, même écrit une seconde avant, est refusé avec un message.
 - **Analyse incomplète jamais présentée comme saine** : si des dépendances n'ont pas pu être vérifiées sur OSV (écosystème non pris en charge, coordonnées incomplètes, service indisponible), le résultat le dit, ne parle pas d'« aucune faille connue » et, s'il n'y a rien à corriger, se termine avec le **code de sortie 3** (exploitable en intégration continue). Même règle pour `--patch-pom` et dans l'interface.
 - **Estimation du patch réel** : si une correction du bloc n'a pas pu être placée dans les fichiers, ses avis restent comptés et l'estimation est signalée comme ajustée.
-- **Bon projet** : `--patch-pom` refuse d'écrire un patch quand les fichiers ne contiennent pas le projet analysé (`--force` pour passer outre) ; l'interface n'en propose pas le téléchargement.
-- **Hors ligne réel** : `init --offline` passe `--offline` à Gradle et `-o` à Maven et n'installe rien ; si le plugin ou Gradle manquent au cache local, il le dit.
+- **Bon projet** : `init` et `--patch-pom` refusent d'écrire un patch quand les fichiers ne contiennent pas le projet analysé (`--force` pour passer outre) ; l'interface n'en propose pas le téléchargement.
+- **Hors ligne réel** : pour Gradle, `init --offline` passe `--offline` au build et ne télécharge rien (Gradle ou plugin absents du cache : il le dit). Pour Maven, le plugin CycloneDX exige le mode en ligne : `init --offline` s'arrête sans rien lancer (le wrapper Maven ne peut donc rien télécharger) et indique comment générer le SBOM une fois puis l'analyser localement avec `--scan`.
+- **Pull request GitHub** : si une partie des dépendances n'a pas été vérifiée, « rien à corriger » est présenté comme non concluant (code de sortie 3 en ligne de commande, bandeau dans l'interface).
+- **Historique** : les 500 rapports affichés sont les plus récents selon leur date de création, même après restauration d'archives.
 
 Sinon, il explique la cause en une phrase avec la marche à suivre : téléchargement verrouillé par l'IDE, JDK de la toolchain manquant, proxy d'entreprise, dépôts inaccessibles, dépendances qui ne se résolvent pas, wrapper incomplet, Maven absent. Le journal complet du build est conservé dans `~/.legacyguard/logs/`. Un `legacyguard.patch` d'une exécution précédente est signalé.
 

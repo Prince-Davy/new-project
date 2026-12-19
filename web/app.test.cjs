@@ -718,3 +718,14 @@ test('Existing LegacyGuard pull request reported instead of a duplicate', () => 
   assert.match(html,/n° 42 propose déjà exactement ces modifications/);
   assert.match(html,/href="https:\/\/github.com\/a\/b\/pull\/42"/);
 });
+
+test('GitHub: nothing to change on an incomplete analysis is not presented as a validation', () => {
+  const e=environment();
+  e.ctx.p={status:'NOTHING_TO_DO',analysisComplete:false,repository:'a/b',baseBranch:'main',notes:['Analyse incomplète : 5 dépendance(s) sur 8']};
+  const html=vm.runInContext('githubPrResult(p)',e.ctx);
+  assert.match(html,/Analyse incomplète/);
+  assert.match(html,/ne vaut pas validation/);
+  assert.ok(!html.includes('Rien à corriger'), html);
+  e.ctx.p={status:'CREATED',analysisComplete:false,number:3,url:'https://github.com/a/b/pull/3',branch:'x',baseBranch:'main',filesChanged:1,pomFiles:2,changes:1};
+  assert.match(vm.runInContext('githubPrResult(p)',e.ctx),/Analyse incomplète/);
+});

@@ -835,24 +835,29 @@ public final class Tests {
             ok("NOT_VERIFIED".equals(impact.get("compatibility")), "graph cannot verify compatibility");
             ok(Json.stringify(graphScan.toMap(true)).contains("dependencyAnalysis"), "API graph missing");
         });
-        test("History keeps the newest reports when more than 500 are stored", () -> {
+        test("History keeps the 500 newest reports by creation date, whatever the file dates (restored archives)", () -> {
             Path dir = Files.createTempDirectory("legacyguard-history-");
             ScanStore store = new ScanStore(dir);
             Scan template = engine.scan(sample, false);
+            long now = System.currentTimeMillis();
             for (int i = 0; i < 501; i++) {
                 var m = new java.util.LinkedHashMap<String,Object>(template.toMap(true));
                 m.put("id", java.util.UUID.randomUUID().toString());
-                m.put("createdAt", "2020-01-01T00:00:00Z");
+                m.put("createdAt", java.time.Instant.parse("2020-01-01T00:00:00Z").plusSeconds(i).toString());
                 Scan old = Scan.fromMap(m);
                 store.save(old);
-                Files.setLastModifiedTime(dir.resolve(old.id() + ".json"), java.nio.file.attribute.FileTime.fromMillis(1_577_836_800_000L + i));
+                // Restored from an archive: old reports carry recent file dates.
+                Files.setLastModifiedTime(dir.resolve(old.id() + ".json"), java.nio.file.attribute.FileTime.fromMillis(now + i));
             }
             var newest = new java.util.LinkedHashMap<String,Object>(template.toMap(true));
-            newest.put("id", "ffffffff-0000-4000-8000-000000000000".replace("ffffffff", "00000000"));   // sorts first by name, last by randomness
-            newest.put("createdAt", "2026-12-20T00:00:00Z");
+            newest.put("id", "00000000-0000-4000-8000-000000000000");   // first by name in reverse order: last kept by the old code
+            newest.put("createdAt", "2026-12-20T00:00:00.5Z");
             store.save(Scan.fromMap(newest));
+            Files.setLastModifiedTime(dir.resolve(newest.get("id") + ".json"), java.nio.file.attribute.FileTime.fromMillis(1_000_000L));   // file dated 1970
             var listed = store.list();
-            ok(listed.size() == 500 && listed.get(0).id().equals(newest.get("id")), "newest report listed first among 500");
+            ok(listed.size() == 500 && listed.get(0).id().equals(newest.get("id")), "newest report (by createdAt) listed first among 500");
+            ok(listed.get(499).createdAt().equals(java.time.Instant.parse("2020-01-01T00:00:00Z").plusSeconds(2).toString()), "the two oldest reports are the ones left out");
+            ok(ScanStore.createdAt(dir.resolve(newest.get("id") + ".json")).equals(java.time.Instant.parse("2026-12-20T00:00:00.5Z")), "date read from the report");
         });
         test("Graph storage round-trip preserves relationships; legacy reports remain readable", () -> {
             var sbom = Files.readString(Path.of("samples/graph-demo-sbom.json"), StandardCharsets.UTF_8);

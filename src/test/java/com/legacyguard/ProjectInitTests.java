@@ -230,16 +230,23 @@ public final class ProjectInitTests {
                 ok(dotGradle.noneMatch(f -> f.getFileName().toString().startsWith("legacyguard-init-")), "init script (relative path, read by the build) removed after the run");
             }
 
-            // A build that succeeds without writing a new SBOM: the old file is never analysed.
+            // A build that succeeds without writing a new SBOM: an existing file is never analysed, whether it dates
+            // from 2019 or was written a moment before the build (no time window).
             Path old = project.resolve("build/reports/cyclonedx/bom.json");
-            Files.setLastModifiedTime(old, java.nio.file.attribute.FileTime.fromMillis(1_559_347_200_000L));   // 2019
             Files.writeString(gradlew, "#!/bin/sh\necho 'BUILD SUCCESSFUL'\n");
-            try {
-                ProjectInit.execute(project, "compatible", false, s -> {});
-                throw new AssertionError("stale SBOM accepted");
-            } catch (IllegalStateException ex) {
-                ok(ex.getMessage().contains("antérieur à cette exécution") && ex.getMessage().contains("build/reports/cyclonedx/bom.json"), ex.getMessage());
+            for (long when : new long[] {1_559_347_200_000L, System.currentTimeMillis()}) {
+                Files.setLastModifiedTime(old, java.nio.file.attribute.FileTime.fromMillis(when));
+                try {
+                    ProjectInit.execute(project, "compatible", false, s -> {});
+                    throw new AssertionError("existing SBOM accepted (" + when + ")");
+                } catch (IllegalStateException ex) {
+                    ok(ex.getMessage().contains("n'a pas été réécrit par cette exécution") && ex.getMessage().contains("build/reports/cyclonedx/bom.json"), ex.getMessage());
+                }
             }
+            var before = ProjectInit.sbomState(project);
+            ok(ProjectInit.freshSbom(before, ProjectInit.sbomState(project)).isEmpty(), "unchanged file: not this run's SBOM");
+            Files.writeString(old, Files.readString(old).replaceFirst("\\{", "{\"serialNumber\":\"urn:uuid:new\","));
+            ok(ProjectInit.freshSbom(before, ProjectInit.sbomState(project)).orElseThrow().equals(old.normalize()), "rewritten file: this run's SBOM");
 
             Files.writeString(gradlew, "#!/bin/sh\necho 'Exception in thread \"main\" java.lang.RuntimeException: Timeout of 120000 reached waiting for exclusive access to file: x.zip'\nexit 1\n");
             try {
@@ -276,7 +283,66 @@ public final class ProjectInitTests {
         }
     }
 
+    /** A project that does not match the analysis, a PARTIAL analysis, Maven offline: init never writes a misleading result. */
+    private static void reliability() throws Exception {
+        if (System.getProperty("os.name", "").toLowerCase().startsWith("windows")) return;
+        Path project = temp();
+        try {
+            Files.writeString(project.resolve("settings.gradle"), "rootProject.name = 'billing'\n");
+            Files.writeString(project.resolve("build.gradle"), "plugins { id 'java' }\ndependencies {\n  implementation 'com.google.guava:guava:29.0-jre'\n}\n");
+            Path sample = Path.of("samples/demo-sbom.json").toAbsolutePath();
+            Path gradlew = project.resolve("gradlew");
+            Files.writeString(gradlew, "#!/bin/sh\nmkdir -p build/reports/cyclonedx\nprintf '{\"serialNumber\":\"urn:uuid:%s\",' \"$$\" > build/reports/cyclonedx/bom.json\n"
+                    + "tail -c +2 '" + sample + "' >> build/reports/cyclonedx/bom.json\n");
+            gradlew.toFile().setExecutable(true);
+            // Analysis of another project (« overrides »): refused before any patch is written, unless --force.
+            try {
+                ProjectInit.execute(project, "compatible", true, false, s -> {}, (sbom, live) -> OverrideSnippetsTests.sample());
+                throw new AssertionError("patch written for another project");
+            } catch (IllegalArgumentException ex) {
+                ok(ex.getMessage().contains("« overrides »") && ex.getMessage().contains("--force"), ex.getMessage());
+            }
+            ok(!Files.exists(project.resolve("legacyguard.patch")), "no patch written");
+            ok(ProjectInit.execute(project, "compatible", true, true, s -> {}, (sbom, live) -> OverrideSnippetsTests.sample()) == 0
+                    && Files.exists(project.resolve("legacyguard.patch")), "--force writes it");
+            Files.delete(project.resolve("legacyguard.patch"));
+
+            // PARTIAL analysis without any finding: never « aucune faille connue », exit code 3.
+            var map = new java.util.LinkedHashMap<String,Object>(OverrideSnippetsTests.sample().toMap(true));
+            map.put("project", "billing");
+            map.put("vulnerabilities", List.of());
+            map.put("status", "PARTIAL");
+            map.put("osvCoverage", Map.of("available", true, "total", 5, "queried", 2));
+            List<String> said = new ArrayList<>();
+            int code = ProjectInit.execute(project, "compatible", true, false, said::add, (sbom, live) -> ScanModel.Scan.fromMap(map));
+            String all = String.join("\n", said);
+            ok(code == 3 && !all.toLowerCase().contains("aucune faille connue") && all.contains("analyse incomplète")
+                    && all.contains("3 dépendance(s) sur 5") && !Files.exists(project.resolve("legacyguard.patch")), code + "\n" + all);
+        } finally {
+            delete(project);
+        }
+        Path maven = temp();
+        try {
+            Files.writeString(maven.resolve("pom.xml"), "<project><modelVersion>4.0.0</modelVersion><groupId>g</groupId><artifactId>a</artifactId><version>1</version></project>\n");
+            Path mvnw = maven.resolve("mvnw");
+            Files.writeString(mvnw, "#!/bin/sh\ntouch ran\nexit 9\n");
+            mvnw.toFile().setExecutable(true);
+            try {
+                ProjectInit.execute(maven, "compatible", false, s -> {});
+                throw new AssertionError("Maven run offline");
+            } catch (IllegalStateException ex) {
+                ok(ex.getMessage().contains("Mode hors ligne impossible pour un projet Maven") && ex.getMessage().contains("--scan target/bom.json"), ex.getMessage());
+            }
+            ok(!Files.exists(maven.resolve("ran")), "nothing launched: the Maven wrapper cannot download anything");
+            ok(ProjectInit.diagnose("[ERROR] Failed to execute goal org.cyclonedx:cyclonedx-maven-plugin:2.9.3:makeAggregateBom (default-cli) on project mw: Goal requires online mode for execution but Maven is currently offline.",
+                    ProjectInit.Kind.MAVEN, maven, false).contains("Mode hors ligne impossible"), "Maven offline diagnosis");
+        } finally {
+            delete(maven);
+        }
+    }
+
     public static void main(String[] args) throws Exception {
+        reliability();
         offlineWithoutGradle();
         versions();
         toolChoice();

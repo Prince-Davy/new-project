@@ -124,6 +124,8 @@ public final class GitHubPullRequest {
         out.put("notes", patch.get("notes"));
         out.put("predictedAdvisoriesAfter", patch.get("predictedAdvisoriesAfter"));
         out.put("distinctAdvisories", patch.get("distinctAdvisories"));
+        // False when part of the dependencies could not be checked on OSV: « nothing to do » is then not a validation.
+        out.put("analysisComplete", !Boolean.FALSE.equals(patch.get("analysisComplete")));
         if (changed.isEmpty()) { out.put("status", "NOTHING_TO_DO"); return out; }
 
         // 4a. The same changes already proposed by an open LegacyGuard pull request: no duplicate branch or PR.

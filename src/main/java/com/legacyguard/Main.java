@@ -183,12 +183,12 @@ public final class Main {
             int modeAt = list.indexOf("--mode");
             String mode = modeAt >= 0 && modeAt + 1 < args.length ? args[modeAt + 1] : "compatible";
             if (!List.of("compatible", "extended").contains(mode)) throw new IllegalArgumentException("--mode : compatible ou extended");
-            int code = ProjectInit.execute(Path.of(dir), mode, !list.contains("--offline"), System.out::println);
+            int code = ProjectInit.execute(Path.of(dir), mode, !list.contains("--offline"), list.contains("--force"), System.out::println);
             if (code != 0) System.exit(code);
             return;
         }
         if (args.length > 0 && "--help".equals(args[0])) {
-            System.out.println("Usage: java -jar legacyguard.jar init [PROJECT_DIR] [--mode compatible|extended] [--offline]");
+            System.out.println("Usage: java -jar legacyguard.jar init [PROJECT_DIR] [--mode compatible|extended] [--offline] [--force]");
             System.out.println("  init : generates the CycloneDX SBOM of a Maven or Gradle project (no project file edited), analyses it"
                     + " online, saves it for the web interface and writes PROJECT_DIR/legacyguard.patch.");
             System.out.println("Usage: java ... com.legacyguard.Main [--server PORT] | --scan SBOM|PROJECT_DIR [--online]"
@@ -235,6 +235,11 @@ public final class Main {
                 for (Object note : (List<?>) result.get("notes")) System.out.println("! " + note);
                 if ("ALREADY_OPEN".equals(result.get("status")))
                     System.out.println("La pull request #" + result.get("number") + " (" + result.get("url") + ") propose déjà exactement ces modifications : aucune nouvelle branche créée.");
+                else if ("NOTHING_TO_DO".equals(result.get("status")) && Boolean.FALSE.equals(result.get("analysisComplete"))) {
+                    System.out.println("Aucune modification automatique sur " + result.get("repository") + " (" + result.get("baseBranch")
+                            + ") : aucune branche créée. Analyse incomplète (code de sortie 3) : ce résultat ne vaut pas validation.");
+                    System.exit(3);
+                }
                 else if ("NOTHING_TO_DO".equals(result.get("status")))
                     System.out.println("Rien à corriger sur " + result.get("repository") + " (" + result.get("baseBranch") + ") : aucune branche créée.");
                 else System.out.println("Pull request #" + result.get("number") + " ouverte : " + result.get("url") + "\nBranche "

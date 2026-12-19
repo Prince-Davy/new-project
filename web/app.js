@@ -425,10 +425,13 @@ function githubPrResult(r) {
     const open = /^https:\/\//.test(String(r.url || '')) ? String(r.url) : '';
     return `<p>La pull request n° ${Number(r.number) || 0} propose déjà exactement ces modifications${open ? ` : <a href="${escapeHtml(open)}" target="_blank" rel="noopener noreferrer">${escapeHtml(open)}</a>` : ''}. Aucune nouvelle branche ni pull request créée.</p>`;
   }
+  if (r.status === 'NOTHING_TO_DO' && r.analysisComplete === false)
+    return `<p class="risk-caveat"><strong>Analyse incomplète :</strong> aucune modification automatique possible avec les dépendances vérifiées sur la branche <code>${escapeHtml(r.baseBranch)}</code> de ${escapeHtml(r.repository)}. Une partie des dépendances n’a pas été vérifiée sur OSV : ce résultat ne vaut pas validation. Aucune branche ni pull request créée.</p>${notes ? `<ul class="beyond-list">${notes}</ul>` : ''}`;
   if (r.status === 'NOTHING_TO_DO')
     return `<p>Rien à corriger sur la branche <code>${escapeHtml(r.baseBranch)}</code> de ${escapeHtml(r.repository)} : les versions sont déjà au niveau du bloc. Aucune branche ni pull request créée.</p>`;
   const url = /^https:\/\//.test(String(r.url || '')) ? String(r.url) : '';
-  return `<p><strong>Pull request n° ${Number(r.number) || 0} ouverte</strong>${url ? ` : <a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(url)}</a>` : ''}</p>
+  const partial = r.analysisComplete === false ? '<p class="risk-caveat"><strong>Analyse incomplète :</strong> une partie des dépendances n’a pas été vérifiée sur OSV ; l’estimation ne porte que sur les dépendances vérifiées.</p>' : '';
+  return `${partial}<p><strong>Pull request n° ${Number(r.number) || 0} ouverte</strong>${url ? ` : <a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(url)}</a>` : ''}</p>
     <p>Branche <code>${escapeHtml(r.branch)}</code> → <code>${escapeHtml(r.baseBranch)}</code> · ${Number(r.filesChanged) || 0} ${r.buildSystem === 'gradle' ? 'fichier(s) Gradle' : 'pom.xml'} modifié(s) sur ${Number(r.pomFiles) || 0} · ${Number(r.changes) || 0} modification(s) · ${estimate}</p>
     ${notes ? `<ul class="beyond-list">${notes}</ul>` : ''}`;
 }

@@ -141,6 +141,11 @@ final class ProjectInit {
         return args;
     }
 
+    static final String OFFLINE_MAVEN = "Mode hors ligne impossible pour un projet Maven : le plugin CycloneDX Maven exige le mode en ligne "
+            + "(« Goal requires online mode »), et le wrapper Maven pourrait télécharger sa distribution. Rien n'a été lancé. Sans réseau "
+            + "pendant l'analyse : générez le SBOM une fois en ligne (mvn " + MAVEN_PLUGIN + " -DoutputFormat=json), puis "
+            + "java -jar legacyguard.jar --scan target/bom.json (analyse locale, rien n'est envoyé).";
+
     static List<String> mavenArgs(boolean offline) {
         List<String> args = new ArrayList<>(List.of("-B"));
         if (offline) args.add("-o");
@@ -362,6 +367,7 @@ final class ProjectInit {
     static String diagnose(String output, Kind kind, Path project, boolean windows) {
         String o = output == null ? "" : output;
         String gradlew = windows ? ".\\gradlew.bat" : "./gradlew";
+        if (o.contains("Goal requires online mode")) return OFFLINE_MAVEN;
         if (o.contains("No cached version of") || o.contains("available for offline mode") || o.contains("in offline mode")
                 || o.contains("offline mode and the artifact"))
             return "Mode hors ligne : le plugin CycloneDX ou une dépendance du projet n'est pas encore dans le cache local de "
@@ -446,17 +452,47 @@ final class ProjectInit {
         return console != null ? console.charset() : java.nio.charset.Charset.defaultCharset();
     }
 
-    /** The SBOM this run wrote (newest among the usual locations, modified after the build started). */
-    static Optional<Path> freshSbom(Path dir, long sinceMillis) {
-        return Main.findSbom(dir).filter(p -> {
-            try { return Files.getLastModifiedTime(p).toMillis() >= sinceMillis - 2000; } catch (IOException ex) { return false; }
-        });
+    /** Content fingerprint of every SBOM at the usual locations (a CycloneDX run always writes a new serial number). */
+    static Map<Path,String> sbomState(Path dir) {
+        Map<Path,String> state = new LinkedHashMap<>();
+        for (String location : Main.SBOM_LOCATIONS) {
+            Path p = dir.resolve(location).normalize();
+            if (!Files.isRegularFile(p)) continue;
+            try { state.put(p, sha256(p)); } catch (IOException ex) { state.put(p, "unreadable"); }
+        }
+        return state;
+    }
+
+    /**
+     * The SBOM this run wrote: a file that did not exist before the build or whose content changed. No time window:
+     * a file left by another tool a second before the build is never mistaken for this run's output.
+     */
+    static Optional<Path> freshSbom(Map<Path,String> before, Map<Path,String> after) {
+        Path best = null;
+        long bestTime = Long.MIN_VALUE;
+        for (var e : after.entrySet()) {
+            if (e.getValue().equals(before.get(e.getKey()))) continue;
+            long t;
+            try { t = Files.getLastModifiedTime(e.getKey()).toMillis(); } catch (IOException ex) { continue; }
+            if (t > bestTime) { best = e.getKey(); bestTime = t; }
+        }
+        return Optional.ofNullable(best);
     }
 
     // ---------------------------------------------------------------- Whole flow
 
     /** Runs the whole flow; returns the exit code: 0, or 3 when the analysis is incomplete and nothing could be fixed. */
     static int execute(Path dir, String mode, boolean online, Consumer<String> out) throws Exception {
+        return execute(dir, mode, online, false, out);
+    }
+
+    static int execute(Path dir, String mode, boolean online, boolean force, Consumer<String> out) throws Exception {
+        return execute(dir, mode, online, force, out, (sbom, live) -> new ScanEngine().scan(sbom, live));
+    }
+
+    /** Same flow with the analysis step supplied (tests run it without network). */
+    static int execute(Path dir, String mode, boolean online, boolean force, Consumer<String> out,
+                       java.util.function.BiFunction<String,Boolean,ScanModel.Scan> analyse) throws Exception {
         Path project = dir.toAbsolutePath().normalize();
         if (!Files.isDirectory(project)) throw new java.nio.file.NoSuchFileException(dir.toString());
         boolean windows = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).startsWith("windows");
@@ -474,7 +510,7 @@ final class ProjectInit {
         Path logs = AppInfo.dataDir().resolveSibling("logs");
         String stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"));
         Path log = logs.resolve("init-" + stamp + ".log");
-        long started = System.currentTimeMillis();
+        Map<Path,String> sbomsBefore = sbomState(project);
         Path initScript = null;
         List<String> args;
         if (kind == Kind.GRADLE) {
@@ -512,7 +548,10 @@ final class ProjectInit {
             out.accept("[1/3] SBOM : " + tool.label() + " cyclonedxBom" + (declared ? " (plugin CycloneDX déjà déclaré par le projet)"
                     : " (plugin CycloneDX " + pluginVersion + " ajouté pour cette commande seulement, aucun fichier du projet modifié)") + "…");
         } else {
-            args = mavenArgs(!online);
+            // The CycloneDX Maven plugin declares requiresOnline: Maven refuses it with -o. Stop before running anything
+            // (the Maven wrapper could otherwise download its distribution) and say how to work without network.
+            if (!online) throw new IllegalStateException(OFFLINE_MAVEN);
+            args = mavenArgs(false);
             out.accept("[1/3] SBOM : " + tool.label() + " " + MAVEN_PLUGIN + " (aucun fichier du projet modifié)…");
         }
         Run run;
@@ -521,7 +560,6 @@ final class ProjectInit {
             if (run.exit() != 0 && initScript != null && run.tail().contains("cyclonedxBom") && run.tail().contains("already exists")) {
                 out.accept("      plugin CycloneDX déjà appliqué par le build : nouvelle tentative sans l'ajouter…");
                 Files.writeString(initScript, initScript("", false), StandardCharsets.UTF_8);
-                started = System.currentTimeMillis();
                 run = run(command(tool, gradleArgs(".gradle/" + initScript.getFileName(), !online), windows), project, env, log, BUILD_TIMEOUT, out);
             }
         } finally {
@@ -539,28 +577,31 @@ final class ProjectInit {
             msg.append("\nJournal complet : ").append(failed.log());
             throw new IllegalStateException(msg.toString());
         }
-        // Only the SBOM this run wrote: an older file (another tool, an earlier version of the project) is never analysed.
-        final long since = started;
-        Path sbom = freshSbom(project, since).orElseThrow(() -> new IllegalStateException(
+        // Only the SBOM this run wrote: a file already there (another tool, an earlier run) is never analysed.
+        Path sbom = freshSbom(sbomsBefore, sbomState(project)).orElseThrow(() -> new IllegalStateException(
                 "Le build a réussi mais n'a écrit aucun SBOM CycloneDX aux emplacements habituels"
                 + Main.findSbom(project).map(old -> " (le fichier existant " + project.relativize(old).toString().replace('\\', '/')
-                        + " est antérieur à cette exécution et n'est pas utilisé)").orElse("") + ". Journal : " + log));
+                        + " n'a pas été réécrit par cette exécution et n'est pas utilisé)").orElse("") + ". Journal : " + log));
         String body = Files.readString(sbom, StandardCharsets.UTF_8);
         out.accept("      SBOM : " + project.relativize(sbom).toString().replace('\\', '/'));
 
         // 2. Analysis
         out.accept("[2/3] Analyse " + (online ? "en ligne (OSV, CISA KEV, EPSS, Maven Central)" : "hors ligne (inventaire seulement)") + "…");
-        var scan = new ScanEngine().scan(body, online);
+        var scan = analyse.apply(body, online);
         try { new ScanStore(AppInfo.dataDir()).save(scan); } catch (IOException ex) { out.accept("      ! analyse non enregistrée : " + ex.getMessage()); }
         long distinct = scan.vulnerabilities().stream().map(ScanModel.Vulnerability::id).distinct().count();
         Map<String,Integer> byPriority = new TreeMap<>();
         for (var v : scan.vulnerabilities()) byPriority.merge(v.triage(), 1, Integer::sum);
         int kev = scan.kevEvidence() != null && scan.kevEvidence().matchedCves() != null ? scan.kevEvidence().matchedCves().size() : 0;
-        out.accept("      " + scan.components().size() + " dépendances, " + (!online ? "failles non recherchées (hors ligne)" : distinct == 0 ? "aucune faille connue" : distinct + " avis distincts")
+        boolean complete = ProjectPatcher.complete(scan);
+        String found = !online ? "failles non recherchées (hors ligne)"
+                : distinct > 0 ? distinct + " avis distincts" + (complete ? "" : " parmi les dépendances vérifiées")
+                : complete ? "aucune faille connue" : "aucune faille trouvée parmi les dépendances vérifiées (analyse incomplète)";
+        out.accept("      " + scan.components().size() + " dépendances, " + found
                 + (byPriority.isEmpty() ? "" : " (" + String.join(", ", byPriority.entrySet().stream().map(e -> e.getKey() + " : " + e.getValue()).toList()) + ")")
                 + (kev > 0 ? ", dont " + kev + " CVE exploitée(s) activement (CISA KEV)" : "")
                 + (scan.springBootVersion() == null || scan.springBootVersion().isBlank() ? "" : " — Spring Boot " + scan.springBootVersion()) + ".");
-        if (online && !ProjectPatcher.complete(scan)) {
+        if (online && !complete) {
             var c = scan.osvCoverage();
             out.accept("      ! Analyse incomplète : " + (c == null ? "couverture OSV inconnue" : (c.total() - c.queried()) + " dépendance(s) sur " + c.total() + " non vérifiée(s) sur OSV") + ".");
         }
@@ -573,6 +614,7 @@ final class ProjectInit {
         }
         out.accept("[3/3] Correction (mode " + mode + ")…");
         var result = ProjectPatcher.patch(buildFiles, scan, mode);
+        Main.requireSameProject(result, scan, force);
         for (Object note : (List<?>) result.get("notes")) out.accept("      " + (Boolean.TRUE.equals(result.get("nothingToFix")) ? "" : "! ") + note);
         if (Boolean.TRUE.equals(result.get("nothingToFix"))) {
             if (Boolean.FALSE.equals(result.get("analysisComplete"))) {

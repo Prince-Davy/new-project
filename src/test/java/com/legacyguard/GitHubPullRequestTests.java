@@ -173,6 +173,22 @@ public final class GitHubPullRequestTests {
         }
     }
 
+    /** Nothing to change but part of the dependencies unchecked on OSV: reported as incomplete, never as a validation. */
+    private static void incompleteNothingToDo() throws Exception {
+        try (FakeGitHub fake = new FakeGitHub()) {
+            var map = new LinkedHashMap<String,Object>(named("parent").toMap(true));
+            map.put("vulnerabilities", List.of());
+            map.put("status", "PARTIAL");
+            map.put("osvCoverage", Map.of("available", true, "total", 8, "queried", 3));
+            var result = new GitHubPullRequest(fake.api()).open(ScanModel.Scan.fromMap(map), new GitHubPullRequest.Request("acme/erp", "", "compatible", TOKEN, true));
+            ok("NOTHING_TO_DO".equals(result.get("status")) && Boolean.FALSE.equals(result.get("analysisComplete")), "incomplete: " + result);
+            ok(String.valueOf(result.get("notes")).contains("Analyse incomplète : 5 dépendance(s) sur 8"), "reason given: " + result.get("notes"));
+            ok(fake.requests.stream().noneMatch(r -> r.startsWith("POST")), "nothing written");
+            var full = new GitHubPullRequest(fake.api()).open(named("parent"), new GitHubPullRequest.Request("acme/erp", "", "compatible", TOKEN, true));
+            ok(Boolean.TRUE.equals(full.get("analysisComplete")), "complete analysis flagged as such");
+        }
+    }
+
     /** Running twice on the same branch: the open LegacyGuard pull request is reported, no second branch or PR. */
     private static void noDuplicatePullRequest() throws Exception {
         try (FakeGitHub fake = new FakeGitHub()) {
@@ -332,6 +348,7 @@ public final class GitHubPullRequestTests {
     public static void main(String[] args) throws Exception {
         gradleRepository();
         noDuplicatePullRequest();
+        incompleteNothingToDo();
         creates();
         nothingToDo();
         refusals();
