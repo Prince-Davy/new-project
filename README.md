@@ -4,6 +4,22 @@
 
 > **Scope:** working **local prototype**, not a production SaaS, vulnerability verification, exploitability assessment or compliance certificate. The service binds to **127.0.0.1 only**, uses **ephemeral local role codes (not enterprise identity)**, and must NEVER be exposed to the Internet or another computer. Existing v0.1 scan files remain readable.
 
+## Installation (version publiée)
+
+Java 21 ou plus récent. Téléchargez `legacyguard-X.Y.Z.jar` et son empreinte depuis la page **Releases** du dépôt, puis :
+
+```bash
+sha256sum --check legacyguard-X.Y.Z.jar.sha256        # Windows : Get-FileHash legacyguard-X.Y.Z.jar -Algorithm SHA256
+java -jar legacyguard-X.Y.Z.jar                       # interface web : http://127.0.0.1:8080
+java -jar legacyguard-X.Y.Z.jar --server 9090         # autre port
+java -jar legacyguard-X.Y.Z.jar --scan bom.cdx.json --online
+java -jar legacyguard-X.Y.Z.jar --version
+```
+
+Le jar (≈ 350 Ko, aucune dépendance) contient l'application, l'interface web et le SBOM de démonstration ; il se lance depuis n'importe quel dossier. Les analyses et caches sont rangés dans `~/.legacyguard` (ou `LEGACYGUARD_DATA_DIR`), jamais à côté du jar.
+
+Publier une version : `git tag vX.Y.Z && git push origin vX.Y.Z`. Le workflow **Publication** relance les tests (dont `tests/jar-smoke.sh`, qui lance le jar seul depuis un dossier vide), construit le jar avec `./package.sh`, vérifie son empreinte et sa version, puis crée la Release GitHub avec les notes générées.
+
 ## Priorité CISA KEV dans les analyses OSV (pilote)
 
 Lorsqu'une recherche OSV en ligne retourne une CVE (comme identifiant ou alias d'un avis GHSA), LegacyGuard peut la rapprocher du **catalogue CISA Known Exploited Vulnerabilities**. Le flux JSON CISA public est téléchargé sans transmettre de SBOM, de code ni de nom de dépendance ; le fichier est mis en cache sur ce poste pendant **24 heures** dans `data/kev-catalog-cache.json` (ou à côté du répertoire défini par `LEGACYGUARD_DATA_DIR`). Les CVE listées sont distinguées en tête du rapport et dans le CSV.

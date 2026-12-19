@@ -1,0 +1,64 @@
+name: Publication
+# Un tag vX.Y.Z publie une version : tests, corpus non requis, jar autonome + empreinte SHA-256, notes générées.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag à publier (vX.Y.Z, déjà poussé)'
+        required: true
+permissions:
+  contents: write
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+          fetch-depth: 0
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Version
+        id: v
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]] || { echo "Tag invalide : $TAG"; exit 1; }
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+      - name: Tests (dont le jar autonome)
+        run: bash ./test.sh
+      - name: Construire le jar
+        run: bash ./package.sh "${{ steps.v.outputs.version }}"
+      - name: Vérifier le jar construit
+        run: |
+          cd build/dist && sha256sum --check "legacyguard-${{ steps.v.outputs.version }}.jar.sha256"
+          [[ "$(java -jar "legacyguard-${{ steps.v.outputs.version }}.jar" --version)" == "LegacyGuard ${{ steps.v.outputs.version }}" ]]
+      - name: Publier la version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.v.outputs.tag }}
+          VERSION: ${{ steps.v.outputs.version }}
+        run: |
+          cat > notes.md <<NOTES
+          ## Installation
+          Java 21 ou plus récent requis.
+
+          \`\`\`
+          java -jar legacyguard-$VERSION.jar            # interface web sur http://127.0.0.1:8080
+          java -jar legacyguard-$VERSION.jar --help     # ligne de commande
+          \`\`\`
+
+          Vérifier le téléchargement : \`sha256sum --check legacyguard-$VERSION.jar.sha256\`
+          (Windows : \`Get-FileHash legacyguard-$VERSION.jar -Algorithm SHA256\`).
+          Les analyses sont enregistrées dans \`~/.legacyguard\` (ou \`LEGACYGUARD_DATA_DIR\`).
+          NOTES
+          gh release create "$TAG" build/dist/* --title "LegacyGuard $VERSION" --notes-file notes.md --generate-notes --verify-tag

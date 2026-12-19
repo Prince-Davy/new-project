@@ -100,6 +100,10 @@ public final class Main {
         // JSON and messages are always UTF-8, whatever the terminal or CI locale (no "vuln?rabilit?s").
         System.setOut(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true, outputCharset()));
         System.setErr(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.err), true, outputCharset()));
+        if (args.length > 0 && "--version".equals(args[0])) {
+            System.out.println("LegacyGuard " + AppInfo.version());
+            return;
+        }
         if (args.length > 0 && "--help".equals(args[0])) {
             System.out.println("Usage: java ... com.legacyguard.Main [--server PORT] | --scan FILE [--online]"
                     + " [--patch-pom pom.xml|PROJECT_DIR [--mode compatible|extended] [--out FILE]]");
@@ -174,12 +178,13 @@ public final class Main {
         }
         int port = args.length >= 2 && "--server".equals(args[0]) ? Integer.parseInt(args[1]) : 8080;
         if (port < 0 || port > 65535) throw new IllegalArgumentException("Invalid server port");
-        String dir = System.getenv().getOrDefault("LEGACYGUARD_DATA_DIR", "data/scans");
-        ApiServer server = new ApiServer(port, Path.of("."), Path.of(dir), engine);
+        Path dir = AppInfo.dataDir();
+        ApiServer server = new ApiServer(port, Path.of("."), dir, engine);
         Runtime.getRuntime().addShutdownHook(new Thread(server::close));
         server.start();
         server.printAccessCodes();
-        System.out.println("LegacyGuard running on http://127.0.0.1:" + server.port());
+        System.out.println("LegacyGuard " + AppInfo.version() + " running on http://127.0.0.1:" + server.port());
+        System.out.println("Data: " + dir);
         System.out.println("Local-only mode. Do NOT expose this service to the public Internet.");
         Thread.currentThread().join();
     }
