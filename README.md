@@ -34,6 +34,17 @@ Pour chaque dépendance vulnérable, LegacyGuard calcule une **version cible hor
 
 **Limites :** la cible couvre les avis connus pour la version installée ; d'autres avis peuvent viser la version cible (bouton « Contrôler sur OSV »). La compatibilité (Java, API, BOM Spring Boot) n'est pas testée. Les anciens scans, sans plages OSV, gardent l'ancien seuil marqué « non vérifié ».
 
+## Monter Spring Boot plutôt que chaque dépendance
+
+Quand le SBOM contient Spring Boot, LegacyGuard lit (en ligne) le BOM `spring-boot-dependencies` de la **dernière version de chaque ligne** à partir de la version installée (2.5.x, 2.6.x, 2.7.x, 3.0.x…), ainsi que les BOM qu'il importe (Spring Framework, Jackson, Kotlin…). Pour chaque ligne, il applique les versions gérées aux dépendances vulnérables et compte, avec les plages OSV, les **avis corrigés et restants**.
+
+- Le tableau signale la **meilleure option sans changement de version majeure** et la **première version qui corrige tout ce que gère Spring Boot** ; les dépendances **hors BOM** (à mettre à jour séparément) sont listées.
+- La ligne de synthèse apparaît dans « Les prochaines décisions », le rapport HTML et l'écran.
+- Les POM publiés étant immuables, ils sont gardés en cache dans `data/maven-pom-cache` (ou à côté de `LEGACYGUARD_DATA_DIR`).
+- Lecture sans parseur XML (pas de DTD ni d'entités) ; une propriété non résolue n'est jamais devinée.
+
+**Limites :** une version fixée explicitement dans votre `pom.xml` n'est pas remplacée par le BOM ; la compatibilité n'est pas testée (Spring Boot 3+ : Java 17 minimum et migration javax → jakarta).
+
 ## Préparation du pilote B2B — corrections de lisibilité et d'exhaustivité
 
 À la suite de l'audit indépendant du produit : correction de quatre blocages de démonstration **sans ajouter de fonctionnalité produit**. Détailler jusqu'à 400 avis distincts dans une enveloppe réseau bornée, compter les avis déjà trouvés dans les scans partiels, afficher les prochaines décisions en premier et distinguer un **seuil documentaire OSV** d'une version réellement vérifiée. Le code est encore un prototype local ; ne pas le présenter comme conforme CRA.

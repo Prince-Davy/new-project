@@ -202,5 +202,8 @@ button:disabled{opacity:.5;cursor:not-allowed!important}
 /* CISA KEV is evidence of exploitation in the wild, not an attack on this application. */
 .candidate-threshold.major strong{color:#ffb38a}
 .vuln-hint.family{border-left:3px solid #7c5cff;padding-left:8px}
+.boot-plan{margin:12px 0 18px;padding:14px;border:1px solid #3b3566;border-radius:12px}
+.boot-plan h5{margin:0 0 6px;font-size:14px}
+tr.boot-highlight td{background:rgba(124,92,255,.12)}
 .vuln-meta.epss-high{color:#ffcf8a}
 .kev-badge{display:inline-block;margin-left:7px;padding:4px 8px;border:1px solid #d69458;border-radius:20px;background:#47281b;color:#ffddb1;font-weight:700;font-size:11px;vertical-align:middle}

@@ -8,6 +8,7 @@ java -ea -cp build/classes:build/test-classes com.legacyguard.Tests
 java -ea -cp build/classes:build/test-classes com.legacyguard.KevClientTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.EpssClientTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.RemediationTargetTests
+java -ea -cp build/classes:build/test-classes com.legacyguard.SpringBootPlanTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.MavenEvidenceTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.MavenEvidenceApiTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.EvidenceBundleReviewTests

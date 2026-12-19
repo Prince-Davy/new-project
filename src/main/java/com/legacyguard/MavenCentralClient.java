@@ -39,13 +39,21 @@ public final class MavenCentralClient {
     private final Clock clock;
     private final boolean enabled;
     private final Map<String, List<String>> memory = new ConcurrentHashMap<>();
+    private final Map<String, String> poms = new ConcurrentHashMap<>();
+    private final java.nio.file.Path pomCache;
 
-    public MavenCentralClient() { this(OFFICIAL, Clock.systemUTC(), true); }
+    public MavenCentralClient() {
+        this(OFFICIAL, Clock.systemUTC(), true, java.nio.file.Path.of(System.getenv().getOrDefault("LEGACYGUARD_DATA_DIR", "data/scans"))
+                .toAbsolutePath().normalize().resolveSibling("maven-pom-cache"));
+    }
     /** Deterministic tests and offline callers never contact Maven Central. */
-    static MavenCentralClient disabled() { return new MavenCentralClient(OFFICIAL, Clock.systemUTC(), false); }
+    static MavenCentralClient disabled() { return new MavenCentralClient(OFFICIAL, Clock.systemUTC(), false, null); }
     /** Testable with a local HTTP server; {@code base} must end with "/". */
-    public MavenCentralClient(URI base, Clock clock) { this(base, clock, true); }
-    private MavenCentralClient(URI base, Clock clock, boolean enabled) {
+    public MavenCentralClient(URI base, Clock clock) { this(base, clock, true, null); }
+    /** Testable with a local HTTP server and a temporary POM cache directory. */
+    public MavenCentralClient(URI base, Clock clock, java.nio.file.Path pomCache) { this(base, clock, true, pomCache); }
+    private MavenCentralClient(URI base, Clock clock, boolean enabled, java.nio.file.Path pomCache) {
+        this.pomCache = pomCache;
         this.base = base;
         this.clock = clock;
         this.enabled = enabled;
@@ -85,6 +93,75 @@ public final class MavenCentralClient {
         String[] parts = coordinate == null ? new String[0] : coordinate.split(":");
         return parts.length == 2 && COORDINATE_PART.matcher(parts[0]).matches()
                 && COORDINATE_PART.matcher(parts[1]).matches() && !parts[0].contains("..") && !parts[1].contains("..");
+    }
+
+    public boolean enabled() { return enabled; }
+
+    /** Published versions of one artifact, or null when they cannot be read. */
+    public List<String> versionsOf(String coordinate) {
+        if (!enabled || !valid(coordinate)) return null;
+        return memory.computeIfAbsent(coordinate, c -> {
+            List<String> list = fetch(c);
+            return list == null ? List.of() : list;
+        });
+    }
+
+    private static final Pattern VERSION_TEXT = Pattern.compile("[A-Za-z0-9_.\\-]{1,100}");
+
+    /**
+     * Text of a published POM, or null. Released POMs are immutable, so they are cached on disk.
+     * Only the groupId/artifactId/version path is requested.
+     */
+    public String pom(String coordinate, String version) {
+        if (!enabled || !valid(coordinate) || version == null || !VERSION_TEXT.matcher(version).matches()) return null;
+        String key = coordinate + ":" + version;
+        String cached = poms.get(key);
+        if (cached != null) return cached;
+        String[] parts = coordinate.split(":");
+        String relative = parts[0].replace('.', '/') + "/" + parts[1] + "/" + version + "/" + parts[1] + "-" + version + ".pom";
+        java.nio.file.Path file = pomCache == null ? null : pomCache.resolve(relative).normalize();
+        try {
+            if (file != null && file.startsWith(pomCache) && java.nio.file.Files.isRegularFile(file)
+                    && java.nio.file.Files.size(file) <= MAX_RESPONSE) {
+                String text = java.nio.file.Files.readString(file, StandardCharsets.UTF_8);
+                poms.put(key, text);
+                return text;
+            }
+        } catch (Exception ignored) { /* unreadable cache: fetch again */ }
+        String text = get(base.resolve(relative));
+        if (text == null) return null;
+        poms.put(key, text);
+        if (file != null && file.startsWith(pomCache)) {
+            try {
+                java.nio.file.Files.createDirectories(file.getParent());
+                java.nio.file.Path temp = java.nio.file.Files.createTempFile(file.getParent(), "pom-", ".tmp");
+                try {
+                    java.nio.file.Files.writeString(temp, text, StandardCharsets.UTF_8);
+                    java.nio.file.Files.move(temp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                } finally { java.nio.file.Files.deleteIfExists(temp); }
+            } catch (Exception ignored) { /* the result is usable without the cache */ }
+        }
+        return text;
+    }
+
+    private String get(URI uri) {
+        try {
+            HttpRequest request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(10))
+                    .header("User-Agent", "LegacyGuard-Local").GET().build();
+            HttpResponse<InputStream> response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
+            byte[] data;
+            try (InputStream input = response.body()) {
+                if (response.statusCode() != 200) return null;
+                data = input.readNBytes(MAX_RESPONSE + 1);
+            }
+            if (data.length > MAX_RESPONSE) return null;
+            return new String(data, StandardCharsets.UTF_8);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            return null;
+        } catch (Exception ex) {
+            return null;
+        }
     }
 
     private List<String> fetch(String coordinate) {

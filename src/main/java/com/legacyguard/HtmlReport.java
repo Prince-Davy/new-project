@@ -6,6 +6,7 @@ import com.legacyguard.ScanModel.Vulnerability;
 import java.util.Comparator;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /** Audit-ready local printable report; no external resources, scripts or private source code. */
 public final class HtmlReport {
@@ -24,6 +25,27 @@ public final class HtmlReport {
             if (scan.kevEvidence().matchedCves().containsKey(id)) return id;
         }
         return "";
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void appendSpringBoot(StringBuilder b, Map<String,Object> boot) {
+        if (!Boolean.TRUE.equals(boot.get("available"))) return;
+        b.append("<h2>Monter Spring Boot plutôt que chaque dépendance</h2><p>").append(escape(Json.string(boot.get("summaryLine"))))
+                .append("</p><table><thead><tr><th>Spring Boot</th><th>Changement</th><th>Avis corrigés</th>"
+                        + "<th>Restants (gérés par Boot)</th><th>Dépendances hors BOM</th><th>Migration</th></tr></thead><tbody>");
+        for (Object raw : (List<Object>) boot.get("options")) {
+            var o = Json.object(raw);
+            String version = Json.string(o.get("version"));
+            String tag = version.equals(boot.get("bestSameMajor")) ? " (meilleure option sans changement de version majeure)"
+                    : version.equals(boot.get("fullFixOnBomManaged")) ? " (corrige tout ce que gère Spring Boot)" : "";
+            b.append("<tr><td>").append(escape(version)).append("<small>").append(escape(tag)).append("</small></td><td>")
+                    .append(escape(changeLabel(Json.string(o.get("change"))))).append("</td><td>")
+                    .append(o.get("clearedAdvisories")).append(" / ").append(boot.get("totalAdvisories")).append("</td><td>")
+                    .append(o.get("remainingOnBomManaged")).append("</td><td>")
+                    .append(((List<?>) o.get("outsideBom")).size()).append("</td><td>")
+                    .append(escape(Json.string(o.get("migrationNote")))).append("</td></tr>");
+        }
+        b.append("</tbody></table><div class='notice'>").append(escape(Json.string(boot.get("notice")))).append("</div>");
     }
 
     private static String changeLabel(String change) {
@@ -45,6 +67,8 @@ public final class HtmlReport {
         actions.addAll(KevPriority.summaryLines(scan.vulnerabilities(), scan.kevEvidence()));
         KevPriority.epssSummaryLine(scan.vulnerabilities(), scan.kevEvidence(), scan.epssEvidence())
                 .ifPresent(actions::add);
+        var boot = SpringBootPlan.forScan(scan);
+        if (Boolean.TRUE.equals(boot.get("available"))) actions.add(Json.string(boot.get("summaryLine")));
         long severe = scan.vulnerabilities().stream().filter(v -> !v.withdrawn()
                 && ("P0".equals(v.triage()) || "P1".equals(v.triage()))).count();
         long unknown = scan.vulnerabilities().stream().filter(v -> !v.enriched() || v.withdrawn()
@@ -162,7 +186,9 @@ public final class HtmlReport {
                     .append("</td><td>").append(escape((String)item.get("rationale")))
                     .append("</td><td>").append(escape((String)item.get("verification"))).append("</td></tr>");
         }
-        b.append("</tbody></table><h2>Remediation Engine — hypothèses de correction par composant</h2>")
+        b.append("</tbody></table>");
+        appendSpringBoot(b, SpringBootPlan.forScan(scan));
+        b.append("<h2>Remediation Engine — hypothèses de correction par composant</h2>")
                 .append("<div class='notice'>Les versions citées ci-dessous sont des INDICES issus des événements fixed OSV, ")
                 .append("pas des versions validées : vérifier TOUTES les vulnérabilités, compatibilité et tests.</div>")
                 .append("<table><thead><tr><th>Composant et version</th><th>Avis OSV</th><th>Priorité</th><th>Candidat à évaluer</th><th>État</th></tr></thead><tbody>");

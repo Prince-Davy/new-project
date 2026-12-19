@@ -373,12 +373,59 @@ public final class ScanModel {
         }
     }
 
+    /** Versions managed by candidate Spring Boot releases for the scan's vulnerable artifacts. */
+    public record BootOption(String version, Map<String,String> managed) {
+        public BootOption {
+            managed = Map.copyOf(managed);
+            if (version == null || !version.matches("[A-Za-z0-9_.\\-]{1,60}")) throw new IllegalArgumentException("Boot version");
+        }
+    }
+
+    /** Spring Boot BOM data read at scan time. Unavailable means "not evaluated". */
+    public record BootEvidence(boolean available, String fetchedAt, String currentVersion, List<BootOption> options) {
+        public BootEvidence {
+            options = List.copyOf(options);
+            if (!available && (!fetchedAt.isBlank() || !currentVersion.isBlank() || !options.isEmpty()))
+                throw new IllegalArgumentException("Unverified Boot data must be empty");
+            if (options.size() > 30) throw new IllegalArgumentException("Too many Boot options");
+        }
+        public static BootEvidence unavailable() { return new BootEvidence(false, "", "", List.of()); }
+        public Map<String,Object> toMap() {
+            List<Map<String,Object>> list = new ArrayList<>();
+            for (BootOption o : options) list.add(Map.of("version", o.version(), "managed", new java.util.TreeMap<>(o.managed())));
+            return Map.of("available", available, "fetchedAt", fetchedAt, "currentVersion", currentVersion, "options", list);
+        }
+        public static BootEvidence fromMap(Object input) {
+            if (!(input instanceof Map<?,?> raw) || !Boolean.TRUE.equals(raw.get("available"))) return unavailable();
+            try {
+                String fetchedAt = Json.string(raw.get("fetchedAt"));
+                java.time.Instant.parse(fetchedAt);
+                List<BootOption> options = new ArrayList<>();
+                for (Object o : Json.array(raw.get("options"))) {
+                    Map<String,Object> item = Json.object(o);
+                    Map<String,String> managed = new LinkedHashMap<>();
+                    for (var e : Json.object(item.get("managed")).entrySet()) {
+                        String version = Json.string(e.getValue());
+                        if (!MavenCentralClient.valid(e.getKey()) || !version.matches("[A-Za-z0-9_.\\-]{1,100}"))
+                            return unavailable();
+                        managed.put(e.getKey(), version);
+                    }
+                    options.add(new BootOption(Json.string(item.get("version")), managed));
+                }
+                return new BootEvidence(true, fetchedAt, Json.string(raw.get("currentVersion")), options);
+            } catch (RuntimeException ex) {
+                return unavailable();
+            }
+        }
+    }
+
     public record Scan(String id, String project, String createdAt, String status, Integer riskScore,
                        String springBootVersion, String javaVersion,
                        List<Component> components, List<Vulnerability> vulnerabilities,
                        List<String> recommendations, List<String> warnings,
                        DependencyGraph.Data graph, OsvCoverage osvCoverage, OsvDiagnostics osvDiagnostics,
-                       KevEvidence kevEvidence, EpssEvidence epssEvidence, ReleaseEvidence releaseEvidence) {
+                       KevEvidence kevEvidence, EpssEvidence epssEvidence, ReleaseEvidence releaseEvidence,
+                       BootEvidence bootEvidence) {
         public Scan {
             graph = graph == null ? DependencyGraph.Data.empty() : graph;
             osvCoverage = osvCoverage == null ? OsvCoverage.unavailable() : osvCoverage;
@@ -386,6 +433,18 @@ public final class ScanModel {
             kevEvidence = kevEvidence == null ? KevEvidence.unavailable() : kevEvidence;
             epssEvidence = epssEvidence == null ? EpssEvidence.unavailable() : epssEvidence;
             releaseEvidence = releaseEvidence == null ? ReleaseEvidence.unavailable() : releaseEvidence;
+            bootEvidence = bootEvidence == null ? BootEvidence.unavailable() : bootEvidence;
+        }
+        /** Keeps the release-aware constructor signature for callers that do not read Spring Boot BOMs. */
+        public Scan(String id, String project, String createdAt, String status, Integer riskScore,
+                    String springBootVersion, String javaVersion,
+                    List<Component> components, List<Vulnerability> vulnerabilities,
+                    List<String> recommendations, List<String> warnings,
+                    DependencyGraph.Data graph, OsvCoverage osvCoverage, OsvDiagnostics osvDiagnostics,
+                    KevEvidence kevEvidence, EpssEvidence epssEvidence, ReleaseEvidence releaseEvidence) {
+            this(id, project, createdAt, status, riskScore, springBootVersion, javaVersion,
+                    components, vulnerabilities, recommendations, warnings, graph, osvCoverage,
+                    osvDiagnostics, kevEvidence, epssEvidence, releaseEvidence, BootEvidence.unavailable());
         }
         /** Keeps the EPSS-aware constructor signature for callers that do not read Maven Central. */
         public Scan(String id, String project, String createdAt, String status, Integer riskScore,
@@ -396,7 +455,7 @@ public final class ScanModel {
                     KevEvidence kevEvidence, EpssEvidence epssEvidence) {
             this(id, project, createdAt, status, riskScore, springBootVersion, javaVersion,
                     components, vulnerabilities, recommendations, warnings, graph, osvCoverage,
-                    osvDiagnostics, kevEvidence, epssEvidence, ReleaseEvidence.unavailable());
+                    osvDiagnostics, kevEvidence, epssEvidence, ReleaseEvidence.unavailable(), BootEvidence.unavailable());
         }
         /** Keeps the KEV-aware constructor signature for callers that do not evaluate EPSS. */
         public Scan(String id, String project, String createdAt, String status, Integer riskScore,
@@ -457,6 +516,7 @@ public final class ScanModel {
             data.put("kevEvidence", kevEvidence.toMap());
             data.put("epssEvidence", epssEvidence.toMap());
             data.put("releaseEvidence", releaseEvidence.toMap());
+            data.put("bootEvidence", bootEvidence.toMap());
             if (includeComponents) {
                 data.put("migrationPlan", MigrationPlanner.forScan(this));
                 data.put("remediationPlan", RemediationPlanner.forScan(this));
@@ -492,7 +552,8 @@ public final class ScanModel {
                     DependencyGraph.Data.fromMap(data.get("dependencyGraph")),
                     coverage, diagnostics, KevEvidence.fromMap(data.get("kevEvidence")),
                     EpssEvidence.fromMap(data.get("epssEvidence")),
-                    ReleaseEvidence.fromMap(data.get("releaseEvidence")));
+                    ReleaseEvidence.fromMap(data.get("releaseEvidence")),
+                    BootEvidence.fromMap(data.get("bootEvidence")));
         }
     }
 }
