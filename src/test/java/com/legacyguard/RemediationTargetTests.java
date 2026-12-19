@@ -171,12 +171,17 @@ public final class RemediationTargetTests {
                 + "<version>5.3.38</version><version>5.3.39</version></versions></versioning></metadata>")
                 .equals(List.of("5.3.38", "5.3.39")), "only <version> elements are read, entities are ignored");
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var libRequests = new java.util.concurrent.atomic.AtomicInteger();
+        var libDown = new java.util.concurrent.atomic.AtomicBoolean();
         var flakyCalls = new java.util.concurrent.atomic.AtomicInteger();
         var brokenCalls = new java.util.concurrent.atomic.AtomicInteger();
         server.createContext("/", e -> {
             String path = e.getRequestURI().getPath();
             boolean flakyOk = path.equals("/org/example/flaky/maven-metadata.xml") && flakyCalls.incrementAndGet() > 1;
-            if (path.equals("/org/example/broken/maven-metadata.xml")) {
+            if (path.equals("/org/example/lib/maven-metadata.xml")) libRequests.incrementAndGet();
+            if (path.equals("/org/example/lib/maven-metadata.xml") && libDown.get()) {
+                e.sendResponseHeaders(503, -1);
+            } else if (path.equals("/org/example/broken/maven-metadata.xml")) {
                 brokenCalls.incrementAndGet();
                 e.sendResponseHeaders(503, -1);
             } else if (path.equals("/org/example/flaky/maven-metadata.xml") && !flakyOk) {
@@ -214,6 +219,37 @@ public final class RemediationTargetTests {
             ok(brokenCalls.get() == 2 * MavenCentralClient.ATTEMPTS, "a failure is never cached: the next scan asks again");
             ok(client.versionsOf("org.example:broken") == null, "versionsOf reports a failure as null");
             ok(brokenCalls.get() == 3 * MavenCentralClient.ATTEMPTS, "versionsOf does not cache the failure either");
+            ok(client.retries() > 0, "retries are counted: " + client.retries());
+
+            // Disk cache of the version lists: fresh for 24 h, older copy used only when Maven Central fails.
+            java.nio.file.Path cache = java.nio.file.Files.createTempDirectory("lg-meta-");
+            var now = new java.util.concurrent.atomic.AtomicReference<java.time.Instant>(java.time.Instant.parse("2026-12-19T00:00:00Z"));
+            Clock clock = new Clock() {
+                public java.time.ZoneId getZone() { return java.time.ZoneOffset.UTC; }
+                public Clock withZone(java.time.ZoneId z) { return this; }
+                public java.time.Instant instant() { return now.get(); }
+            };
+            URI baseUri = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/");
+            var cached = new MavenCentralClient(baseUri, clock, cache);
+            int libCalls = libRequests.get();
+            ok(cached.versionsOf("org.example:lib").equals(List.of("1.0", "1.1")) && libRequests.get() == libCalls + 1, "first read goes to Maven Central");
+            var fresh = new MavenCentralClient(baseUri, clock, cache);
+            ok(fresh.versionsOf("org.example:lib").equals(List.of("1.0", "1.1")) && libRequests.get() == libCalls + 1,
+                    "a list younger than 24 h is read from disk, without any request");
+            java.nio.file.Path file;
+            try (var walk = java.nio.file.Files.walk(cache)) { file = walk.filter(p -> p.toString().endsWith(".xml")).findFirst().orElseThrow(); }
+            java.nio.file.Files.setLastModifiedTime(file, java.nio.file.attribute.FileTime.from(now.get().minus(java.time.Duration.ofDays(3))));
+            libDown.set(true);
+            var degraded = new MavenCentralClient(baseUri, clock, cache);
+            ok(degraded.versionsOf("org.example:lib").equals(List.of("1.0", "1.1")) && degraded.staleReads() == 1,
+                    "Maven Central down: the 3-day-old copy stands in, and it is counted");
+            java.nio.file.Files.setLastModifiedTime(file, java.nio.file.attribute.FileTime.from(now.get().minus(java.time.Duration.ofDays(31))));
+            ok(new MavenCentralClient(baseUri, clock, cache).versionsOf("org.example:lib") == null, "a copy older than 30 days is never used");
+            libDown.set(false);
+            var refreshed = new MavenCentralClient(baseUri, clock, cache);
+            ok(refreshed.versionsOf("org.example:lib") != null && refreshed.staleReads() == 0
+                    && java.nio.file.Files.getLastModifiedTime(file).toInstant().isAfter(now.get().minus(java.time.Duration.ofDays(1))),
+                    "an expired copy is refreshed from Maven Central when it answers");
         } finally {
             server.stop(0);
         }

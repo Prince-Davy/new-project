@@ -26,7 +26,16 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      # POM publiés (immuables) et listes de versions (fraîches 24 h, repli 30 jours si Maven Central limite le débit).
+      - name: Cache Maven Central de LegacyGuard
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/legacyguard-maven
+          key: legacyguard-maven-${{ github.run_id }}
+          restore-keys: legacyguard-maven-
       - name: Analyser le corpus et vérifier les règles
+        env:
+          LEGACYGUARD_MAVEN_CACHE_DIR: ${{ runner.temp }}/legacyguard-maven
         run: bash benchmarks/run.sh build/corpus-report.md
       - name: Résumé
         if: always()

@@ -41,10 +41,27 @@ public final class MavenCentralClient {
     private final Map<String, List<String>> memory = new ConcurrentHashMap<>();
     private final Map<String, String> poms = new ConcurrentHashMap<>();
     private final java.nio.file.Path pomCache;
+    /** Published-version lists: fresh for 24 h; an older copy (30 days at most) stands in when Maven Central fails. */
+    private final java.nio.file.Path metadataCache;
+    static final Duration METADATA_FRESH = Duration.ofHours(24), METADATA_STALE_LIMIT = Duration.ofDays(30);
+    private final java.util.concurrent.atomic.AtomicInteger retries = new java.util.concurrent.atomic.AtomicInteger();
+    private final java.util.concurrent.atomic.AtomicInteger staleReads = new java.util.concurrent.atomic.AtomicInteger();
+
+    /** Requests sent again after a network error, a timeout, 429 or 5xx, since this client was created. */
+    public int retries() { return retries.get(); }
+    /** Version lists served from an older cached copy because Maven Central could not be read. */
+    public int staleReads() { return staleReads.get(); }
 
     public MavenCentralClient() {
-        this(OFFICIAL, Clock.systemUTC(), true, java.nio.file.Path.of(System.getenv().getOrDefault("LEGACYGUARD_DATA_DIR", "data/scans"))
-                .toAbsolutePath().normalize().resolveSibling("maven-pom-cache"));
+        this(OFFICIAL, Clock.systemUTC(), true, defaultCache());
+    }
+
+    /** LEGACYGUARD_MAVEN_CACHE_DIR, else maven-pom-cache next to the scans directory. */
+    private static java.nio.file.Path defaultCache() {
+        String explicit = System.getenv().getOrDefault("LEGACYGUARD_MAVEN_CACHE_DIR", "");
+        if (!explicit.isBlank()) return java.nio.file.Path.of(explicit).toAbsolutePath().normalize();
+        return java.nio.file.Path.of(System.getenv().getOrDefault("LEGACYGUARD_DATA_DIR", "data/scans"))
+                .toAbsolutePath().normalize().resolveSibling("maven-pom-cache");
     }
     /** Deterministic tests and offline callers never contact Maven Central. */
     static MavenCentralClient disabled() { return new MavenCentralClient(OFFICIAL, Clock.systemUTC(), false, null); }
@@ -54,6 +71,7 @@ public final class MavenCentralClient {
     public MavenCentralClient(URI base, Clock clock, java.nio.file.Path pomCache) { this(base, clock, true, pomCache); }
     private MavenCentralClient(URI base, Clock clock, boolean enabled, java.nio.file.Path pomCache) {
         this.pomCache = pomCache;
+        this.metadataCache = pomCache == null ? null : pomCache.resolve(".metadata");
         this.base = base;
         this.clock = clock;
         this.enabled = enabled;
@@ -168,16 +186,49 @@ public final class MavenCentralClient {
      */
     private List<String> fetch(String coordinate) {
         String[] parts = coordinate.split(":");
+        java.nio.file.Path cached = metadataCache == null ? null : metadataCache.resolve(parts[0] + "__" + parts[1] + ".xml").normalize();
+        if (cached != null && !cached.startsWith(metadataCache)) cached = null;
+        String copy = readCache(cached, METADATA_FRESH);
+        if (copy != null) return parse(copy);
         String text = download(base.resolve(parts[0].replace('.', '/') + "/" + parts[1] + "/maven-metadata.xml"));
-        if (text == null) return null;
+        if (text == null) {
+            String stale = readCache(cached, METADATA_STALE_LIMIT);
+            if (stale == null) return null;
+            staleReads.incrementAndGet();
+            return parse(stale);
+        }
         if (NOT_FOUND.equals(text)) return List.of();
+        writeCache(cached, text);
         return parse(text);
+    }
+
+    private String readCache(java.nio.file.Path file, Duration maxAge) {
+        try {
+            if (file == null || !java.nio.file.Files.isRegularFile(file) || java.nio.file.Files.size(file) > MAX_RESPONSE) return null;
+            var age = Duration.between(java.nio.file.Files.getLastModifiedTime(file).toInstant(), clock.instant());
+            return age.compareTo(maxAge) > 0 ? null : java.nio.file.Files.readString(file, StandardCharsets.UTF_8);
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
+    private static void writeCache(java.nio.file.Path file, String text) {
+        if (file == null) return;
+        try {
+            java.nio.file.Files.createDirectories(file.getParent());
+            java.nio.file.Path temp = java.nio.file.Files.createTempFile(file.getParent(), "meta-", ".tmp");
+            try {
+                java.nio.file.Files.writeString(temp, text, StandardCharsets.UTF_8);
+                java.nio.file.Files.move(temp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            } finally { java.nio.file.Files.deleteIfExists(temp); }
+        } catch (Exception ignored) { /* the result is usable without the cache */ }
     }
 
     /** 200 → body; 404/410 → NOT_FOUND (definitive); anything else is retried, then null. */
     private String download(URI uri) {
         for (int attempt = 0; attempt < ATTEMPTS; attempt++) {
             if (attempt > 0) {
+                retries.incrementAndGet();
                 try { Thread.sleep(BACKOFF_MILLIS[Math.min(attempt - 1, BACKOFF_MILLIS.length - 1)]); }
                 catch (InterruptedException ex) { Thread.currentThread().interrupt(); return null; }
             }

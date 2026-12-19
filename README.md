@@ -94,6 +94,10 @@ API : `POST /api/v1/scans/{id}/project-patch?mode=compatible|extended`, corps `a
 
 Le corpus de référence vérifie la règle R14 sur les `pom.xml` de `benchmarks/poms/` et la règle R15 sur le projet multi-modules de `benchmarks/projects/` : aucune version déclarée dans un module ne reste sous la cible, `<build>` intact partout.
 
+## Maven Central : nouvelles tentatives et cache local
+
+Les listes de versions publiées sont gardées 24 h sur disque (`maven-pom-cache/.metadata`, ou `LEGACYGUARD_MAVEN_CACHE_DIR`), comme les POM publiés, qui sont immuables. Si Maven Central ne répond pas (réseau, limitation de débit) malgré trois tentatives, la dernière liste connue (30 jours au plus) est utilisée et l'analyse le signale dans ses avertissements. La CI du corpus garde ce cache d'une exécution à l'autre ; la règle de performance R2 n'est un écart que si le réseau a répondu sans nouvelle tentative.
+
 ## Ouvrir la pull request de correction directement sur GitHub
 
 Depuis l'écran (« Ouvrir directement une pull request GitHub », rôle REVIEWER ou ADMIN) ou en ligne de commande :

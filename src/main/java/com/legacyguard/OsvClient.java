@@ -288,6 +288,9 @@ public final class OsvClient {
         return sendJson(request);
     }
     static final int ATTEMPTS = 3;
+    private final java.util.concurrent.atomic.AtomicInteger retries = new java.util.concurrent.atomic.AtomicInteger();
+    /** Requests sent again after a network error, a timeout, 429 or 5xx, since this client was created. */
+    public int retries() { return retries.get(); }
     private static final long[] BACKOFF_MILLIS = {500, 1500};
 
     /** A definitive answer (4xx other than 429, oversized body): retrying cannot change it. */
@@ -302,6 +305,7 @@ public final class OsvClient {
     private Map<String,Object> sendJson(HttpRequest request) throws IOException, InterruptedException {
         IOException last = null;
         for (int attempt = 0; attempt < ATTEMPTS; attempt++) {
+            if (attempt > 0) retries.incrementAndGet();
             if (attempt > 0) Thread.sleep(BACKOFF_MILLIS[Math.min(attempt - 1, BACKOFF_MILLIS.length - 1)]);
             try {
                 HttpResponse<InputStream> response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
