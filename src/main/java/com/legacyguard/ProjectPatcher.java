@@ -1,0 +1,542 @@
+package com.legacyguard;
+
+import com.legacyguard.PomModel.Dependency;
+import com.legacyguard.PomModel.Element;
+import com.legacyguard.ScanModel.Scan;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+/**
+ * Applies a copy-ready block to a whole Maven project (one or many pom.xml files), changing each version in the file
+ * that actually governs it:
+ * <ul>
+ *   <li>a version declared in a module: literal → replaced there; {@code ${property}} → the property is changed in the
+ *       nearest pom (the module or one of its local parents) that defines it, or redefined at the top of the chain
+ *       when it comes from an external parent;</li>
+ *   <li>an existing &lt;dependencyManagement&gt; entry, in whichever pom holds it;</li>
+ *   <li>otherwise, at the top of each inheritance chain: a Spring Boot property when the chain inherits
+ *       spring-boot-starter-parent (definitions overriding it lower in the chain are updated too), else a new
+ *       &lt;dependencyManagement&gt; entry, inherited by every module below;</li>
+ *   <li>the Spring Boot parent (or imported spring-boot-dependencies BOM) is raised where it is declared.</li>
+ * </ul>
+ * Parents are linked as Maven does: &lt;relativePath&gt; (default ../pom.xml), then the parent coordinates among the
+ * provided files. Formatting, comments, plugins and &lt;build&gt; are never touched; no version is ever lowered.
+ */
+public final class ProjectPatcher {
+    private ProjectPatcher() {}
+
+    /** One pom.xml of the project, with its path relative to the project root ("pom.xml", "api/pom.xml"...). */
+    public record PomFile(String path, String text) {}
+
+    static final int MAX_FILES = 300;
+    static final long MAX_TOTAL_CHARS = 16L * 1024 * 1024;
+    private static final String BOOT_PARENT = "org.springframework.boot:spring-boot-starter-parent";
+    private static final String BOOT_BOM = "org.springframework.boot:spring-boot-dependencies";
+    private static final Pattern SAFE = Pattern.compile("[A-Za-z0-9_.\\-]{1,120}");
+    private static final Pattern SEGMENT = Pattern.compile("[^/\\\\:*?\"<>|\\x00-\\x1f]{1,120}");
+
+    private record Edit(int start, int end, String text) {}
+
+    private static final class Module {
+        final String path, dir;
+        final PomModel pom;
+        final String groupId, artifactId, newline;
+        Module parent;
+        final List<Module> children = new ArrayList<>();
+        final List<Edit> edits = new ArrayList<>();
+        final Map<String,String> propertyValues = new LinkedHashMap<>();
+        final Map<String,String> propertyReasons = new LinkedHashMap<>();
+        final Map<String,String[]> additions = new LinkedHashMap<>();   // coordinate -> {groupId, artifactId, version, comment}
+        final Map<String,String> propertyRefs = new LinkedHashMap<>();  // coordinate -> property of this pom that holds its version
+
+        Module(String path, PomModel pom) {
+            this.path = path;
+            this.pom = pom;
+            this.dir = path.contains("/") ? path.substring(0, path.lastIndexOf('/')) : "";
+            String g = pom.first("project/groupId").map(pom::content).orElse("");
+            if (g.isEmpty()) g = pom.first("project/parent").map(p -> pom.childText(p, "groupId")).orElse("");
+            this.groupId = g;
+            this.artifactId = pom.first("project/artifactId").map(pom::content).orElse("");
+            this.newline = pom.text.contains("\r\n") ? "\r\n" : "\n";
+        }
+        String coordinate() { return groupId + ":" + artifactId; }
+        Module top() { Module m = this; while (m.parent != null) m = m.parent; return m; }
+        boolean inheritsBoot() { return BOOT_PARENT.equals(top().pom.parentCoordinate()); }
+        /** Nearest pom of the chain (this one first) that defines the property. */
+        Module definer(String property) {
+            for (Module m = this; m != null; m = m.parent) if (m.pom.property(property).isPresent()) return m;
+            return null;
+        }
+        String effectiveProperty(String name) {
+            Module d = definer(name);
+            return d == null ? null : d.pom.properties().get(name);
+        }
+        List<Module> subtree() {
+            List<Module> out = new ArrayList<>();
+            List<Module> todo = new ArrayList<>(List.of(this));
+            while (!todo.isEmpty()) { Module m = todo.remove(todo.size() - 1); out.add(m); todo.addAll(m.children); }
+            return out;
+        }
+        boolean aggregatorOnly() {
+            return "pom".equals(pom.first("project/packaging").map(pom::content).orElse("")) && pom.multiModule();
+        }
+    }
+
+    /** Mode "compatible" or "extended" (see {@link OverrideSnippets}). */
+    public static Map<String,Object> patch(List<PomFile> files, Scan scan, String mode) {
+        List<Module> modules = load(files);
+        var overrides = OverrideSnippets.forScan(scan);
+        if (!Boolean.TRUE.equals(overrides.get("available"))) throw new IllegalArgumentException("Aucun correctif disponible pour cette analyse");
+        boolean compatible = "compatible".equals(mode);
+        var block = Json.objectOrEmpty(overrides.get(compatible ? "compatible" : "extended"));
+        String bootParent = Json.string(overrides.get("springBootParent"));
+
+        List<String> notes = new ArrayList<>();
+        link(modules, notes);
+        List<Module> tops = tops(modules);
+        List<Map<String,Object>> changes = new ArrayList<>();
+
+        // 1. Spring Boot parent, or imported spring-boot-dependencies BOM.
+        if (!bootParent.isEmpty() && SAFE.matcher(bootParent).matches()) {
+            for (Module t : tops) {
+                if (!BOOT_PARENT.equals(t.pom.parentCoordinate())) continue;
+                var version = t.pom.parentVersion().orElse(null);
+                String current = t.pom.content(version);
+                if (version != null && SAFE.matcher(current).matches()) {
+                    if (MavenVersion.compare(bootParent, current) > 0) {
+                        t.edits.add(new Edit(version.contentStart(), version.contentEnd(), bootParent));
+                        changes.add(change(BOOT_PARENT, current, bootParent, "PARENT", "version du parent Spring Boot", t.path));
+                    }
+                } else if (version != null) {
+                    notes.add(t.path + " : version du parent Spring Boot « " + current + " » non littérale : à passer en " + bootParent + " à sa source.");
+                }
+            }
+            for (Module m : modules)
+                if (!m.inheritsBoot())
+                    for (Dependency d : m.pom.managed())
+                        if (BOOT_BOM.equals(d.coordinate()) && "import".equals(d.scope()) && d.version() != null)
+                            setVersion(m, d, BOOT_BOM, d.rawVersion(), bootParent, "BOM Spring Boot importé", changes, notes);
+        }
+
+        // 2. Each block entry.
+        for (Object raw : Json.arrayOrEmpty(block.get("entries"))) {
+            var e = Json.objectOrEmpty(raw);
+            String coordinate = Json.string(e.get("coordinate")), from = Json.string(e.get("from")), to = Json.string(e.get("to"));
+            if (!MavenCentralClient.valid(coordinate) || !SAFE.matcher(to).matches()) continue;
+            // 2a. Wherever its version is written: module dependencies and dependencyManagement entries.
+            for (Module m : modules) {
+                for (Dependency d : m.pom.dependencies())
+                    if (coordinate.equals(d.coordinate()) && !d.rawVersion().isEmpty())
+                        setVersion(m, d, coordinate, from, to, "version déclarée dans <dependencies>", changes, notes);
+                for (Dependency d : m.pom.managed())
+                    if (coordinate.equals(d.coordinate()) && !"import".equals(d.scope()) && !d.rawVersion().isEmpty())
+                        setVersion(m, d, coordinate, from, to, "entrée existante de <dependencyManagement>", changes, notes);
+            }
+            // 2b. Transitive use: every inheritance chain must manage it.
+            String property = Json.string(e.get("bootProperty"));
+            for (Module t : tops) {
+                if (covered(t, coordinate)) continue;
+                if (!property.isEmpty() && t.inheritsBoot()) {
+                    for (Module s : t.subtree()) {
+                        if (s == t || s.pom.property(property).isEmpty()) continue;
+                        String current = s.pom.properties().get(property);
+                        if (SAFE.matcher(current).matches() && MavenVersion.compare(to, current) > 0) {
+                            setProperty(s, property, to, coordinate);
+                            changes.add(change(coordinate, current, to, "BOOT_PROPERTY",
+                                    "propriété Spring Boot <" + property + "> redéfinie dans ce module", s.path));
+                        }
+                    }
+                    String current = t.pom.properties().get(property);
+                    if (current == null || (SAFE.matcher(current).matches() && MavenVersion.compare(to, current) > 0)) {
+                        setProperty(t, property, to, coordinate);
+                        changes.add(change(coordinate, from, to, "BOOT_PROPERTY", "propriété Spring Boot <" + property + ">", t.path));
+                    }
+                    continue;
+                }
+                String[] c = coordinate.split(":");
+                String[] previous = t.additions.get(coordinate);
+                String reference = t.propertyRefs.get(coordinate);
+                String version = reference != null && to.equals(t.propertyValues.get(reference)) ? "${" + reference + "}" : to;
+                if (previous == null || MavenVersion.compare(to, previous[4]) > 0) {
+                    t.additions.put(coordinate, new String[] {c[0], c[1], version, coordinate + " " + from + " → " + to, to});
+                    if (previous == null)
+                        changes.add(change(coordinate, from, to, "DEPENDENCY_MANAGEMENT_ADDED", "nouvelle entrée de <dependencyManagement>", t.path));
+                }
+            }
+        }
+
+        // 3. Apply, file by file.
+        List<Map<String,Object>> fileResults = new ArrayList<>();
+        StringBuilder patch = new StringBuilder();
+        for (Module m : modules) {
+            String patched = apply(m);
+            String diff = UnifiedDiff.of(m.path, m.pom.text, patched);
+            Map<String,Object> f = new LinkedHashMap<>();
+            f.put("path", m.path);
+            f.put("changed", !diff.isEmpty());
+            if (!diff.isEmpty()) {
+                f.put("patchedPom", patched);
+                f.put("diff", diff);
+                patch.append("diff --git a/").append(m.path).append(" b/").append(m.path).append('\n').append(diff);
+            }
+            fileResults.add(f);
+            for (var p : m.propertyReasons.entrySet())
+                if (m.pom.property(p.getKey()).isPresent())
+                    notes.add("Propriété <" + p.getKey() + "> modifiée dans " + m.path
+                            + " : elle s'applique à toutes les dépendances qui l'utilisent"
+                            + (m.children.isEmpty() ? "." : ", dans ce pom et les modules qui en héritent."));
+        }
+
+        String java = javaVersion(modules);
+        if (!java.isBlank() && !bootParent.isEmpty() && Integer.parseInt(java.split("\\.")[0]) < 17)
+            notes.add("Java " + java + " déclaré : le bloc reste sur Spring Boot " + MavenVersion.segment(bootParent, 0)
+                    + ".x ; une migration vers Spring Boot 3+ demandera Java 17.");
+
+        Map<String,Object> out = new LinkedHashMap<>();
+        out.put("mode", compatible ? "compatible" : "extended");
+        out.put("files", fileResults);
+        out.put("patch", patch.toString());
+        out.put("changes", dedupe(changes));
+        out.put("notes", List.copyOf(new LinkedHashSet<>(notes)));
+        out.put("javaVersion", java);
+        out.put("modules", modules.stream().map(ProjectPatcher::describe).toList());
+        out.put("predictedAdvisoriesAfter", block.get("predictedAdvisoriesAfter"));
+        out.put("distinctAdvisories", overrides.get("distinctAdvisories"));
+        out.put("beyondThisBlock", block.get("beyondThisBlock"));
+        return out;
+    }
+
+    /**
+     * Every explicit version of the project, resolved through local parents: "coordinate" → ["file: version"].
+     * Versions that cannot be resolved locally are reported as "file: ${property}". Used to check a patch.
+     */
+    static Map<String,List<String>> declaredVersions(List<PomFile> files) {
+        List<Module> modules = load(files);
+        link(modules, new ArrayList<>());
+        Map<String,List<String>> out = new java.util.TreeMap<>();
+        for (Module m : modules) {
+            List<Dependency> all = new ArrayList<>(m.pom.dependencies());
+            for (Dependency d : m.pom.managed()) if (!"import".equals(d.scope())) all.add(d);
+            for (Dependency d : all) {
+                if (d.rawVersion().isEmpty()) continue;
+                String version = d.rawVersion(), property = m.pom.propertyName(version);
+                if (property != null) { String value = m.effectiveProperty(property); if (value != null) version = value; }
+                out.computeIfAbsent(d.coordinate(), k -> new ArrayList<>()).add(m.path + ": " + version);
+            }
+        }
+        return out;
+    }
+
+    // ---------------------------------------------------------------- loading and linking
+
+    private static List<Module> load(List<PomFile> files) {
+        if (files == null || files.isEmpty()) throw new IllegalArgumentException("Aucun pom.xml fourni");
+        if (files.size() > MAX_FILES) throw new IllegalArgumentException("Trop de fichiers (" + MAX_FILES + " pom.xml maximum)");
+        long total = 0;
+        Map<String,Module> byPath = new LinkedHashMap<>();
+        for (PomFile f : files) {
+            String path = normalize(f.path());
+            if (byPath.containsKey(path)) throw new IllegalArgumentException("Fichier fourni deux fois : " + path);
+            total += f.text() == null ? 0 : f.text().length();
+            if (total > MAX_TOTAL_CHARS) throw new IllegalArgumentException("Projet trop volumineux (16 Mo de pom.xml maximum)");
+            PomModel pom;
+            try { pom = PomModel.parse(f.text()); }
+            catch (IllegalArgumentException ex) { throw new IllegalArgumentException(path + " : " + ex.getMessage()); }
+            byPath.put(path, new Module(path, pom));
+        }
+        List<Module> out = new ArrayList<>(byPath.values());
+        out.sort(Comparator.comparingInt((Module m) -> m.path.split("/").length).thenComparing(m -> m.path));
+        return out;
+    }
+
+    /** Relative path, "/" separated, without "." or ".." segments, ending with pom.xml. */
+    static String normalize(String raw) {
+        String shown = raw == null ? "" : raw.length() > 120 ? raw.substring(0, 120) + "…" : raw;
+        if (raw == null || raw.isBlank() || raw.length() > 500) throw new IllegalArgumentException("Chemin de fichier invalide : " + shown);
+        String p = raw.replace('\\', '/');
+        while (p.startsWith("./")) p = p.substring(2);
+        if (p.startsWith("/") || p.matches("^[A-Za-z]:.*")) throw new IllegalArgumentException("Chemin absolu refusé : " + shown);
+        String[] segments = p.split("/");
+        if (segments.length > 30) throw new IllegalArgumentException("Chemin trop profond : " + shown);
+        for (String s : segments)
+            if (s.isEmpty() || s.equals(".") || s.equals("..") || !SEGMENT.matcher(s).matches())
+                throw new IllegalArgumentException("Chemin refusé : " + shown);
+        if (!segments[segments.length - 1].equals("pom.xml"))
+            throw new IllegalArgumentException("Seuls les fichiers nommés pom.xml sont acceptés : " + shown);
+        return String.join("/", segments);
+    }
+
+    /** dir + relative, normalized; null when it leaves the provided tree. A directory designates its pom.xml. */
+    static String resolve(String dir, String relative) {
+        List<String> parts = new ArrayList<>();
+        if (!dir.isEmpty()) parts.addAll(List.of(dir.split("/")));
+        for (String s : relative.replace('\\', '/').split("/")) {
+            if (s.isEmpty() || s.equals(".")) continue;
+            if (s.equals("..")) { if (parts.isEmpty()) return null; parts.remove(parts.size() - 1); }
+            else parts.add(s);
+        }
+        if (parts.isEmpty()) return null;
+        if (!parts.get(parts.size() - 1).endsWith(".xml")) parts.add("pom.xml");
+        return String.join("/", parts);
+    }
+
+    private static void link(List<Module> modules, List<String> notes) {
+        Map<String,Module> byPath = new LinkedHashMap<>();
+        for (Module m : modules) byPath.put(m.path, m);
+        for (Module m : modules) {
+            var parentElement = m.pom.first("project/parent");
+            if (parentElement.isEmpty()) continue;
+            String pg = m.pom.childText(parentElement.get(), "groupId"), pa = m.pom.childText(parentElement.get(), "artifactId");
+            Optional<Element> relative = m.pom.child(parentElement.get(), "relativePath");
+            String explicit = relative.map(m.pom::content).orElse(null);
+            Module candidate = null;
+            String resolved = null;
+            if (explicit == null || !explicit.isEmpty()) {
+                resolved = resolve(m.dir, explicit == null ? "../pom.xml" : explicit);
+                Module c = resolved == null ? null : byPath.get(resolved);
+                if (c != null && c != m && c.groupId.equals(pg) && c.artifactId.equals(pa)) candidate = c;
+            }
+            if (candidate == null) {
+                List<Module> same = modules.stream().filter(x -> x != m && x.groupId.equals(pg) && x.artifactId.equals(pa)).toList();
+                if (same.size() == 1) candidate = same.get(0);
+            }
+            if (candidate != null) {
+                boolean cycle = false;
+                for (Module a = candidate; a != null; a = a.parent) if (a == m) { cycle = true; break; }
+                if (cycle) throw new IllegalArgumentException("Héritage circulaire entre " + m.path + " et " + candidate.path);
+                m.parent = candidate;
+                candidate.children.add(m);
+            } else if (resolved != null && !byPath.containsKey(resolved) && !pg.startsWith("org.springframework.boot")) {
+                notes.add(m.path + " : parent " + pg + ":" + pa + " attendu en " + resolved
+                        + " mais non fourni ; importez tout le projet pour corriger aussi les versions qu'il définit.");
+            }
+        }
+        // Modules listed in <modules> but not provided.
+        List<String> missing = new ArrayList<>();
+        for (Module m : modules)
+            for (Element e : m.pom.all("project/modules/module")) {
+                String target = resolve(m.dir, m.pom.content(e));
+                if (target != null && !byPath.containsKey(target)) missing.add(target);
+            }
+        if (!missing.isEmpty())
+            notes.add("Modules déclarés mais non fournis (" + String.join(", ", missing.subList(0, Math.min(5, missing.size())))
+                    + (missing.size() > 5 ? "…" : "") + ") : importez le dossier complet du projet pour corriger aussi leurs versions.");
+    }
+
+    /**
+     * Tops of the inheritance chains that need management. An aggregator whose provided modules inherit from another
+     * parent manages nothing for them, so it is left alone.
+     */
+    private static List<Module> tops(List<Module> modules) {
+        Set<String> provided = new HashSet<>();
+        for (Module m : modules) provided.add(m.path);
+        List<Module> out = new ArrayList<>();
+        for (Module m : modules) {
+            if (m.parent != null) continue;
+            boolean pureAggregator = m.children.isEmpty() && m.aggregatorOnly() && m.pom.all("project/modules/module").stream()
+                    .map(e -> resolve(m.dir, m.pom.content(e))).anyMatch(provided::contains);
+            if (!pureAggregator) out.add(m);
+        }
+        return out.isEmpty() ? List.copyOf(modules.stream().filter(m -> m.parent == null).toList()) : out;
+    }
+
+    /** The chain manages the coordinate at its top, or is a single pom that declares it. */
+    private static boolean covered(Module top, String coordinate) {
+        for (Dependency d : top.pom.managed())
+            if (coordinate.equals(d.coordinate()) && !"import".equals(d.scope()) && !d.rawVersion().isEmpty()) return true;
+        if (top.children.isEmpty())
+            for (Dependency d : top.pom.dependencies())
+                if (coordinate.equals(d.coordinate()) && !d.rawVersion().isEmpty()) return true;
+        return false;
+    }
+
+    // ---------------------------------------------------------------- version edits
+
+    private static void setProperty(Module where, String property, String value, String coordinate) {
+        String previous = where.propertyValues.get(property);
+        if (previous == null || MavenVersion.compare(value, previous) > 0) where.propertyValues.put(property, value);
+        where.propertyReasons.merge(property, coordinate, (a, b) -> a.contains(b) ? a : a + ", " + b);
+    }
+
+    /** Literal version: replaced. ${property}: changed where it is defined, or redefined at the top of the chain. */
+    private static void setVersion(Module m, Dependency d, String coordinate, String from, String to, String where,
+                                   List<Map<String,Object>> changes, List<String> notes) {
+        String raw = d.rawVersion();
+        String property = m.pom.propertyName(raw);
+        if (property != null) {
+            Module definer = m.definer(property);
+            if (definer != null) {
+                String current = definer.pom.properties().get(property);
+                if (!SAFE.matcher(current).matches()) {
+                    notes.add(coordinate + " : propriété <" + property + "> de " + definer.path + " vaut « " + current
+                            + " » : à passer en " + to + " à sa source.");
+                    return;
+                }
+                if (MavenVersion.compare(to, current) <= 0) return;   // already at or above: never downgrade
+                setProperty(definer, property, to, d.coordinate());
+                if (definer == m.top()) definer.propertyRefs.putIfAbsent(coordinate, property);
+                changes.add(change(coordinate, current, to, "PROJECT_PROPERTY", "propriété <" + property + "> (" + where + ")", definer.path));
+            } else if (builtin(property)) {
+                notes.add(m.path + " : " + coordinate + " utilise « " + raw + " », valeur calculée par Maven : à passer en " + to + " à la main.");
+            } else {
+                Module top = m.top();
+                setProperty(top, property, to, d.coordinate());
+                changes.add(change(coordinate, from, to, "INHERITED_PROPERTY",
+                        "propriété <" + property + "> héritée d'un parent externe, redéfinie (" + where + ")", top.path));
+            }
+        } else if (SAFE.matcher(raw).matches()) {
+            if (MavenVersion.compare(to, raw) <= 0) return;
+            m.edits.add(new Edit(d.version().contentStart(), d.version().contentEnd(), to));
+            changes.add(change(coordinate, raw, to, "DECLARED_VERSION", where, m.path));
+        } else {
+            notes.add(m.path + " : " + coordinate + " version « " + raw + " » non modifiable automatiquement : à passer en " + to + ".");
+        }
+    }
+
+    private static boolean builtin(String property) {
+        return property.startsWith("project.") || property.startsWith("pom.") || property.startsWith("env.")
+                || property.startsWith("settings.") || property.startsWith("maven.") || property.startsWith("parent.")
+                || Set.of("revision", "sha1", "changelist", "basedir", "version").contains(property);
+    }
+
+    private static Map<String,Object> change(String coordinate, String from, String to, String how, String where, String file) {
+        Map<String,Object> m = new LinkedHashMap<>();
+        m.put("coordinate", coordinate); m.put("from", from); m.put("to", to); m.put("how", how); m.put("where", where); m.put("file", file);
+        return m;
+    }
+
+    private static List<Map<String,Object>> dedupe(List<Map<String,Object>> changes) {
+        Map<String,Map<String,Object>> out = new LinkedHashMap<>();
+        for (var c : changes) out.putIfAbsent(c.get("coordinate") + "|" + c.get("how") + "|" + c.get("where") + "|" + c.get("file"), c);
+        return List.copyOf(out.values());
+    }
+
+    // ---------------------------------------------------------------- applying to one file
+
+    private static String apply(Module m) {
+        PomModel pom = m.pom;
+        String nl = m.newline, indent = indentUnit(pom);
+        List<Edit> edits = new ArrayList<>(m.edits);
+        StringBuilder newProperties = new StringBuilder();
+        for (var p : m.propertyValues.entrySet()) {
+            var existing = pom.property(p.getKey());
+            if (existing.isPresent()) edits.add(new Edit(existing.get().contentStart(), existing.get().contentEnd(), p.getValue()));
+            else newProperties.append(indent).append(indent).append('<').append(p.getKey()).append('>').append(p.getValue())
+                    .append("</").append(p.getKey()).append('>').append(nl);
+        }
+        if (newProperties.length() > 0) {
+            var props = pom.first("project/properties");
+            if (props.isPresent() && !props.get().selfClosing()) {
+                int at = lineStart(pom.text, props.get().contentEnd());
+                String prefix = at == props.get().contentEnd() && !pom.text.substring(props.get().contentStart(), at).contains("\n") ? nl : "";
+                edits.add(new Edit(at, at, prefix + newProperties));
+            } else if (props.isPresent()) {
+                edits.add(new Edit(props.get().start(), props.get().end(), "<properties>" + nl + newProperties + indent + "</properties>"));
+            } else {
+                int at = insertionPoint(pom);
+                edits.add(new Edit(at, at, indent + "<properties>" + nl + newProperties + indent + "</properties>" + nl));
+            }
+        }
+        if (!m.additions.isEmpty()) {
+            String entryIndent = indent + indent + indent;
+            StringBuilder b = new StringBuilder();
+            for (String[] a : m.additions.values())
+                b.append(entryIndent).append("<!-- LegacyGuard : ").append(a[3].replace("--", "-")).append(" -->").append(nl)
+                 .append(entryIndent).append("<dependency>").append(nl)
+                 .append(entryIndent).append(indent).append("<groupId>").append(a[0]).append("</groupId>").append(nl)
+                 .append(entryIndent).append(indent).append("<artifactId>").append(a[1]).append("</artifactId>").append(nl)
+                 .append(entryIndent).append(indent).append("<version>").append(a[2]).append("</version>").append(nl)
+                 .append(entryIndent).append("</dependency>").append(nl);
+            var managedDeps = pom.first("project/dependencyManagement/dependencies");
+            var management = pom.first("project/dependencyManagement");
+            if (managedDeps.isPresent() && !managedDeps.get().selfClosing()) {
+                int at = lineStart(pom.text, managedDeps.get().contentEnd());
+                edits.add(new Edit(at, at, b.toString()));
+            } else if (management.isPresent() && !management.get().selfClosing() && managedDeps.isEmpty()) {
+                int at = lineStart(pom.text, management.get().contentEnd());
+                edits.add(new Edit(at, at, indent + indent + "<dependencies>" + nl + b + indent + indent + "</dependencies>" + nl));
+            } else if (management.isEmpty()) {
+                int at = pom.first("project/dependencies").map(d -> lineStart(pom.text, d.start())).orElse(insertionPoint(pom));
+                edits.add(new Edit(at, at, indent + "<dependencyManagement>" + nl + indent + indent + "<dependencies>" + nl + b
+                        + indent + indent + "</dependencies>" + nl + indent + "</dependencyManagement>" + nl));
+            } else {
+                throw new IllegalArgumentException(m.path + " : section <dependencyManagement> vide non modifiable automatiquement");
+            }
+        }
+        edits.sort(Comparator.comparingInt(Edit::start).thenComparingInt(Edit::end));
+        for (int i = 1; i < edits.size(); i++)
+            if (edits.get(i).start() < edits.get(i - 1).end()) throw new IllegalStateException("Modifications en conflit dans " + m.path);
+        StringBuilder result = new StringBuilder(pom.text);
+        for (int i = edits.size() - 1; i >= 0; i--) result.replace(edits.get(i).start(), edits.get(i).end(), edits.get(i).text());
+        String patched = result.toString();
+        PomModel.parse(patched);   // the output must still be a well-formed pom
+        return patched;
+    }
+
+    /** Indentation unit of the file (tab, 2 or 4 spaces). */
+    private static String indentUnit(PomModel pom) {
+        int best = Integer.MAX_VALUE;
+        for (String line : pom.text.split("\n")) {
+            if (line.startsWith("\t")) return "\t";
+            int n = 0;
+            while (n < line.length() && line.charAt(n) == ' ') n++;
+            if (n > 0 && n < line.length() && line.charAt(n) == '<') best = Math.min(best, n);
+        }
+        return best == Integer.MAX_VALUE || best > 8 ? "    " : " ".repeat(best);
+    }
+
+    private static int lineStart(String text, int offset) {
+        int nl = text.lastIndexOf('\n', offset - 1);
+        int start = nl + 1;
+        return text.substring(start, offset).isBlank() ? start : offset;
+    }
+
+    /** Where a new top-level section goes: before <dependencyManagement>, <dependencies>, <build> or </project>. */
+    private static int insertionPoint(PomModel pom) {
+        var target = pom.first("project/dependencyManagement").or(() -> pom.first("project/dependencies"))
+                .or(() -> pom.first("project/build"));
+        if (target.isPresent()) return lineStart(pom.text, target.get().start());
+        Element project = pom.first("project").orElseThrow();
+        return lineStart(pom.text, project.contentEnd());
+    }
+
+    // ---------------------------------------------------------------- reporting
+
+    /** Lowest Java release declared by a module (properties resolved through local parents), "" when none. */
+    private static String javaVersion(List<Module> modules) {
+        String lowest = "";
+        for (Module m : modules) {
+            for (String key : List.of("java.version", "maven.compiler.release", "maven.compiler.target", "maven.compiler.source")) {
+                String value = m.effectiveProperty(key);
+                if (value == null) continue;
+                String name = m.pom.propertyName(value);
+                if (name != null) value = m.effectiveProperty(name);
+                if (value == null || !value.matches("[0-9.]{1,6}")) continue;
+                if (value.startsWith("1.")) value = value.substring(2);
+                if (value.isEmpty() || !Character.isDigit(value.charAt(0))) continue;
+                if (lowest.isEmpty() || Integer.parseInt(value.split("\\.")[0]) < Integer.parseInt(lowest.split("\\.")[0])) lowest = value;
+                break;
+            }
+        }
+        return lowest;
+    }
+
+    private static Map<String,Object> describe(Module m) {
+        Map<String,Object> out = new LinkedHashMap<>();
+        out.put("path", m.path);
+        out.put("coordinate", m.coordinate());
+        out.put("parent", m.parent != null ? m.parent.path : m.pom.parentCoordinate());
+        out.put("localParent", m.parent != null);
+        out.put("modules", m.children.size());
+        out.put("springBoot", m.inheritsBoot());
+        return out;
+    }
+}

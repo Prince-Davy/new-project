@@ -62,30 +62,37 @@ Les **dépendances directes déclarées avec une version** dans `<dependencies>`
 
 **Limites :** l'estimation repose sur les avis OSV des versions installées et des versions cibles ; les nouvelles dépendances transitives ne sont visibles qu'en relançant l'analyse. Une dépendance déjà déclarée dans votre `dependencyManagement` doit être modifiée à cet endroit. Compiler, tester et relancer l'analyse.
 
-## Corriger directement un pom.xml
+## Corriger directement un projet Maven (pom.xml unique ou multi-modules)
 
-Après une analyse en ligne, importez le `pom.xml` du projet (écran « Corriger directement votre pom.xml », rôle REVIEWER ou ADMIN) ou passez-le en ligne de commande :
+Après une analyse en ligne, importez le **dossier du projet** (tous ses `pom.xml`, modules compris) ou un seul `pom.xml` (écran « Corriger directement votre projet Maven », rôle REVIEWER ou ADMIN), ou passez par la ligne de commande :
 
 ```bash
-./run.sh --scan bom.cdx.json --online --patch-pom pom.xml [--mode compatible|extended] [--out pom.corrige.xml]
+# un seul pom.xml : écrit pom.legacyguard.xml à côté
+./run.sh --scan bom.cdx.json --online --patch-pom pom.xml [--mode compatible|extended]
+# projet multi-modules : lit tous les pom.xml et écrit legacyguard.patch à la racine
+./run.sh --scan bom.cdx.json --online --patch-pom chemin/du/projet [--mode compatible|extended] [--out FICHIER]
+cd chemin/du/projet && git apply legacyguard.patch
 ```
 
-LegacyGuard modifie chaque version **là où elle est écrite**, sans réécrire le fichier :
+Les parents sont reliés comme le fait Maven (`<relativePath>`, `../pom.xml` par défaut, puis coordonnées du parent). Chaque version est modifiée **dans le fichier qui la gouverne** :
 
 | Cas rencontré | Correction |
 | --- | --- |
-| parent `spring-boot-starter-parent` ou BOM `spring-boot-dependencies` importé | montée de la version du parent ou du BOM |
-| version gérée par Spring Boot (`logback.version`, `tomcat.version`…) | propriété Spring Boot modifiée ou ajoutée |
-| version déclarée via `${propriété}` du projet | la propriété du projet est modifiée |
-| version littérale dans `<dependencies>` | la version est remplacée |
-| entrée existante de `<dependencyManagement>` | la version est remplacée |
-| dépendance transitive non gérée | nouvelle entrée de `<dependencyManagement>` (section créée si besoin) |
+| parent `spring-boot-starter-parent` ou BOM `spring-boot-dependencies` importé | montée de version là où il est déclaré (chaque chaîne d'héritage) |
+| version d'un module en `${propriété}` | la propriété est modifiée dans le pom qui la définit (module, parent intermédiaire ou racine) |
+| propriété héritée d'un parent externe | redéfinie en tête de la chaîne d'héritage |
+| version littérale dans un module | remplacée sur place |
+| entrée existante de `<dependencyManagement>` | remplacée, dans le pom qui la porte |
+| version gérée par Spring Boot (`logback.version`, `tomcat.version`…) | propriété posée en tête de chaîne ; un module qui la redéfinit est corrigé aussi |
+| dépendance transitive non gérée | nouvelle entrée de `<dependencyManagement>` en tête de chaîne, qui référence la propriété du projet quand elle existe |
 
-Garanties : commentaires, mise en forme et section `<build>` (plugins) conservés ; aucune rétrogradation ; aucune montée majeure en mode compatible ; `<!DOCTYPE>` et entités refusés ; fichier limité à 2 Mo, traité en mémoire et jamais enregistré côté serveur. La réponse contient le pom corrigé, un diff unifié, la liste des modifications (dépendance, version, mécanisme, emplacement), les alertes (propriété partagée, projet multi-module, Java < 17) et l'estimation du nombre d'avis restants. En CLI, le résultat est écrit dans `pom.legacyguard.xml` ; le fichier d'origine n'est jamais écrasé.
+Garanties : commentaires, mise en forme, fins de ligne (LF ou CRLF) et sections `<build>` conservés ; aucune rétrogradation ; aucune montée majeure en mode compatible ; un agrégateur dont les modules n'héritent pas est laissé intact ; `<!DOCTYPE>` et entités refusés ; chemins absolus, `..` et fichiers autres que `pom.xml` refusés ; 300 fichiers et 16 Mo maximum ; fichiers traités en mémoire, jamais enregistrés. Le résultat donne les modules et leurs parents, chaque modification avec son fichier, un diff par fichier, un patch combiné compatible `git apply`, les alertes (propriété partagée, modules ou parent non fournis, Java < 17) et l'estimation des avis distincts restants.
 
-API : `POST /api/v1/scans/{id}/pom-patch?mode=compatible|extended`, corps `application/xml`, en-tête CSRF requis.
+API : `POST /api/v1/scans/{id}/project-patch?mode=compatible|extended`, corps `application/json` `{"files":[{"path":"api/pom.xml","content":"…"}]}` ; `POST /api/v1/scans/{id}/pom-patch` pour un fichier seul (`application/xml`). En-tête CSRF requis.
 
-Le corpus de référence (`benchmarks/poms/`) vérifie la règle R14 sur chaque projet Maven : XML valide, ni rétrogradation ni montée majeure, `<build>` intact.
+Épreuve réelle (projet ERP Spring Boot 2.6, 6 `pom.xml` sur trois niveaux) : patch appliqué par `git apply`, projet compilé et module batch exécuté ; nouvelle analyse 161 → 72 avis en mode compatible (71 avis distincts, estimation 71) et 161 → 45 en mode étendu ; failles KEV 5 → 0.
+
+Le corpus de référence vérifie la règle R14 sur les `pom.xml` de `benchmarks/poms/` et la règle R15 sur le projet multi-modules de `benchmarks/projects/` : aucune version déclarée dans un module ne reste sous la cible, `<build>` intact partout.
 
 ## Préparation du pilote B2B — corrections de lisibilité et d'exhaustivité
 

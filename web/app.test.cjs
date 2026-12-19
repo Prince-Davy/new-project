@@ -406,18 +406,34 @@ test('overrides panel shows both blocks with copy buttons and escapes the snippe
   assert.equal(vm.runInContext('overridesPanel({available:false})', e.ctx), '');
 });
 
-test('pom patch result lists changes, colours the diff and escapes the pom', () => {
+test('project patch result names files, colours diffs and escapes pom content', () => {
   const e=environment();
-  const r={changes:[{coordinate:'org.springframework.boot:spring-boot-starter-parent',from:'2.5.0',to:'2.7.18',how:'PARENT',where:'version du parent Spring Boot'}],
-    notes:['Java 11 déclaré'],javaVersion:'11',predictedAdvisoriesAfter:76,
-    diff:'--- a/pom.xml\n+++ b/pom.xml\n@@ -1,1 +1,1 @@\n-<version>2.5.0</version>\n+<version>2.7.18</version>',
-    patchedPom:'<project><script>x</script></project>'};
-  const html=vm.runInContext(`pomPatchResult(${JSON.stringify(r)})`, e.ctx);
-  assert.match(html,/<strong>1 modification\(s\)<\/strong> · estimation après application : <strong>76 avis<\/strong> · Java 11 détecté/);
-  assert.match(html,/parent Spring Boot/);
+  const r={changes:[{coordinate:'org.springframework.boot:spring-boot-starter-parent',from:'2.5.0',to:'2.7.18',how:'PARENT',where:'version du parent Spring Boot',file:'pom.xml'},
+      {coordinate:'ch.qos.logback:logback-core',from:'1.2.3',to:'1.2.13',how:'DECLARED_VERSION',where:'version déclarée',file:'batch/worker/pom.xml'}],
+    notes:['Java 11 déclaré'],javaVersion:'11',predictedAdvisoriesAfter:76,distinctAdvisories:170,
+    modules:[{path:'pom.xml',coordinate:'com.example:parent',parent:'org.springframework.boot:spring-boot-starter-parent',localParent:false,springBoot:true},
+      {path:'batch/worker/pom.xml',coordinate:'com.example:worker',parent:'batch/pom.xml',localParent:true,springBoot:true}],
+    files:[{path:'pom.xml',changed:true,patchedPom:'<project><script>x</script></project>',
+      diff:'--- a/pom.xml\n+++ b/pom.xml\n@@ -1,1 +1,1 @@\n-<version>2.5.0</version>\n+<version>2.7.18</version>'},
+      {path:'core/pom.xml',changed:false},{path:'batch/worker/pom.xml',changed:true,patchedPom:'<project/>',diff:'--- a/batch/worker/pom.xml'}],
+    patch:'diff --git a/pom.xml b/pom.xml'};
+  const html=vm.runInContext(`projectPatchResult(${JSON.stringify(r)})`, e.ctx);
+  assert.match(html,/<strong>2 fichier\(s\) modifié\(s\)<\/strong> sur 3 · 2 modification\(s\) · estimation après application : <strong>76 avis distincts<\/strong> sur 170 · Java 11 détecté/);
+  assert.match(html,/<td><code>batch\/worker\/pom\.xml<\/code><\/td><td>ch\.qos\.logback:logback-core/);
+  assert.match(html,/2 pom\.xml lus \(parents et modules\)/);
+  assert.match(html,/parent <code>batch\/pom\.xml<\/code>/);
   assert.match(html,/<span class="diff-del">-&lt;version&gt;2\.5\.0&lt;\/version&gt;<\/span>/);
-  assert.match(html,/<span class="diff-add">\+&lt;version&gt;2\.7\.18&lt;\/version&gt;<\/span>/);
+  assert.match(html,/git apply legacyguard\.patch/);
   assert.doesNotMatch(html,/<script>/);
+  assert.doesNotMatch(html,/core\/pom\.xml<\/code><\/summary>/);
+});
+
+test('imported folder keeps pom.xml files only, relative to the project root, build output skipped', () => {
+  const e=environment();
+  const files=[{webkitRelativePath:'shop/pom.xml'},{webkitRelativePath:'shop/api/pom.xml'},{webkitRelativePath:'shop/api/target/classes/META-INF/maven/x/pom.xml'},
+    {webkitRelativePath:'shop/README.md'},{webkitRelativePath:'shop/batch/worker/pom.xml'},{webkitRelativePath:'shop/node_modules/a/pom.xml'}];
+  const out=vm.runInContext(`projectPomEntries(${JSON.stringify(files)}).map(x=>x.path)`, e.ctx);
+  assert.deepEqual(Array.from(out),['pom.xml','api/pom.xml','batch/worker/pom.xml']);
 });
 
 test('historic or offline scans do not fabricate a negative CISA KEV result', () => {

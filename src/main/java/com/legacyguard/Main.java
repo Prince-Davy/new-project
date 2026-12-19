@@ -8,6 +8,55 @@ import java.nio.file.Path;
 
 public final class Main {
     private Main() {}
+    private static final java.util.Set<String> SKIPPED_DIRECTORIES =
+            java.util.Set.of("target", "build", "node_modules", ".git", ".idea", ".mvn", "out", ".gradle");
+
+    /** Every pom.xml of the project (build output and tool folders skipped, symbolic links not followed). */
+    static List<ProjectPatcher.PomFile> projectPoms(Path root) throws java.io.IOException {
+        List<ProjectPatcher.PomFile> files = new java.util.ArrayList<>();
+        Path base = root.toAbsolutePath().normalize();
+        Files.walkFileTree(base, java.util.EnumSet.noneOf(java.nio.file.FileVisitOption.class), 30, new java.nio.file.SimpleFileVisitor<>() {
+            @Override public java.nio.file.FileVisitResult preVisitDirectory(Path dir, java.nio.file.attribute.BasicFileAttributes attrs) {
+                return !dir.equals(base) && SKIPPED_DIRECTORIES.contains(dir.getFileName().toString())
+                        ? java.nio.file.FileVisitResult.SKIP_SUBTREE : java.nio.file.FileVisitResult.CONTINUE;
+            }
+            @Override public java.nio.file.FileVisitResult visitFile(Path file, java.nio.file.attribute.BasicFileAttributes attrs) throws java.io.IOException {
+                if (attrs.isRegularFile() && file.getFileName().toString().equals("pom.xml")) {
+                    if (files.size() >= ProjectPatcher.MAX_FILES) throw new IllegalArgumentException("Trop de pom.xml (" + ProjectPatcher.MAX_FILES + " maximum)");
+                    if (attrs.size() > 2 * 1024 * 1024) throw new IllegalArgumentException(base.relativize(file) + " dépasse 2 Mo");
+                    files.add(new ProjectPatcher.PomFile(base.relativize(file).toString().replace('\\', '/'),
+                            Files.readString(file, StandardCharsets.UTF_8)));
+                }
+                return java.nio.file.FileVisitResult.CONTINUE;
+            }
+        });
+        if (files.isEmpty()) throw new IllegalArgumentException("Aucun pom.xml trouvé dans " + root);
+        return files;
+    }
+
+    private static void patchProject(Path root, ScanModel.Scan scan, String mode, Path out) throws Exception {
+        var files = projectPoms(root);
+        Path target = out != null ? out : root.toAbsolutePath().normalize().resolve("legacyguard.patch");
+        if (target.getFileName().toString().equals("pom.xml")) throw new IllegalArgumentException("--out must not overwrite a pom.xml");
+        var result = ProjectPatcher.patch(files, scan, mode);
+        Files.writeString(target, (String) result.get("patch"), StandardCharsets.UTF_8);
+        System.out.println(result.get("patch"));
+        System.out.println(files.size() + " pom.xml lus :");
+        for (Object raw : (List<?>) result.get("modules")) {
+            var m = (java.util.Map<?,?>) raw;
+            System.out.println("  " + m.get("path") + "  (" + m.get("coordinate") + ", parent " + m.get("parent") + ")");
+        }
+        for (Object change : (List<?>) result.get("changes")) {
+            var c = (java.util.Map<?,?>) change;
+            System.out.println("- " + c.get("file") + " : " + c.get("coordinate") + " " + c.get("from") + " → " + c.get("to") + " (" + c.get("where") + ")");
+        }
+        for (Object note : (List<?>) result.get("notes")) System.out.println("! " + note);
+        long changed = ((List<?>) result.get("files")).stream().filter(f -> Boolean.TRUE.equals(((java.util.Map<?,?>) f).get("changed"))).count();
+        System.out.println("Estimation après application : " + result.get("predictedAdvisoriesAfter") + " avis distincts sur "
+                + result.get("distinctAdvisories") + ". " + changed + " fichier(s) modifié(s). Patch écrit dans " + target);
+        System.out.println("Pour l'appliquer : cd " + root + " && git apply " + target);
+    }
+
     public static void main(String[] args) throws Exception {
         // JSON and messages are always UTF-8, whatever the terminal or CI locale (no "vuln?rabilit?s").
         System.setOut(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true,
@@ -16,7 +65,10 @@ public final class Main {
                 java.nio.charset.StandardCharsets.UTF_8));
         if (args.length > 0 && "--help".equals(args[0])) {
             System.out.println("Usage: java ... com.legacyguard.Main [--server PORT] | --scan FILE [--online]"
-                    + " [--patch-pom pom.xml [--mode compatible|extended] [--out FILE]]");
+                    + " [--patch-pom pom.xml|PROJECT_DIR [--mode compatible|extended] [--out FILE]]");
+            System.out.println("  --patch-pom pom.xml : writes pom.legacyguard.xml next to it.");
+            System.out.println("  --patch-pom PROJECT_DIR : reads every pom.xml of a multi-module project and writes"
+                    + " PROJECT_DIR/legacyguard.patch, to apply with: git apply legacyguard.patch");
             return;
         }
         ScanEngine engine = new ScanEngine();
@@ -37,6 +89,7 @@ public final class Main {
             Path pom = Path.of(args[pomAt + 1]);
             int modeAt = list.indexOf("--mode"), outAt = list.indexOf("--out");
             String mode = modeAt >= 0 && modeAt + 1 < args.length ? args[modeAt + 1] : "compatible";
+            if (Files.isDirectory(pom)) { patchProject(pom, scan, mode, outAt >= 0 && outAt + 1 < args.length ? Path.of(args[outAt + 1]) : null); return; }
             Path out = outAt >= 0 && outAt + 1 < args.length ? Path.of(args[outAt + 1])
                     : pom.toAbsolutePath().resolveSibling("pom.legacyguard.xml");
             if (out.toAbsolutePath().normalize().equals(pom.toAbsolutePath().normalize()))
