@@ -134,7 +134,7 @@ public final class ProjectPatcherTests {
             </project>
             """;
 
-    private static List<PomFile> project() {
+    static List<PomFile> project() {
         return List.of(new PomFile("pom.xml", ROOT), new PomFile("api/pom.xml", API), new PomFile("core/pom.xml", CORE),
                 new PomFile("batch/pom.xml", BATCH), new PomFile("batch/worker/pom.xml", WORKER), new PomFile("tools/pom.xml", TOOLS));
     }
@@ -224,6 +224,31 @@ public final class ProjectPatcherTests {
         var onlyCore = ProjectPatcher.patch(List.of(new PomFile("core/pom.xml", CORE)), OverrideSnippetsTests.sample(), "compatible");
         ok(((List<?>) onlyCore.get("notes")).stream().anyMatch(n -> n.toString().contains("parent com.example:parent attendu en pom.xml")),
                 "a missing local parent is named: " + onlyCore.get("notes"));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void reactorOnly() {
+        List<PomFile> files = new ArrayList<>(project());
+        String fixture = WORKER.replace("<artifactId>worker</artifactId>", "<artifactId>fixture</artifactId>");
+        files.add(new PomFile("batch/worker/src/test/resources/projects/basic/pom.xml", fixture));
+        files.add(new PomFile("sandbox/pom.xml", WORKER.replace("<artifactId>worker</artifactId>", "<artifactId>sandbox</artifactId>")));
+        var result = ProjectPatcher.patch(files, OverrideSnippetsTests.sample(), "compatible");
+        var changed = patched(result).keySet();
+        ok(!changed.contains("batch/worker/src/test/resources/projects/basic/pom.xml") && !changed.contains("sandbox/pom.xml"),
+                "test fixtures and poms outside the reactor are never modified: " + changed);
+        ok(changed.contains("batch/worker/pom.xml"), "reactor modules still patched");
+        ok(((List<Object>) result.get("files")).size() == 6, "ignored poms are not listed as project files");
+        ok(((List<?>) result.get("notes")).stream().anyMatch(n -> n.toString().startsWith("2 pom.xml hors du projet Maven ignoré(s)")),
+                "ignored poms are reported: " + result.get("notes"));
+        String profiled = ROOT.replace("<module>tools</module>\n    </modules>", "</modules>\n    <profiles><profile><id>tools</id><modules><module>tools</module></modules></profile></profiles>");
+        List<PomFile> withProfile = new ArrayList<>(project());
+        ok(!profiled.equals(ROOT) && !profiled.contains("<module>tools</module>\n    </modules>"), "the profile variant moves tools into a profile");
+        withProfile.set(0, new PomFile("pom.xml", profiled));
+        ok(patched(ProjectPatcher.patch(withProfile, OverrideSnippetsTests.sample(), "compatible")).containsKey("tools/pom.xml"),
+                "modules declared in a profile belong to the reactor");
+        var noRoot = ProjectPatcher.patch(List.of(new PomFile("service-a/pom.xml", TOOLS),
+                new PomFile("service-a/src/it/demo/pom.xml", TOOLS)), OverrideSnippetsTests.sample(), "compatible");
+        ok(patched(noRoot).keySet().equals(java.util.Set.of("service-a/pom.xml")), "without a root pom, src/ fixtures stay untouched");
     }
 
     private static void inheritedProperty() {
@@ -365,6 +390,7 @@ public final class ProjectPatcherTests {
         api();
         multiModule();
         partialUploads();
+        reactorOnly();
         inheritedProperty();
         aggregatorOnly();
         formats();

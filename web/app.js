@@ -331,7 +331,16 @@ function overridesPanel(o) {
       <label class="pom-input">ou un pom.xml <input type="file" class="pom-file" accept=".xml,application/xml,text/xml" aria-label="pom.xml du projet"></label>
       <div class="pom-actions"><button type="button" class="pom-patch-run" data-mode="compatible">Corriger avec le bloc compatible</button>
       <button type="button" class="pom-patch-run" data-mode="extended">Corriger avec le bloc étendu</button></div>
-      <div class="pom-patch-result" role="status" aria-live="polite"></div></div>`;
+      <div class="pom-patch-result" role="status" aria-live="polite"></div>
+      <details class="github-pr"><summary>Ouvrir directement une pull request GitHub</summary>
+      <p class="vuln-hint">LegacyGuard lit les pom.xml de la branche, applique la correction et ouvre une pull request depuis une nouvelle branche <code>legacyguard/…</code> : rien n'est poussé sur la branche de base. Jeton à granularité fine limité à ce dépôt, droits Contents et Pull requests en écriture. Il sert à cette seule requête et n'est jamais enregistré.</p>
+      <label class="pom-input">Dépôt <input type="text" class="gh-repo" placeholder="acme/erp" autocomplete="off" spellcheck="false"></label>
+      <label class="pom-input">Branche de base <input type="text" class="gh-branch" placeholder="branche par défaut" autocomplete="off" spellcheck="false"></label>
+      <label class="pom-input">Jeton GitHub <input type="password" class="gh-token" autocomplete="off" spellcheck="false"></label>
+      <label class="pom-input"><input type="checkbox" class="gh-draft" checked> brouillon</label>
+      <div class="pom-actions"><button type="button" class="gh-pr-run" data-mode="compatible">Ouvrir la PR (bloc compatible)</button>
+      <button type="button" class="gh-pr-run" data-mode="extended">Ouvrir la PR (bloc étendu)</button></div>
+      <div class="gh-pr-result" role="status" aria-live="polite"></div></details></div>`;
   return `<section class="override-plan" aria-label="Correctifs prêts à copier"><h5>Correctifs prêts à copier</h5>${pomForm}
     <p class="vuln-hint">Estimation fondée sur les avis OSV des versions installées et des versions cibles (contrôlées pendant l'analyse). Seules les nouvelles dépendances transitives qu'apporteront ces versions ne sont visibles qu'en relançant l'analyse. Après application : compiler, tester et relancer l'analyse.</p>
     ${block(o.compatible, 'ov-compatible', 'Bloc compatible avec la pile actuelle (recommandé)', true)}
@@ -376,6 +385,17 @@ function projectPatchResult(r) {
     <div class="graph-table-wrap"><table class="graph-table"><thead><tr><th>Fichier</th><th>Dépendance</th><th>Version</th><th>Modifiée via</th><th>Où</th></tr></thead><tbody>${changes}</tbody></table></div>
     ${changed.length ? `<div class="snippet"><button type="button" class="pom-download-patch">Télécharger le patch (git apply)</button> <button type="button" class="pom-copy-patch">Copier le patch</button>
     <p class="vuln-hint">À la racine du projet : <code>git apply legacyguard.patch</code></p>${perFile}</div>` : '<p>Aucune modification nécessaire : les versions sont déjà au niveau du bloc.</p>'}`;
+}
+// Result of /github-pr: link to the pull request, or why nothing was opened.
+function githubPrResult(r) {
+  const notes = (Array.isArray(r.notes) ? r.notes : []).map(n => `<li>${escapeHtml(n)}</li>`).join('');
+  const estimate = `estimation après fusion : <strong>${Number(r.predictedAdvisoriesAfter) || 0} avis distincts</strong>${r.distinctAdvisories ? ' sur ' + (Number(r.distinctAdvisories) || 0) : ''}`;
+  if (r.status === 'NOTHING_TO_DO')
+    return `<p>Rien à corriger sur la branche <code>${escapeHtml(r.baseBranch)}</code> de ${escapeHtml(r.repository)} : les versions sont déjà au niveau du bloc. Aucune branche ni pull request créée.</p>`;
+  const url = /^https:\/\//.test(String(r.url || '')) ? String(r.url) : '';
+  return `<p><strong>Pull request n° ${Number(r.number) || 0} ouverte</strong>${url ? ` : <a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(url)}</a>` : ''}</p>
+    <p>Branche <code>${escapeHtml(r.branch)}</code> → <code>${escapeHtml(r.baseBranch)}</code> · ${Number(r.filesChanged) || 0} pom.xml modifié(s) sur ${Number(r.pomFiles) || 0} · ${Number(r.changes) || 0} modification(s) · ${estimate}</p>
+    ${notes ? `<ul class="beyond-list">${notes}</ul>` : ''}`;
 }
 function downloadText(name, text, type) {
   const url = URL.createObjectURL(new Blob([text], {type}));
@@ -500,7 +520,7 @@ function renderDetail(s) {
   }
   if (typeof window !== 'undefined' && window.LegacyGuardAuth && !window.LegacyGuardAuth.can('REVIEWER')) {
     detail.querySelectorAll('.verify-candidate').forEach(button=>{button.disabled=true;button.title='Rôle validateur requis';});
-    detail.querySelectorAll('.pom-patch-run').forEach(button=>{button.disabled=true;button.title='Rôle validateur requis';});
+    detail.querySelectorAll('.pom-patch-run, .gh-pr-run').forEach(button=>{button.disabled=true;button.title='Rôle validateur requis';});
   }
   if (typeof window !== 'undefined' && window.LegacyGuardMavenEvidence) {
     window.LegacyGuardMavenEvidence.mount(s.id, s.project);
@@ -527,6 +547,28 @@ function renderDetail(s) {
     el('vuln-severity').addEventListener('change', filter);
     filter();
   }
+  detail.querySelectorAll('.gh-pr-run').forEach(button => {
+    button.addEventListener('click', async () => {
+      const box = button.closest('.github-pr');
+      const output = box.querySelector('.gh-pr-result');
+      const tokenField = box.querySelector('.gh-token');
+      const repository = box.querySelector('.gh-repo').value.trim(), token = tokenField.value.trim();
+      if (!repository || !token) { output.textContent = 'Indiquez le dépôt (propriétaire/dépôt) et un jeton GitHub.'; return; }
+      tokenField.value = '';
+      box.querySelectorAll('.gh-pr-run').forEach(b => { b.disabled = true; });
+      output.textContent = 'Lecture du dépôt, correction et ouverture de la pull request…';
+      try {
+        const result = await request(`${api}/${encodeURIComponent(s.id)}/github-pr`, {method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({repository, baseBranch: box.querySelector('.gh-branch').value.trim(), mode: button.dataset.mode, token,
+            draft: box.querySelector('.gh-draft').checked})});
+        output.innerHTML = githubPrResult(result);
+      } catch (error) {
+        output.textContent = error.message;
+      } finally {
+        box.querySelectorAll('.gh-pr-run').forEach(b => { b.disabled = false; });
+      }
+    });
+  });
   detail.querySelectorAll('.pom-patch-run').forEach(button => {
     button.addEventListener('click', async () => {
       const box = button.closest('.pom-patch');

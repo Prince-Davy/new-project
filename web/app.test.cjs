@@ -428,6 +428,20 @@ test('project patch result names files, colours diffs and escapes pom content', 
   assert.doesNotMatch(html,/core\/pom\.xml<\/code><\/summary>/);
 });
 
+test('GitHub pull request result links the PR, explains no-op runs and escapes content', () => {
+  const e=environment();
+  const created=vm.runInContext(`githubPrResult(${JSON.stringify({status:'CREATED',number:42,url:'https://github.com/acme/erp/pull/42',
+    branch:'legacyguard/compatible-55555555',baseBranch:'main',repository:'acme/erp',filesChanged:4,pomFiles:6,changes:11,
+    predictedAdvisoriesAfter:3,distinctAdvisories:9,notes:['<img src=x>']})})`, e.ctx);
+  assert.match(created,/<strong>Pull request n° 42 ouverte<\/strong> : <a href="https:\/\/github\.com\/acme\/erp\/pull\/42" target="_blank" rel="noopener noreferrer">/);
+  assert.match(created,/Branche <code>legacyguard\/compatible-55555555<\/code> → <code>main<\/code> · 4 pom\.xml modifié\(s\) sur 6 · 11 modification\(s\)/);
+  assert.match(created,/&lt;img src=x&gt;/);
+  const unsafe=vm.runInContext(`githubPrResult(${JSON.stringify({status:'CREATED',number:1,url:'javascript:alert(1)',branch:'b',baseBranch:'main'})})`, e.ctx);
+  assert.doesNotMatch(unsafe,/href=/);
+  const noop=vm.runInContext(`githubPrResult(${JSON.stringify({status:'NOTHING_TO_DO',baseBranch:'main',repository:'acme/erp'})})`, e.ctx);
+  assert.match(noop,/Rien à corriger sur la branche <code>main<\/code> de acme\/erp/);
+});
+
 test('imported folder keeps pom.xml files only, relative to the project root, build output skipped', () => {
   const e=environment();
   const files=[{webkitRelativePath:'shop/pom.xml'},{webkitRelativePath:'shop/api/pom.xml'},{webkitRelativePath:'shop/api/target/classes/META-INF/maven/x/pom.xml'},
