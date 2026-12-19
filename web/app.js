@@ -341,15 +341,15 @@ function overridesPanel(o) {
       ${incomingHtml(b)}
       ${beyond ? `<h6>Non inclus dans ce bloc</h6><ul class="beyond-list">${beyond}</ul>` : ''}</details>`;
   };
-  const pomForm = `<div class="pom-patch"><h6>Corriger directement votre projet Maven</h6>
-      <p class="vuln-hint">Importez le dossier du projet (tous ses pom.xml, modules compris) ou un seul pom.xml : chaque version est modifiée dans le fichier qui la gouverne (parent Spring Boot, propriété, dépendance, dependencyManagement), le reste est conservé. Les fichiers sont traités en mémoire, jamais enregistrés.</p>
-      <label class="pom-input">Dossier du projet <input type="file" class="pom-dir" webkitdirectory multiple aria-label="Dossier du projet Maven"></label>
+  const pomForm = `<div class="pom-patch"><h6>Corriger directement votre projet Maven ou Gradle</h6>
+      <p class="vuln-hint">Importez le dossier du projet (pom.xml, ou build.gradle(.kts), settings.gradle(.kts), gradle.properties et catalogue <code>gradle/libs.versions.toml</code>, modules compris) ou un seul pom.xml : chaque version est modifiée là où elle est écrite (plugin ou parent Spring Boot, propriété, catalogue, dépendance, dependencyManagement ou contrainte), le reste est conservé. Les fichiers sont traités en mémoire, jamais enregistrés.</p>
+      <label class="pom-input">Dossier du projet <input type="file" class="pom-dir" webkitdirectory multiple aria-label="Dossier du projet Maven ou Gradle"></label>
       <label class="pom-input">ou un pom.xml <input type="file" class="pom-file" accept=".xml,application/xml,text/xml" aria-label="pom.xml du projet"></label>
       <div class="pom-actions"><button type="button" class="pom-patch-run" data-mode="compatible">Corriger avec le bloc compatible</button>
       <button type="button" class="pom-patch-run" data-mode="extended">Corriger avec le bloc étendu</button></div>
       <div class="pom-patch-result" role="status" aria-live="polite"></div>
       <details class="github-pr"><summary>Ouvrir directement une pull request GitHub</summary>
-      <p class="vuln-hint">LegacyGuard lit les pom.xml de la branche, applique la correction et ouvre une pull request depuis une nouvelle branche <code>legacyguard/…</code> : rien n'est poussé sur la branche de base. Jeton à granularité fine limité à ce dépôt, droits Contents et Pull requests en écriture. Il sert à cette seule requête et n'est jamais enregistré.</p>
+      <p class="vuln-hint">LegacyGuard lit les fichiers de build Maven ou Gradle de la branche, applique la correction et ouvre une pull request depuis une nouvelle branche <code>legacyguard/…</code> : rien n'est poussé sur la branche de base. Jeton à granularité fine limité à ce dépôt, droits Contents et Pull requests en écriture. Il sert à cette seule requête et n'est jamais enregistré.</p>
       <label class="pom-input">Dépôt <input type="text" class="gh-repo" placeholder="acme/erp" autocomplete="off" spellcheck="false"></label>
       <label class="pom-input">Branche de base <input type="text" class="gh-branch" placeholder="branche par défaut" autocomplete="off" spellcheck="false"></label>
       <label class="pom-input">Jeton GitHub <input type="password" class="gh-token" autocomplete="off" spellcheck="false"></label>
@@ -363,13 +363,19 @@ function overridesPanel(o) {
     ${block(o.extended, 'ov-extended', 'Bloc étendu, à tester', false)}</section>`;
 }
 const POM_SKIPPED_DIRS = new Set(['target', 'build', 'node_modules', '.git', '.idea', '.mvn', 'out', '.gradle']);
-// pom.xml files of an imported folder, with paths relative to the project root (its top folder removed).
+// Maven or Gradle build files LegacyGuard edits (same list as ProjectPatcher.isBuildFile).
+function isBuildFile(path) {
+  const parts = path.split('/'), name = parts[parts.length - 1];
+  return name === 'pom.xml' || ['build.gradle', 'build.gradle.kts', 'settings.gradle', 'settings.gradle.kts', 'gradle.properties'].includes(name)
+    || (parts.length >= 2 && parts[parts.length - 2] === 'gradle' && name.endsWith('.versions.toml'));
+}
+// Build files of an imported folder, with paths relative to the project root (its top folder removed).
 function projectPomEntries(files) {
   const out = [];
   for (const f of files) {
     const parts = String(f.webkitRelativePath || f.name).split('/').filter(Boolean);
     if (parts.length > 1) parts.shift();
-    if (parts[parts.length - 1] !== 'pom.xml' || parts.slice(0, -1).some(p => POM_SKIPPED_DIRS.has(p))) continue;
+    if (!isBuildFile(parts.join('/')) || parts.slice(0, -1).some(p => POM_SKIPPED_DIRS.has(p))) continue;
     out.push({path: parts.join('/'), file: f});
   }
   return out.sort((a, b) => a.path.split('/').length - b.path.split('/').length || a.path.localeCompare(b.path));
@@ -384,7 +390,9 @@ function diffHtml(text) {
 // Result of /project-patch: modules, changes per file, notes, per-file diffs, combined git patch.
 function projectPatchResult(r) {
   const how = {PARENT:'parent Spring Boot', BOOT_PROPERTY:'propriété Spring Boot', PROJECT_PROPERTY:'propriété du projet',
-    INHERITED_PROPERTY:'propriété héritée redéfinie', DECLARED_VERSION:'version déclarée', DEPENDENCY_MANAGEMENT_ADDED:'ajout dependencyManagement'};
+    INHERITED_PROPERTY:'propriété héritée redéfinie', DECLARED_VERSION:'version déclarée', DEPENDENCY_MANAGEMENT_ADDED:'ajout dependencyManagement',
+    CATALOG_VERSION:'catalogue de versions', CONSTRAINT_ADDED:'ajout contrainte Gradle'};
+  const gradle = r.buildSystem === 'gradle';
   const list = v => Array.isArray(v) ? v : [];
   const files = list(r.files), changed = files.filter(f => f.changed), modules = list(r.modules);
   const changes = list(r.changes).map(c =>
@@ -392,13 +400,13 @@ function projectPatchResult(r) {
   const notes = list(r.notes).map(n => `<li>${escapeHtml(n)}</li>`).join('');
   const tree = modules.map(m => `<li><code>${escapeHtml(m.path)}</code> · ${escapeHtml(m.coordinate)} · parent ${m.localParent ? `<code>${escapeHtml(m.parent)}</code>` : escapeHtml(m.parent || 'aucun')}${m.springBoot ? ' · Spring Boot' : ''}</li>`).join('');
   const perFile = changed.map((f, i) => `<details class="pom-file-diff"><summary><code>${escapeHtml(f.path)}</code></summary>
-      <button type="button" class="pom-download-file" data-index="${i}">Télécharger ce pom.xml</button>
+      <button type="button" class="pom-download-file" data-index="${i}">Télécharger ce fichier</button>
       <pre class="pom-diff"><code>${diffHtml(f.diff)}</code></pre></details>`).join('');
   const summary = `<strong>${changed.length} fichier(s) modifié(s)</strong> sur ${files.length} · ${list(r.changes).length} modification(s) · estimation après application : <strong>${Number(r.predictedAdvisoriesAfter) || 0} avis distincts</strong>${r.distinctAdvisories ? ' sur ' + (Number(r.distinctAdvisories) || 0) : ''}${r.javaVersion ? ' · Java ' + escapeHtml(r.javaVersion) + ' détecté' : ''}`;
   return `<p>${summary}</p>
     ${notes ? `<ul class="beyond-list">${notes}</ul>` : ''}
     ${incomingHtml(r)}
-    ${modules.length > 1 ? `<details class="pom-modules"><summary>${modules.length} pom.xml lus (parents et modules)</summary><ul>${tree}</ul></details>` : ''}
+    ${modules.length > 1 ? `<details class="pom-modules"><summary>${modules.length} ${gradle ? 'projets Gradle lus (racine et sous-projets)' : 'pom.xml lus (parents et modules)'}</summary><ul>${tree}</ul></details>` : ''}
     <div class="graph-table-wrap"><table class="graph-table"><thead><tr><th>Fichier</th><th>Dépendance</th><th>Version</th><th>Modifiée via</th><th>Où</th></tr></thead><tbody>${changes}</tbody></table></div>
     ${changed.length ? `<div class="snippet"><button type="button" class="pom-download-patch">Télécharger le patch (git apply)</button> <button type="button" class="pom-copy-patch">Copier le patch</button>
     <p class="vuln-hint">À la racine du projet : <code>git apply legacyguard.patch</code></p>${perFile}</div>` : '<p>Aucune modification nécessaire : les versions sont déjà au niveau du bloc.</p>'}`;
@@ -411,7 +419,7 @@ function githubPrResult(r) {
     return `<p>Rien à corriger sur la branche <code>${escapeHtml(r.baseBranch)}</code> de ${escapeHtml(r.repository)} : les versions sont déjà au niveau du bloc. Aucune branche ni pull request créée.</p>`;
   const url = /^https:\/\//.test(String(r.url || '')) ? String(r.url) : '';
   return `<p><strong>Pull request n° ${Number(r.number) || 0} ouverte</strong>${url ? ` : <a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(url)}</a>` : ''}</p>
-    <p>Branche <code>${escapeHtml(r.branch)}</code> → <code>${escapeHtml(r.baseBranch)}</code> · ${Number(r.filesChanged) || 0} pom.xml modifié(s) sur ${Number(r.pomFiles) || 0} · ${Number(r.changes) || 0} modification(s) · ${estimate}</p>
+    <p>Branche <code>${escapeHtml(r.branch)}</code> → <code>${escapeHtml(r.baseBranch)}</code> · ${Number(r.filesChanged) || 0} ${r.buildSystem === 'gradle' ? 'fichier(s) Gradle' : 'pom.xml'} modifié(s) sur ${Number(r.pomFiles) || 0} · ${Number(r.changes) || 0} modification(s) · ${estimate}</p>
     ${notes ? `<ul class="beyond-list">${notes}</ul>` : ''}`;
 }
 function downloadText(name, text, type) {
@@ -593,11 +601,11 @@ function renderDetail(s) {
       const folder = projectPomEntries(box.querySelector('.pom-dir').files || []);
       const single = box.querySelector('.pom-file').files[0];
       const entries = folder.length ? folder : single ? [{path: 'pom.xml', file: single}] : [];
-      if (!entries.length) { output.textContent = 'Choisissez d’abord le dossier du projet ou son pom.xml.'; return; }
-      if (entries.length > 300) { output.textContent = 'Trop de pom.xml (300 maximum).'; return; }
-      if (entries.some(e => e.file.size > 2 * 1024 * 1024)) { output.textContent = 'Un pom.xml dépasse 2 Mo.'; return; }
-      if (entries.reduce((n, e) => n + e.file.size, 0) > 16 * 1024 * 1024) { output.textContent = 'Projet trop volumineux (16 Mo de pom.xml maximum).'; return; }
-      output.textContent = `Correction en cours (${entries.length} pom.xml)…`;
+      if (!entries.length) { output.textContent = 'Choisissez d’abord le dossier du projet (Maven ou Gradle) ou son pom.xml.'; return; }
+      if (entries.length > 300) { output.textContent = 'Trop de fichiers de build (300 maximum).'; return; }
+      if (entries.some(e => e.file.size > 2 * 1024 * 1024)) { output.textContent = 'Un fichier de build dépasse 2 Mo.'; return; }
+      if (entries.reduce((n, e) => n + e.file.size, 0) > 16 * 1024 * 1024) { output.textContent = 'Projet trop volumineux (16 Mo de fichiers de build maximum).'; return; }
+      output.textContent = `Correction en cours (${entries.length} fichier(s) de build)…`;
       try {
         const files = await Promise.all(entries.map(async e => ({path: e.path, content: await e.file.text()})));
         const result = await request(`${api}/${encodeURIComponent(s.id)}/project-patch?mode=${encodeURIComponent(button.dataset.mode)}`,
@@ -607,7 +615,10 @@ function renderDetail(s) {
         output.querySelector('.pom-download-patch')?.addEventListener('click', () => downloadText('legacyguard.patch', result.patch, 'text/x-diff'));
         output.querySelectorAll('.pom-download-file').forEach(b => b.addEventListener('click', () => {
           const f = changed[Number(b.dataset.index)];
-          if (f) downloadText(f.path === 'pom.xml' ? 'pom.xml' : f.path.replace(/\/pom\.xml$/, '').replace(/\//g, '-') + '-pom.xml', f.patchedPom, 'application/xml');
+          if (!f) return;
+          const name = f.path.split('/').pop();
+          const prefix = f.path.includes('/') ? f.path.slice(0, f.path.length - name.length - 1).replace(/\//g, '-') + '-' : '';
+          downloadText(prefix + name, f.patchedPom, name === 'pom.xml' ? 'application/xml' : 'text/plain');
         }));
         output.querySelector('.pom-copy-patch')?.addEventListener('click', async event => {
           const copy = event.currentTarget;

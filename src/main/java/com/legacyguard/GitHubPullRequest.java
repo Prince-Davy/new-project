@@ -79,7 +79,7 @@ public final class GitHubPullRequest {
         String baseCommit = Json.string(Json.object(Json.object(s.call("GET", "git/ref/heads/" + path(base), null)).get("object")).get("sha"));
         String baseTree = Json.string(Json.object(Json.object(s.call("GET", "git/commits/" + sha(baseCommit), null)).get("tree")).get("sha"));
 
-        // 2. Every pom.xml of the branch (build output and tool folders skipped).
+        // 2. Every Maven or Gradle build file of the branch (build output and tool folders skipped).
         var tree = Json.object(s.call("GET", "git/trees/" + sha(baseTree) + "?recursive=1", null));
         if (Boolean.TRUE.equals(tree.get("truncated")))
             throw new GitHubException(422, "Dépôt trop volumineux pour être lu en une fois par l'API GitHub : utilisez la ligne de commande (--patch-pom).");
@@ -88,15 +88,15 @@ public final class GitHubPullRequest {
         for (Object raw : Json.arrayOrEmpty(tree.get("tree"))) {
             var entry = Json.object(raw);
             String path = Json.string(entry.get("path"));
-            if (!"blob".equals(entry.get("type")) || !(path.equals("pom.xml") || path.endsWith("/pom.xml"))) continue;
+            if (!"blob".equals(entry.get("type")) || !ProjectPatcher.isBuildFile(path)) continue;
             if (List.of(path.split("/")).stream().anyMatch(SKIPPED::contains)) continue;
-            if (files.size() >= ProjectPatcher.MAX_FILES) throw new GitHubException(422, "Trop de pom.xml dans le dépôt (" + ProjectPatcher.MAX_FILES + " maximum)");
+            if (files.size() >= ProjectPatcher.MAX_FILES) throw new GitHubException(422, "Trop de fichiers de build dans le dépôt (" + ProjectPatcher.MAX_FILES + " maximum)");
             if (entry.get("size") instanceof Number n && n.longValue() > MAX_POM) throw new GitHubException(422, path + " dépasse 2 Mo");
             var blob = Json.object(s.call("GET", "git/blobs/" + sha(Json.string(entry.get("sha"))), null));
             files.add(new ProjectPatcher.PomFile(path, utf8(path, Base64.getMimeDecoder().decode(Json.string(blob.get("content"))))));
             modes.put(path, Json.string(entry.get("mode")));
         }
-        if (files.isEmpty()) throw new GitHubException(422, "Aucun pom.xml sur la branche " + base + " : ce dépôt n'est pas un projet Maven.");
+        if (files.isEmpty()) throw new GitHubException(422, "Aucun pom.xml ni script Gradle sur la branche " + base + " : ce dépôt n'est pas un projet Maven ou Gradle.");
 
         // 3. The fix.
         Map<String,Object> patch;
@@ -104,7 +104,8 @@ public final class GitHubPullRequest {
         catch (IllegalArgumentException | IllegalStateException ex) { throw new GitHubException(422, ex.getMessage()); }
         if (Boolean.FALSE.equals(patch.get("projectMatch")))
             throw new GitHubException(422, "La branche " + base + " de " + repository + " ne contient pas le projet analysé « "
-                    + scan.project() + " » (aucun pom.xml avec cet artifactId) : vérifiez le dépôt, la branche ou l'analyse.");
+                    + scan.project() + " » (" + ("gradle".equals(patch.get("buildSystem")) ? "aucun projet Gradle de ce nom" : "aucun pom.xml avec cet artifactId")
+                    + ") : vérifiez le dépôt, la branche ou l'analyse.");
         List<Map<String,Object>> changed = new ArrayList<>();
         for (Object raw : Json.arrayOrEmpty(patch.get("files"))) {
             var f = Json.object(raw);
@@ -115,6 +116,7 @@ public final class GitHubPullRequest {
         out.put("baseBranch", base);
         out.put("baseCommit", baseCommit);
         out.put("mode", mode);
+        out.put("buildSystem", patch.get("buildSystem"));
         out.put("pomFiles", files.size());
         out.put("filesChanged", changed.size());
         out.put("changes", Json.arrayOrEmpty(patch.get("changes")).size());
@@ -132,7 +134,7 @@ public final class GitHubPullRequest {
         }
         String newTree = Json.string(Json.object(s.call("POST", "git/trees", Map.of("base_tree", baseTree, "tree", entries))).get("sha"));
         String label = "compatible".equals(mode) ? "bloc compatible" : "bloc étendu";
-        String message = "LegacyGuard : correctifs de sécurité des dépendances (" + label + ")\n\n" + changed.size() + " pom.xml modifié(s), "
+        String message = "LegacyGuard : correctifs de sécurité des dépendances (" + label + ")\n\n" + changed.size() + " fichier(s) de build modifié(s), "
                 + out.get("changes") + " modification(s). Analyse " + scan.id() + " du " + date(scan.createdAt()) + ".";
         String commit = Json.string(Json.object(s.call("POST", "git/commits",
                 Map.of("message", message, "tree", sha(newTree), "parents", List.of(baseCommit)))).get("sha"));
@@ -168,11 +170,12 @@ public final class GitHubPullRequest {
          .append(" — ").append(scan.vulnerabilities().size()).append(" avis connus\n");
         b.append("- Estimation après fusion : **").append(patch.get("predictedAdvisoriesAfter")).append(" avis distincts** sur ")
          .append(patch.get("distinctAdvisories")).append("\n");
-        b.append("- Fichiers modifiés : ").append(changed.size()).append(" pom.xml\n\n");
+        b.append("- Fichiers modifiés : ").append(changed.size()).append("gradle".equals(patch.get("buildSystem")) ? " fichier(s) Gradle\n\n" : " pom.xml\n\n");
         b.append("| Fichier | Dépendance | Version | Modifiée via |\n|---|---|---|---|\n");
         Map<String,String> how = Map.of("PARENT", "parent Spring Boot", "BOOT_PROPERTY", "propriété Spring Boot",
                 "PROJECT_PROPERTY", "propriété du projet", "INHERITED_PROPERTY", "propriété héritée redéfinie",
-                "DECLARED_VERSION", "version déclarée", "DEPENDENCY_MANAGEMENT_ADDED", "ajout dependencyManagement");
+                "DECLARED_VERSION", "version déclarée", "DEPENDENCY_MANAGEMENT_ADDED", "ajout dependencyManagement",
+                "CATALOG_VERSION", "catalogue de versions", "CONSTRAINT_ADDED", "ajout contrainte Gradle");
         for (Object raw : Json.arrayOrEmpty(patch.get("changes"))) {
             var c = Json.object(raw);
             b.append("| `").append(cell(c.get("file"))).append("` | ").append(cell(c.get("coordinate"))).append(" | ")
@@ -205,7 +208,7 @@ public final class GitHubPullRequest {
             b.append("\n### Points d'attention\n\n");
             for (Object n : notes) b.append("- ").append(cell(n)).append('\n');
         }
-        b.append("\n### Avant de fusionner\n\n1. Compiler et lancer les tests (`mvn verify`).\n2. Relancer une analyse LegacyGuard sur le nouveau SBOM.\n")
+        b.append("\n### Avant de fusionner\n\n1. Compiler et lancer les tests (").append("gradle".equals(patch.get("buildSystem")) ? "`./gradlew build`" : "`mvn verify`").append(").\n2. Relancer une analyse LegacyGuard sur le nouveau SBOM.\n")
          .append("3. Les versions ont été contrôlées sur OSV et Maven Central au moment de l'analyse ; elles ne garantissent pas la compatibilité fonctionnelle.\n");
         return b.length() > MAX_BODY ? b.substring(0, MAX_BODY) : b.toString();
     }

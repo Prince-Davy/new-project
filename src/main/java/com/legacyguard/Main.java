@@ -12,7 +12,7 @@ public final class Main {
     private static final java.util.Set<String> SKIPPED_DIRECTORIES =
             java.util.Set.of("target", "build", "node_modules", ".git", ".idea", ".mvn", "out", ".gradle");
 
-    /** Every pom.xml of the project (build output and tool folders skipped, symbolic links not followed). */
+    /** Every Maven or Gradle build file of the project (build output and tool folders skipped, symbolic links not followed). */
     static List<ProjectPatcher.PomFile> projectPoms(Path root) throws java.io.IOException {
         List<ProjectPatcher.PomFile> files = new java.util.ArrayList<>();
         Path base = root.toAbsolutePath().normalize();
@@ -22,16 +22,16 @@ public final class Main {
                         ? java.nio.file.FileVisitResult.SKIP_SUBTREE : java.nio.file.FileVisitResult.CONTINUE;
             }
             @Override public java.nio.file.FileVisitResult visitFile(Path file, java.nio.file.attribute.BasicFileAttributes attrs) throws java.io.IOException {
-                if (attrs.isRegularFile() && file.getFileName().toString().equals("pom.xml")) {
-                    if (files.size() >= ProjectPatcher.MAX_FILES) throw new IllegalArgumentException("Trop de pom.xml (" + ProjectPatcher.MAX_FILES + " maximum)");
+                String rel = base.relativize(file).toString().replace('\\', '/');
+                if (attrs.isRegularFile() && ProjectPatcher.isBuildFile(rel)) {
+                    if (files.size() >= ProjectPatcher.MAX_FILES) throw new IllegalArgumentException("Trop de fichiers de build (" + ProjectPatcher.MAX_FILES + " maximum)");
                     if (attrs.size() > 2 * 1024 * 1024) throw new IllegalArgumentException(base.relativize(file) + " dépasse 2 Mo");
-                    files.add(new ProjectPatcher.PomFile(base.relativize(file).toString().replace('\\', '/'),
-                            Files.readString(file, StandardCharsets.UTF_8)));
+                    files.add(new ProjectPatcher.PomFile(rel, Files.readString(file, StandardCharsets.UTF_8)));
                 }
                 return java.nio.file.FileVisitResult.CONTINUE;
             }
         });
-        if (files.isEmpty()) throw new IllegalArgumentException("Aucun pom.xml trouvé dans " + root);
+        if (files.isEmpty()) throw new IllegalArgumentException("Aucun pom.xml ni script Gradle trouvé dans " + root);
         return files;
     }
 
@@ -55,11 +55,14 @@ public final class Main {
     private static void patchProject(Path root, ScanModel.Scan scan, String mode, Path out) throws Exception {
         var files = projectPoms(root);
         Path target = out != null ? out : root.toAbsolutePath().normalize().resolve("legacyguard.patch");
-        if (target.getFileName().toString().equals("pom.xml")) throw new IllegalArgumentException("--out must not overwrite a pom.xml");
+        if (ProjectPatcher.isBuildFile(target.getFileName().toString()) || target.getFileName().toString().endsWith(".gradle")
+                || target.getFileName().toString().endsWith(".gradle.kts"))
+            throw new IllegalArgumentException("--out must not overwrite a build file");
         var result = ProjectPatcher.patch(files, scan, mode);
         Files.writeString(target, (String) result.get("patch"), StandardCharsets.UTF_8);
         System.out.println(result.get("patch"));
-        System.out.println(files.size() + " pom.xml lus :");
+        boolean gradle = "gradle".equals(result.get("buildSystem"));
+        System.out.println(files.size() + (gradle ? " fichiers Gradle lus" : " pom.xml lus") + " :");
         for (Object raw : (List<?>) result.get("modules")) {
             var m = (java.util.Map<?,?>) raw;
             System.out.println("  " + m.get("path") + "  (" + m.get("coordinate") + ", parent " + m.get("parent") + ")");
@@ -108,8 +111,9 @@ public final class Main {
             System.out.println("Usage: java ... com.legacyguard.Main [--server PORT] | --scan FILE [--online]"
                     + " [--patch-pom pom.xml|PROJECT_DIR [--mode compatible|extended] [--out FILE]]");
             System.out.println("  --patch-pom pom.xml : writes pom.legacyguard.xml next to it.");
-            System.out.println("  --patch-pom PROJECT_DIR : reads every pom.xml of a multi-module project and writes"
-                    + " PROJECT_DIR/legacyguard.patch, to apply with: git apply legacyguard.patch");
+            System.out.println("  --patch-pom PROJECT_DIR : reads every build file of a Maven (pom.xml) or Gradle (build.gradle(.kts),"
+                    + " settings, gradle.properties, gradle/libs.versions.toml) project and writes PROJECT_DIR/legacyguard.patch,"
+                    + " to apply with: git apply legacyguard.patch");
             System.out.println("  --github-pr owner/repo [--branch BASE] [--mode compatible|extended] [--ready] : opens a pull request"
                     + " in the repository (token in LEGACYGUARD_GITHUB_TOKEN; draft unless --ready).");
             return;
@@ -159,6 +163,8 @@ public final class Main {
             int modeAt = list.indexOf("--mode"), outAt = list.indexOf("--out");
             String mode = modeAt >= 0 && modeAt + 1 < args.length ? args[modeAt + 1] : "compatible";
             if (Files.isDirectory(pom)) { patchProject(pom, scan, mode, outAt >= 0 && outAt + 1 < args.length ? Path.of(args[outAt + 1]) : null); return; }
+            if (!pom.getFileName().toString().equals("pom.xml") && GradlePatcher.isGradleFile(pom.getFileName().toString()))
+                throw new IllegalArgumentException("Projet Gradle : passez le dossier du projet à --patch-pom (scripts, gradle.properties et catalogue sont lus ensemble)");
             Path out = outAt >= 0 && outAt + 1 < args.length ? Path.of(args[outAt + 1])
                     : pom.toAbsolutePath().resolveSibling("pom.legacyguard.xml");
             if (out.toAbsolutePath().normalize().equals(pom.toAbsolutePath().normalize()))

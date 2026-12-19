@@ -1,0 +1,208 @@
+package com.legacyguard;
+
+import com.legacyguard.ProjectPatcher.PomFile;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Gradle projects (Groovy and Kotlin DSL, version catalog, properties): each version changed where it is written. No network. */
+public final class GradlePatcherTests {
+    private static void ok(boolean value, String message) {
+        if (!value) throw new AssertionError(message);
+    }
+
+    static final String SETTINGS = """
+            rootProject.name = "overrides"
+            include("core", "api")
+            """;
+    static final String CATALOG = """
+            [versions]
+            springBoot = "2.5.0"
+            el = "9.0.46" # EL
+
+            [libraries]
+            tomcat-el = { module = "org.apache.tomcat.embed:tomcat-embed-el", version.ref = "el" }
+            guava = "com.google.guava:guava:29.0-jre"
+
+            [plugins]
+            spring-boot = { id = "org.springframework.boot", version.ref = "springBoot" }
+            dm = { id = "io.spring.dependency-management", version = "1.0.11.RELEASE" }
+            """;
+    static final String ROOT = """
+            plugins {
+                alias(libs.plugins.spring.boot) apply false
+            }
+            """;
+    static final String PROPERTIES = "org.gradle.jvmargs=-Xmx1g\n";
+    static final String CORE = """
+            plugins {
+                `java-library`
+                alias(libs.plugins.spring.boot)
+                alias(libs.plugins.dm)
+            }
+
+            dependencies {
+                implementation(libs.tomcat.el)
+                implementation(libs.guava)
+                // implementation("ch.qos.logback:logback-core:1.2.3")
+                implementation("org.springframework.boot:spring-boot-starter-web")
+            }
+            """;
+    static final String API = """
+            plugins {
+                java
+                alias(libs.plugins.spring.boot)
+                alias(libs.plugins.dm)
+            }
+
+            extra["logback.version"] = "1.2.3"
+
+            dependencies {
+                implementation(project(":core"))
+                val note = "dependencies { implementation('x:y:1') }"
+            }
+            """;
+
+    static List<PomFile> kotlinProject() {
+        return List.of(new PomFile("settings.gradle.kts", SETTINGS), new PomFile("gradle/libs.versions.toml", CATALOG),
+                new PomFile("build.gradle.kts", ROOT), new PomFile("gradle.properties", PROPERTIES),
+                new PomFile("core/build.gradle.kts", CORE), new PomFile("api/build.gradle.kts", API));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String,String> patched(Map<String,Object> result) {
+        Map<String,String> out = new LinkedHashMap<>();
+        for (Object raw : (List<Object>) result.get("files")) {
+            var f = (Map<String,Object>) raw;
+            if (Boolean.TRUE.equals(f.get("changed"))) out.put((String) f.get("path"), (String) f.get("patchedPom"));
+        }
+        return out;
+    }
+
+    private static List<PomFile> after(List<PomFile> before, Map<String,String> changed) {
+        return before.stream().map(f -> new PomFile(f.path(), changed.getOrDefault(f.path(), f.text()))).toList();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void kotlinMultiProject() throws Exception {
+        var result = ProjectPatcher.patch(kotlinProject(), OverrideSnippetsTests.sample(), "compatible");
+        ok("gradle".equals(result.get("buildSystem")), "Gradle engine chosen without a root pom.xml");
+        ok(Boolean.TRUE.equals(result.get("projectMatch")), "rootProject.name matches the analysed project");
+        var files = patched(result);
+        ok(files.keySet().equals(java.util.Set.of("gradle/libs.versions.toml", "gradle.properties", "api/build.gradle.kts")),
+                "changed files: " + files.keySet());
+        String catalog = files.get("gradle/libs.versions.toml");
+        ok(catalog.contains("springBoot = \"2.7.18\"") && catalog.contains("el = \"9.0.125\" # EL"),
+                "Spring Boot plugin and library versions raised in the catalog, comment kept:\n" + catalog);
+        ok(catalog.contains("guava = \"com.google.guava:guava:29.0-jre\""), "entries outside the block untouched");
+        String props = files.get("gradle.properties");
+        ok(props.startsWith(PROPERTIES) && props.contains("logback.version=1.2.13") && props.contains("tomcat.version=9.0.125"),
+                "Spring Boot properties set once, in the shared gradle.properties:\n" + props);
+        String api = files.get("api/build.gradle.kts");
+        ok(api.contains("extra[\"logback.version\"] = \"1.2.13\"") && !api.contains("1.2.3\""),
+                "a module overriding a Spring Boot property is updated too, otherwise it would keep 1.2.3");
+        ok(api.contains("dependencyManagement {\n    dependencies {\n        dependency(\"org.apache.tomcat.embed:tomcat-embed-el:9.0.125\")"),
+                "transitive use in another module managed through the dependency-management plugin, Kotlin syntax:\n" + api);
+        ok(api.indexOf("dependencyManagement {") < api.indexOf("\ndependencies {"), "added before the real dependencies block, not in a string");
+        ok(api.contains("val note = \"dependencies { implementation('x:y:1') }\""), "strings left alone");
+        ok(!files.containsKey("core/build.gradle.kts"), "the commented-out logback line is never edited: " + files.get("core/build.gradle.kts"));
+        for (String text : files.values()) ok(GradlePatcher.wellFormed(text) || !text.contains("{"), "still balanced");
+
+        var changes = (List<Map<String,Object>>) result.get("changes");
+        ok(changes.stream().anyMatch(c -> "CATALOG_VERSION".equals(c.get("how")) && "gradle/libs.versions.toml".equals(c.get("file"))),
+                "catalog change reported: " + changes);
+        ok(changes.stream().anyMatch(c -> "PARENT".equals(c.get("how")) && "2.7.18".equals(c.get("to"))), "Spring Boot plugin change reported");
+        ok(((List<?>) result.get("modules")).size() == 3, "root and two subprojects listed: " + result.get("modules"));
+        ProjectPatcherTests.gitApply(kotlinProject(), (String) result.get("patch"), files);
+
+        ok(Json.string(ProjectPatcher.patch(after(kotlinProject(), files), OverrideSnippetsTests.sample(), "compatible").get("patch")).isEmpty(),
+                "a second pass changes nothing");
+        var extended = patched(ProjectPatcher.patch(kotlinProject(), OverrideSnippetsTests.sample(), "extended"));
+        ok(extended.get("gradle.properties").contains("jackson-bom.version=2.15.0"), "extended mode adds its own properties");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void groovyCrlf() throws Exception {
+        String script = String.join("\r\n",
+                "plugins {",
+                "  id 'java'",
+                "}",
+                "/* implementation 'ch.qos.logback:logback-core:1.2.3' */",
+                "ext {",
+                "  elVersion = '9.0.46'",
+                "}",
+                "dependencies {",
+                "  implementation \"org.apache.tomcat.embed:tomcat-embed-el:${elVersion}\"",
+                "  implementation group: 'ch.qos.logback', name: 'logback-core', version: '1.2.3'",
+                "  implementation 'com.google.guava:guava:29.0-jre'",
+                "}", "");
+        var input = List.of(new PomFile("build.gradle", script), new PomFile("settings.gradle", "rootProject.name = 'overrides'\r\n"));
+        var result = ProjectPatcher.patch(input, OverrideSnippetsTests.sample(), "compatible");
+        var files = patched(result);
+        String out = files.get("build.gradle");
+        ok(out != null && !out.replace("\r\n", "").contains("\n"), "CRLF line endings kept, added lines included");
+        ok(out.contains("  elVersion = '9.0.125'"), "a version held in an ext property is changed where it is defined");
+        ok(out.contains("version: '1.2.13'"), "map notation changed in place");
+        ok(out.contains("/* implementation 'ch.qos.logback:logback-core:1.2.3' */"), "block comments untouched");
+        ok(out.contains("  constraints {\r\n    implementation('org.apache.tomcat.embed:tomcat-embed-core:9.0.125') { because '"),
+                "without the dependency-management plugin, a transitive version becomes a Gradle constraint:\n" + out);
+        var how = ((List<Map<String,Object>>) result.get("changes")).stream().map(c -> c.get("how")).toList();
+        ok(how.containsAll(List.of("PROJECT_PROPERTY", "DECLARED_VERSION", "CONSTRAINT_ADDED")), "change kinds: " + how);
+        ProjectPatcherTests.gitApply(input, (String) result.get("patch"), files);
+    }
+
+    private static void plainJava() {
+        String script = "plugins { id 'java' }\ndependencies {\n  implementation 'com.google.guava:guava:29.0-jre'\n  constraints {\n    implementation 'org.slf4j:slf4j-api:1.7.36'\n  }\n}\n";
+        var out = patched(ProjectPatcher.patch(List.of(new PomFile("build.gradle", script)), OverrideSnippetsTests.sample(), "compatible")).get("build.gradle");
+        ok(out.contains("  constraints {\n    implementation 'org.slf4j:slf4j-api:1.7.36'\n    implementation('ch.qos.logback:logback-core:1.2.13')"),
+                "an existing constraints block is reused:\n" + out);
+        ok(out.indexOf("constraints {") == out.lastIndexOf("constraints {"), "no second constraints block");
+    }
+
+    private static void identityAndDispatch() {
+        String script = "plugins { id 'java' }\ndependencies {\n  implementation 'com.google.guava:guava:29.0-jre'\n}\n";
+        var other = ProjectPatcher.patch(List.of(new PomFile("build.gradle", script), new PomFile("settings.gradle", "rootProject.name = 'billing'\n")),
+                OverrideSnippetsTests.sample(), "compatible");
+        ok(Boolean.FALSE.equals(other.get("projectMatch")) && other.get("notes").toString().contains("« overrides »"),
+                "another project is named: " + other.get("notes"));
+        var mixed = ProjectPatcher.patch(List.of(new PomFile("pom.xml", ProjectPatcherTests.ROOT), new PomFile("build.gradle", script)),
+                OverrideSnippetsTests.sample(), "compatible");
+        ok("maven".equals(mixed.get("buildSystem")), "a root pom.xml makes it a Maven build");
+        var central = ProjectPatcher.patch(List.of(new PomFile("build.gradle", "subprojects {\n  apply plugin: 'java'\n}\n"),
+                new PomFile("buildSrc/build.gradle", "plugins { id 'groovy-gradle-plugin' }\n"), new PomFile("lib/build.gradle", script),
+                new PomFile("settings.gradle", "rootProject.name = 'overrides'\ninclude 'lib'\n")), OverrideSnippetsTests.sample(), "compatible");
+        var files = patched(central);
+        ok(files.keySet().equals(java.util.Set.of("lib/build.gradle")), "buildSrc and the root are left alone: " + files.keySet());
+        ok(central.get("notes").toString().contains("buildSrc/build.gradle") && central.get("notes").toString().contains("subprojects/allprojects"),
+                "convention plugins and centralised configuration are flagged: " + central.get("notes"));
+    }
+
+    private static void rejected(List<PomFile> files, String expected) {
+        try {
+            ProjectPatcher.patch(files, OverrideSnippetsTests.sample(), "compatible");
+            throw new AssertionError("accepted: " + files);
+        } catch (IllegalArgumentException ex) {
+            ok(ex.getMessage().contains(expected), "message « " + ex.getMessage() + " » should contain « " + expected + " »");
+        }
+    }
+
+    private static void safety() {
+        rejected(List.of(new PomFile("gradle/wrapper/gradle-wrapper.properties", "distributionUrl=x\n")), "Seuls les fichiers de build Maven ou Gradle");
+        rejected(List.of(new PomFile("../build.gradle", "x")), "Chemin refusé");
+        rejected(List.of(new PomFile("gradle.properties", "x=1\n")), "Aucun pom.xml ni script Gradle");
+        rejected(List.of(new PomFile("build.gradle", "plugins { id 'java' }\ndependencies {\n  implementation 'com.google.guava:guava:29.0-jre'\n")),
+                "non équilibrées");
+        ok(ProjectPatcher.isBuildFile("gradle/libs.versions.toml") && ProjectPatcher.isBuildFile("app/build.gradle.kts")
+                && !ProjectPatcher.isBuildFile("libs.versions.toml") && !ProjectPatcher.isBuildFile("app/build.gradle.bak"), "build file names");
+        ok(GradlePatcher.wellFormed("a { b(\"}\") /* { */ }") && !GradlePatcher.wellFormed("a { b("), "braces in strings and comments ignored");
+    }
+
+    public static void main(String[] args) throws Exception {
+        kotlinMultiProject();
+        groovyCrlf();
+        plainJava();
+        identityAndDispatch();
+        safety();
+        System.out.println("PASS: Gradle projects patched in the catalog, properties, scripts and constraints, CRLF, git apply, second pass stable");
+    }
+}

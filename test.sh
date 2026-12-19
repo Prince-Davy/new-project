@@ -13,6 +13,7 @@ java -ea -cp build/classes:build/test-classes com.legacyguard.OverrideSnippetsTe
 java -ea -cp build/classes:build/test-classes com.legacyguard.TargetVerifierTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.PomPatcherTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.ProjectPatcherTests
+java -ea -cp build/classes:build/test-classes com.legacyguard.GradlePatcherTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.GitHubPullRequestTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.IncomingDependenciesTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.MavenEvidenceTests

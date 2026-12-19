@@ -171,6 +171,40 @@ public final class GitHubPullRequestTests {
         }
     }
 
+    /** A Gradle repository: scripts, properties and catalog read and patched; wrapper and build output never touched. */
+    @SuppressWarnings("unchecked")
+    private static void gradleRepository() throws Exception {
+        try (FakeGitHub fake = new FakeGitHub()) {
+            fake.files.clear();
+            fake.modes.clear();
+            for (PomFile f : GradlePatcherTests.kotlinProject()) fake.files.put(f.path(), f.text());
+            fake.files.put("gradle/wrapper/gradle-wrapper.properties", "distributionUrl=https\\://services.gradle.org/distributions/gradle-8.14-bin.zip\n");
+            fake.files.put("core/build/tmp/build.gradle.kts", GradlePatcherTests.CORE);
+            fake.files.put("README.md", "# Shop");
+            var scan = named("overrides");
+            var result = new GitHubPullRequest(fake.api()).open(scan, new GitHubPullRequest.Request("acme/erp", "", "compatible", TOKEN, true));
+            ok("CREATED".equals(result.get("status")) && "gradle".equals(result.get("buildSystem")), "Gradle pull request created: " + result);
+            ok(Integer.valueOf(6).equals(((Number) result.get("pomFiles")).intValue()), "six build files read, wrapper and build output left out: " + result);
+            Map<String,Object> written = new LinkedHashMap<>();
+            for (Object raw : (List<Object>) fake.postedTree.get("tree")) { var t = Json.object(raw); written.put(Json.string(t.get("path")), t.get("content")); }
+            var expected = ProjectPatcher.patch(GradlePatcherTests.kotlinProject(), scan, "compatible");
+            Map<String,Object> expectedFiles = new LinkedHashMap<>();
+            for (Object raw : (List<Object>) expected.get("files")) {
+                var f = Json.object(raw);
+                if (Boolean.TRUE.equals(f.get("changed"))) expectedFiles.put(Json.string(f.get("path")), f.get("patchedPom"));
+            }
+            ok(written.equals(expectedFiles), "written files: " + written.keySet() + " expected " + expectedFiles.keySet());
+            ok(Json.string(fake.postedCommit.get("message")).contains("3 fichier(s) de build modifié(s)"), "commit message: " + fake.postedCommit.get("message"));
+            String body = Json.string(fake.postedPull.get("body"));
+            ok(body.contains("3 fichier(s) Gradle") && body.contains("`./gradlew build`") && body.contains("| catalogue de versions |"),
+                    "Gradle wording in the description:\n" + body);
+
+            var other = refused(() -> new GitHubPullRequest(fake.api()).open(named("billing"),
+                    new GitHubPullRequest.Request("acme/erp", "", "compatible", TOKEN, true)));
+            ok(other.getMessage().contains("aucun projet Gradle de ce nom"), "another Gradle project is refused: " + other.getMessage());
+        }
+    }
+
     private static void nothingToDo() throws Exception {
         try (FakeGitHub fake = new FakeGitHub()) {
             fake.files.clear();
@@ -275,6 +309,7 @@ public final class GitHubPullRequestTests {
     }
 
     public static void main(String[] args) throws Exception {
+        gradleRepository();
         creates();
         nothingToDo();
         refusals();

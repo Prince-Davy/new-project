@@ -1,0 +1,12 @@
+[versions]
+springBoot = "3.0.0"
+dependencyManagement = "1.1.0"
+commonsText = "1.9"
+
+[libraries]
+commons-text = { module = "org.apache.commons:commons-text", version.ref = "commonsText" }
+guava = "com.google.guava:guava:31.0-jre"
+
+[plugins]
+spring-boot = { id = "org.springframework.boot", version.ref = "springBoot" }
+dependency-management = { id = "io.spring.dependency-management", version.ref = "dependencyManagement" }

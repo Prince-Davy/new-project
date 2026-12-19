@@ -1,0 +1,17 @@
+plugins {
+  id 'java'
+  id 'org.springframework.boot' version '3.1.0'
+  id 'io.spring.dependency-management' version '1.1.0'
+  id 'org.cyclonedx.bom' version '1.8.2'
+}
+group = 'com.example'; version = '1.0.0'
+java { sourceCompatibility = '17' }
+repositories { mavenCentral() }
+dependencies {
+  implementation 'org.springframework.boot:spring-boot-starter-web'
+  implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+  implementation 'org.springframework.boot:spring-boot-starter-actuator'
+  runtimeOnly 'com.mysql:mysql-connector-j'
+  implementation 'org.apache.commons:commons-text:1.10.0'
+}
+cyclonedxBom { includeConfigs = ["runtimeClasspath"]; outputFormat = "json"; outputName = "bom" }
