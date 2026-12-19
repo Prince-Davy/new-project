@@ -91,6 +91,29 @@ public final class ProjectPatcher {
     }
 
     /** Mode "compatible" or "extended" (see {@link OverrideSnippets}). */
+    /** Result when the analysis leaves nothing to fix: every file unchanged, an empty patch and the reason. */
+    private static Map<String,Object> nothingToFix(List<PomFile> files, Scan scan, String buildSystem) {
+        Map<String,Object> out = new LinkedHashMap<>();
+        out.put("buildSystem", buildSystem);
+        out.put("mode", "");
+        out.put("files", files.stream().map(f -> (Object) Map.of("path", f.path(), "changed", false)).toList());
+        out.put("patch", "");
+        out.put("changes", List.of());
+        out.put("notes", List.of(scan.vulnerabilities().isEmpty()
+                ? "Aucune faille connue dans les " + scan.components().size() + " dépendances analysées : rien à corriger."
+                : "Aucune version corrigée publiée ne s'applique aux " + scan.vulnerabilities().size() + " avis restants : rien à modifier automatiquement (voir le rapport)."));
+        out.put("modules", List.of());
+        out.put("javaVersion", "");
+        out.put("predictedAdvisoriesAfter", distinct(scan));
+        out.put("distinctAdvisories", distinct(scan));
+        out.put("nothingToFix", true);
+        return out;
+    }
+
+    private static long distinct(Scan scan) {
+        return scan.vulnerabilities().stream().map(v -> v.id()).distinct().count();
+    }
+
     /** A Maven or Gradle build file this engine reads (path relative to the project root, '/' separators). */
     static boolean isBuildFile(String path) {
         return path.equals("pom.xml") || path.endsWith("/pom.xml") || GradlePatcher.isGradleFile(path);
@@ -111,6 +134,13 @@ public final class ProjectPatcher {
         List<PomFile> gradle = normalized.stream().filter(f -> GradlePatcher.isGradleFile(f.path())).toList();
         boolean gradleBuild = gradle.stream().anyMatch(f -> f.path().endsWith("build.gradle") || f.path().endsWith("build.gradle.kts")
                 || f.path().endsWith("settings.gradle") || f.path().endsWith("settings.gradle.kts"));
+        // Nothing to fix (no known advisory, or none with a fixed version): an empty result, not an error.
+        var available = OverrideSnippets.forScan(scan);
+        if (!Boolean.TRUE.equals(available.get("available"))) {
+            if (!"CHECKED".equals(scan.status()) && !"PARTIAL".equals(scan.status()))
+                throw new IllegalArgumentException("Analyse non vérifiée en ligne : relancez l'analyse avec --online (OSV) avant de corriger le projet");
+            return nothingToFix(normalized, scan, !rootPom && gradleBuild ? "gradle" : "maven");
+        }
         if (!rootPom && gradleBuild) return GradlePatcher.patch(gradle, scan, mode);
         List<PomFile> poms = normalized.stream().filter(f -> f.path().equals("pom.xml") || f.path().endsWith("/pom.xml")).toList();
         if (poms.isEmpty()) throw new IllegalArgumentException("Aucun pom.xml ni script Gradle (build.gradle, build.gradle.kts) fourni");

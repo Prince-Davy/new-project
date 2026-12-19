@@ -11,6 +11,9 @@ cd "$WORK/run"
 J=(java -Duser.home="$HOMEDIR" -jar "$JAR")
 [[ "$("${J[@]}" --version)" == "LegacyGuard 0.0.0-smoke" ]] || { echo "JAR: version"; exit 1; }
 "${J[@]}" --scan "$OLDPWD/samples/demo-sbom.json" | grep -q '"components"' || { echo "JAR: offline scan"; exit 1; }
+# --scan PROJECT_DIR finds the SBOM the build wrote (Spring Boot: build/reports/cyclonedx/application.cdx.json).
+mkdir -p "$WORK/proj/build/reports/cyclonedx" && cp "$OLDPWD/samples/demo-sbom.json" "$WORK/proj/build/reports/cyclonedx/application.cdx.json"
+(cd "$WORK/proj" && "${J[@]}" --scan . 2>/dev/null) | grep -q '"components"' || { echo "JAR: --scan PROJECT_DIR"; exit 1; }
 # A missing SBOM is a readable error with the commands that generate one, exit code 1, no Java stack trace.
 set +e; missing="$("${J[@]}" --scan build/reports/bom.json --online 2>&1)"; code=$?; set -e
 [[ $code == 1 && "$missing" == *"fichier ou dossier introuvable"* && "$missing" == *"cyclonedxBom"* && "$missing" != *"Exception in thread"* ]] \
