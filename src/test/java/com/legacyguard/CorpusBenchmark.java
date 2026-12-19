@@ -35,7 +35,8 @@ public final class CorpusBenchmark {
             "R10 Déterminisme : deux analyses donnent les mêmes cibles",
             "R12 Blocs prêts à copier : pas de montée majeure ni de module Spring Boot, versions publiées, XML Maven valide",
             "R13 Chaque version proposée (cible, bloc) a elle-même été contrôlée sur OSV",
-            "R14 pom.xml corrigé : XML valide, ni rétrogradation ni montée majeure, section <build> intacte");
+            "R14 pom.xml corrigé : XML valide, ni rétrogradation ni montée majeure, section <build> intacte",
+            "R15 Projet multi-modules : chaque version déclarée dans un module atteint la cible du bloc, <build> intact partout");
 
     private static String line3(String v) {
         return MavenVersion.segment(v, 0) + "." + MavenVersion.segment(v, 1) + "." + MavenVersion.segment(v, 2);
@@ -67,6 +68,56 @@ public final class CorpusBenchmark {
     static Result check(String project, String sbom, ScanEngine engine) { return check(project, sbom, null, engine); }
 
     static Result check(String project, String sbom, String pom, ScanEngine engine) {
+        return check(project, sbom, pom, List.of(), engine);
+    }
+
+    /** R15: the whole multi-module project is patched; no module may keep a version below the block's target. */
+    private static void checkProject(Scan scan, List<ProjectPatcher.PomFile> files, List<String> violations, List<String> notes) {
+        for (String mode : List.of("compatible", "extended")) {
+            try {
+                var result = ProjectPatcher.patch(files, scan, mode);
+                List<ProjectPatcher.PomFile> after = new ArrayList<>();
+                int changed = 0;
+                for (ProjectPatcher.PomFile f : files) {
+                    var out = Json.arrayOrEmpty(result.get("files")).stream().map(Json::object)
+                            .filter(x -> f.path().equals(Json.string(x.get("path")))).findFirst().orElseThrow();
+                    String text = Boolean.TRUE.equals(out.get("changed")) ? Json.string(out.get("patchedPom")) : f.text();
+                    if (Boolean.TRUE.equals(out.get("changed"))) changed++;
+                    var factory = javax.xml.parsers.DocumentBuilderFactory.newInstance();
+                    factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+                    factory.newDocumentBuilder().parse(new java.io.ByteArrayInputStream(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+                    var before = PomModel.parse(f.text()); var patched = PomModel.parse(text);
+                    String b1 = before.first("project/build").map(e -> f.text().substring(e.start(), e.end())).orElse("");
+                    String b2 = patched.first("project/build").map(e -> text.substring(e.start(), e.end())).orElse("");
+                    if (!b1.equals(b2)) violations.add("R15 <build> modifié dans " + f.path() + " (" + mode + ")");
+                    after.add(new ProjectPatcher.PomFile(f.path(), text));
+                }
+                var block = Json.objectOrEmpty(OverrideSnippets.forScan(scan).get(mode));
+                var declared = ProjectPatcher.declaredVersions(after);
+                for (Object raw : Json.arrayOrEmpty(block.get("entries"))) {
+                    var e = Json.object(raw);
+                    String to = Json.string(e.get("to"));
+                    for (String where : declared.getOrDefault(Json.string(e.get("coordinate")), List.of())) {
+                        String version = where.substring(where.lastIndexOf(": ") + 2);
+                        if (version.startsWith("${")) continue;
+                        if (MavenVersion.compare(version, to) < 0)
+                            violations.add("R15 " + where + " reste sous la cible " + to + " de " + e.get("coordinate") + " (" + mode + ")");
+                    }
+                }
+                for (Object raw : Json.arrayOrEmpty(result.get("changes"))) {
+                    var c = Json.object(raw);
+                    String from = Json.string(c.get("from")), to = Json.string(c.get("to"));
+                    if (!from.isBlank() && MavenVersion.compare(to, from) < 0) violations.add("R15 rétrogradation (" + mode + ") : " + c);
+                }
+                if ("compatible".equals(mode)) notes.add("projet multi-modules : " + files.size() + " pom.xml, " + changed + " modifié(s), "
+                        + Json.arrayOrEmpty(result.get("changes")).size() + " modification(s)");
+            } catch (Exception ex) {
+                violations.add("R15 correction du projet impossible (" + mode + ") : " + ex.getMessage());
+            }
+        }
+    }
+
+    static Result check(String project, String sbom, String pom, List<ProjectPatcher.PomFile> projectFiles, ScanEngine engine) {
         List<String> violations = new ArrayList<>(), notes = new ArrayList<>();
         long start = System.nanoTime();
         Scan scan = engine.scan(sbom, true);
@@ -211,6 +262,8 @@ public final class CorpusBenchmark {
             }
         }
 
+        if (!projectFiles.isEmpty() && Boolean.TRUE.equals(overrides.get("available"))) checkProject(scan, projectFiles, violations, notes);
+
         if (complete) {
             var first = fingerprint(scan);
             Scan again = engine.scan(sbom, true);
@@ -244,7 +297,9 @@ public final class CorpusBenchmark {
         for (Path file : files) {
             String project = file.getFileName().toString().replace(".cdx.json", "");
             Path pomFile = dir.resolveSibling("poms").resolve(project + ".pom.xml");
-            results.add(check(project, Files.readString(file), Files.isRegularFile(pomFile) ? Files.readString(pomFile) : null, engine));
+            Path projectDir = dir.resolveSibling("projects").resolve(project);
+            results.add(check(project, Files.readString(file), Files.isRegularFile(pomFile) ? Files.readString(pomFile) : null,
+                    Files.isDirectory(projectDir) ? Main.projectPoms(projectDir) : List.of(), engine));
             System.err.println("… " + project + " analysé");
         }
         StringBuilder md = new StringBuilder("# Corpus de référence LegacyGuard\n\n");

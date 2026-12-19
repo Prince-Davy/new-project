@@ -19,6 +19,8 @@ import java.util.concurrent.Executors;
 /** Loopback-only HTTP service: deliberately unsuitable for public internet exposure. */
 public final class ApiServer implements AutoCloseable {
     private static final int MAX_SBOM_BYTES = 2 * 1024 * 1024;
+    /** Every pom.xml of a project, JSON-encoded (escaping included). */
+    private static final int MAX_PROJECT_BYTES = 24 * 1024 * 1024;
     private final HttpServer server;
     private final ScanStore store;
     private final MavenEvidenceStore mavenEvidenceStore;
@@ -86,7 +88,8 @@ public final class ApiServer implements AutoCloseable {
                 LocalAccess.Session signed=localAccess.current(exchange);
                 if (signed==null) { error(exchange,401,"Authentication required"); return; }
                 LocalAccess.Role required="GET".equals(method) ? LocalAccess.Role.VIEWER
-                        : (path.equals("/api/v1/evidence-review") || path.endsWith("/verify-candidate") || path.endsWith("/pom-patch"))
+                        : (path.equals("/api/v1/evidence-review") || path.endsWith("/verify-candidate") || path.endsWith("/pom-patch")
+                                || path.endsWith("/project-patch"))
                             ? LocalAccess.Role.REVIEWER : LocalAccess.Role.ADMIN;
                 if (!signed.role().allows(required)) { error(exchange,403,"Insufficient local role"); return; }
                 if (!"GET".equals(method) && (!LocalAccess.sameOrigin(exchange,port()) || !LocalAccess.csrf(exchange,signed))) {
@@ -222,6 +225,31 @@ public final class ApiServer implements AutoCloseable {
                         json(exchange, 200, PomPatcher.patch(new String(bytes, StandardCharsets.UTF_8), found.get(), mode));
                     } catch (IllegalArgumentException | IllegalStateException ex) {
                         error(exchange, 400, ex.getMessage());
+                    }
+                    return;
+                }
+                // Every pom.xml of a multi-module project, {"files":[{"path","content"}]}: patched in memory, never stored.
+                if (parts.length == 6 && "project-patch".equals(parts[5]) && method.equals("POST")) {
+                    var found = store.find(id);
+                    if (found.isEmpty()) { error(exchange, 404, "Scan not found"); return; }
+                    String type = String.valueOf(exchange.getRequestHeaders().getFirst("Content-Type")).toLowerCase();
+                    if (!type.startsWith("application/json")) { error(exchange, 415, "Content-Type must be application/json"); return; }
+                    byte[] bytes;
+                    try (InputStream input = exchange.getRequestBody()) { bytes = input.readNBytes(MAX_PROJECT_BYTES + 1); }
+                    if (bytes.length > MAX_PROJECT_BYTES) { error(exchange, 413, "Project exceeds the size limit"); return; }
+                    String query = String.valueOf(exchange.getRequestURI().getRawQuery());
+                    String mode = query.contains("mode=extended") ? "extended" : "compatible";
+                    try {
+                        var body = Json.object(Json.parse(new String(bytes, StandardCharsets.UTF_8)));
+                        List<ProjectPatcher.PomFile> files = new java.util.ArrayList<>();
+                        for (Object raw : Json.array(body.get("files"))) {
+                            var f = Json.object(raw);
+                            files.add(new ProjectPatcher.PomFile(Json.string(f.get("path")), Json.string(f.get("content"))));
+                            if (files.size() > ProjectPatcher.MAX_FILES) break;
+                        }
+                        json(exchange, 200, ProjectPatcher.patch(files, found.get(), mode));
+                    } catch (IllegalArgumentException | IllegalStateException | ClassCastException ex) {
+                        error(exchange, 400, ex.getMessage() == null ? "Requête invalide" : ex.getMessage());
                     }
                     return;
                 }

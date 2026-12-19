@@ -325,33 +325,63 @@ function overridesPanel(o) {
       <h6>Gradle</h6>${code(key + '-gradle', b.gradle)}${code(key + '-gradle-props', b.gradleProperties)}
       ${beyond ? `<h6>Non inclus dans ce bloc</h6><ul class="beyond-list">${beyond}</ul>` : ''}</details>`;
   };
-  const pomForm = `<div class="pom-patch"><h6>Corriger directement votre pom.xml</h6>
-      <p class="vuln-hint">Importez le pom.xml du projet : chaque version est modifiée là où elle est écrite (parent Spring Boot, propriété, dépendance, dependencyManagement), le reste du fichier est conservé. Le fichier est traité en mémoire, jamais enregistré.</p>
-      <input type="file" class="pom-file" accept=".xml,application/xml,text/xml" aria-label="pom.xml du projet">
-      <button type="button" class="pom-patch-run" data-mode="compatible">Corriger avec le bloc compatible</button>
-      <button type="button" class="pom-patch-run" data-mode="extended">Corriger avec le bloc étendu</button>
+  const pomForm = `<div class="pom-patch"><h6>Corriger directement votre projet Maven</h6>
+      <p class="vuln-hint">Importez le dossier du projet (tous ses pom.xml, modules compris) ou un seul pom.xml : chaque version est modifiée dans le fichier qui la gouverne (parent Spring Boot, propriété, dépendance, dependencyManagement), le reste est conservé. Les fichiers sont traités en mémoire, jamais enregistrés.</p>
+      <label class="pom-input">Dossier du projet <input type="file" class="pom-dir" webkitdirectory multiple aria-label="Dossier du projet Maven"></label>
+      <label class="pom-input">ou un pom.xml <input type="file" class="pom-file" accept=".xml,application/xml,text/xml" aria-label="pom.xml du projet"></label>
+      <div class="pom-actions"><button type="button" class="pom-patch-run" data-mode="compatible">Corriger avec le bloc compatible</button>
+      <button type="button" class="pom-patch-run" data-mode="extended">Corriger avec le bloc étendu</button></div>
       <div class="pom-patch-result" role="status" aria-live="polite"></div></div>`;
   return `<section class="override-plan" aria-label="Correctifs prêts à copier"><h5>Correctifs prêts à copier</h5>${pomForm}
     <p class="vuln-hint">Estimation fondée sur les avis OSV des versions installées et des versions cibles (contrôlées pendant l'analyse). Seules les nouvelles dépendances transitives qu'apporteront ces versions ne sont visibles qu'en relançant l'analyse. Après application : compiler, tester et relancer l'analyse.</p>
     ${block(o.compatible, 'ov-compatible', 'Bloc compatible avec la pile actuelle (recommandé)', true)}
     ${block(o.extended, 'ov-extended', 'Bloc étendu, à tester', false)}</section>`;
 }
-// Result of /pom-patch: changes, notes, coloured diff, download and copy of the patched pom.xml.
-function pomPatchResult(r) {
-  const how = {PARENT:'parent Spring Boot', BOOT_PROPERTY:'propriété Spring Boot', PROJECT_PROPERTY:'propriété du projet',
-    DECLARED_VERSION:'version déclarée', DEPENDENCY_MANAGEMENT_ADDED:'ajout dependencyManagement'};
-  const changes = (Array.isArray(r.changes) ? r.changes : []).map(c =>
-    `<tr><td>${escapeHtml(c.coordinate)}</td><td>${escapeHtml(c.from)} → <strong>${escapeHtml(c.to)}</strong></td><td>${escapeHtml(how[c.how] || c.how)}</td><td><small>${escapeHtml(c.where)}</small></td></tr>`).join('');
-  const notes = (Array.isArray(r.notes) ? r.notes : []).map(n => `<li>${escapeHtml(n)}</li>`).join('');
-  const diff = String(r.diff || '').split('\n').map(line => {
-    const kind = line.startsWith('+') && !line.startsWith('+++') ? 'diff-add' : line.startsWith('-') && !line.startsWith('---') ? 'diff-del' : line.startsWith('@@') ? 'diff-hunk' : '';
+const POM_SKIPPED_DIRS = new Set(['target', 'build', 'node_modules', '.git', '.idea', '.mvn', 'out', '.gradle']);
+// pom.xml files of an imported folder, with paths relative to the project root (its top folder removed).
+function projectPomEntries(files) {
+  const out = [];
+  for (const f of files) {
+    const parts = String(f.webkitRelativePath || f.name).split('/').filter(Boolean);
+    if (parts.length > 1) parts.shift();
+    if (parts[parts.length - 1] !== 'pom.xml' || parts.slice(0, -1).some(p => POM_SKIPPED_DIRS.has(p))) continue;
+    out.push({path: parts.join('/'), file: f});
+  }
+  return out.sort((a, b) => a.path.split('/').length - b.path.split('/').length || a.path.localeCompare(b.path));
+}
+function diffHtml(text) {
+  return String(text || '').split('\n').map(line => {
+    const kind = line.startsWith('+') && !line.startsWith('+++') ? 'diff-add' : line.startsWith('-') && !line.startsWith('---') ? 'diff-del'
+      : line.startsWith('@@') ? 'diff-hunk' : line.startsWith('diff --git') ? 'diff-file' : '';
     return `<span class="${kind}">${escapeHtml(line)}</span>`;
   }).join('\n');
-  return `<p><strong>${(Array.isArray(r.changes) ? r.changes.length : 0)} modification(s)</strong> · estimation après application : <strong>${Number(r.predictedAdvisoriesAfter) || 0} avis</strong>${r.javaVersion ? ' · Java ' + escapeHtml(r.javaVersion) + ' détecté' : ''}</p>
+}
+// Result of /project-patch: modules, changes per file, notes, per-file diffs, combined git patch.
+function projectPatchResult(r) {
+  const how = {PARENT:'parent Spring Boot', BOOT_PROPERTY:'propriété Spring Boot', PROJECT_PROPERTY:'propriété du projet',
+    INHERITED_PROPERTY:'propriété héritée redéfinie', DECLARED_VERSION:'version déclarée', DEPENDENCY_MANAGEMENT_ADDED:'ajout dependencyManagement'};
+  const list = v => Array.isArray(v) ? v : [];
+  const files = list(r.files), changed = files.filter(f => f.changed), modules = list(r.modules);
+  const changes = list(r.changes).map(c =>
+    `<tr><td><code>${escapeHtml(c.file)}</code></td><td>${escapeHtml(c.coordinate)}</td><td>${escapeHtml(c.from)} → <strong>${escapeHtml(c.to)}</strong></td><td>${escapeHtml(how[c.how] || c.how)}</td><td><small>${escapeHtml(c.where)}</small></td></tr>`).join('');
+  const notes = list(r.notes).map(n => `<li>${escapeHtml(n)}</li>`).join('');
+  const tree = modules.map(m => `<li><code>${escapeHtml(m.path)}</code> · ${escapeHtml(m.coordinate)} · parent ${m.localParent ? `<code>${escapeHtml(m.parent)}</code>` : escapeHtml(m.parent || 'aucun')}${m.springBoot ? ' · Spring Boot' : ''}</li>`).join('');
+  const perFile = changed.map((f, i) => `<details class="pom-file-diff"><summary><code>${escapeHtml(f.path)}</code></summary>
+      <button type="button" class="pom-download-file" data-index="${i}">Télécharger ce pom.xml</button>
+      <pre class="pom-diff"><code>${diffHtml(f.diff)}</code></pre></details>`).join('');
+  const summary = `<strong>${changed.length} fichier(s) modifié(s)</strong> sur ${files.length} · ${list(r.changes).length} modification(s) · estimation après application : <strong>${Number(r.predictedAdvisoriesAfter) || 0} avis distincts</strong>${r.distinctAdvisories ? ' sur ' + (Number(r.distinctAdvisories) || 0) : ''}${r.javaVersion ? ' · Java ' + escapeHtml(r.javaVersion) + ' détecté' : ''}`;
+  return `<p>${summary}</p>
     ${notes ? `<ul class="beyond-list">${notes}</ul>` : ''}
-    <div class="graph-table-wrap"><table class="graph-table"><thead><tr><th>Dépendance</th><th>Version</th><th>Modifiée via</th><th>Où</th></tr></thead><tbody>${changes}</tbody></table></div>
-    <div class="snippet"><button type="button" class="pom-download">Télécharger le pom.xml corrigé</button> <button type="button" class="copy-snippet" data-copy="pom-patched-text">Copier</button>
-    <pre class="pom-diff"><code>${diff}</code></pre><pre hidden><code id="pom-patched-text">${escapeHtml(r.patchedPom || '')}</code></pre></div>`;
+    ${modules.length > 1 ? `<details class="pom-modules"><summary>${modules.length} pom.xml lus (parents et modules)</summary><ul>${tree}</ul></details>` : ''}
+    <div class="graph-table-wrap"><table class="graph-table"><thead><tr><th>Fichier</th><th>Dépendance</th><th>Version</th><th>Modifiée via</th><th>Où</th></tr></thead><tbody>${changes}</tbody></table></div>
+    ${changed.length ? `<div class="snippet"><button type="button" class="pom-download-patch">Télécharger le patch (git apply)</button> <button type="button" class="pom-copy-patch">Copier le patch</button>
+    <p class="vuln-hint">À la racine du projet : <code>git apply legacyguard.patch</code></p>${perFile}</div>` : '<p>Aucune modification nécessaire : les versions sont déjà au niveau du bloc.</p>'}`;
+}
+function downloadText(name, text, type) {
+  const url = URL.createObjectURL(new Blob([text], {type}));
+  const link = document.createElement('a');
+  link.href = url; link.download = name; link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 function pilotTopActions(s) {
   const values = [];
@@ -501,25 +531,31 @@ function renderDetail(s) {
     button.addEventListener('click', async () => {
       const box = button.closest('.pom-patch');
       const output = box.querySelector('.pom-patch-result');
-      const file = box.querySelector('.pom-file').files[0];
-      if (!file) { output.textContent = 'Choisissez d’abord le pom.xml du projet.'; return; }
-      if (file.size > 2 * 1024 * 1024) { output.textContent = 'pom.xml trop volumineux (2 Mo maximum).'; return; }
-      output.textContent = 'Correction en cours…';
+      const folder = projectPomEntries(box.querySelector('.pom-dir').files || []);
+      const single = box.querySelector('.pom-file').files[0];
+      const entries = folder.length ? folder : single ? [{path: 'pom.xml', file: single}] : [];
+      if (!entries.length) { output.textContent = 'Choisissez d’abord le dossier du projet ou son pom.xml.'; return; }
+      if (entries.length > 300) { output.textContent = 'Trop de pom.xml (300 maximum).'; return; }
+      if (entries.some(e => e.file.size > 2 * 1024 * 1024)) { output.textContent = 'Un pom.xml dépasse 2 Mo.'; return; }
+      if (entries.reduce((n, e) => n + e.file.size, 0) > 16 * 1024 * 1024) { output.textContent = 'Projet trop volumineux (16 Mo de pom.xml maximum).'; return; }
+      output.textContent = `Correction en cours (${entries.length} pom.xml)…`;
       try {
-        const result = await request(`${api}/${encodeURIComponent(s.id)}/pom-patch?mode=${encodeURIComponent(button.dataset.mode)}`,
-          {method: 'POST', headers: {'Content-Type': 'application/xml'}, body: await file.text()});
-        output.innerHTML = pomPatchResult(result);
-        output.querySelector('.pom-download')?.addEventListener('click', () => {
-          const url = URL.createObjectURL(new Blob([result.patchedPom], {type: 'application/xml'}));
-          const link = document.createElement('a');
-          link.href = url; link.download = 'pom.xml'; link.click();
-          setTimeout(() => URL.revokeObjectURL(url), 1000);
-        });
-        output.querySelectorAll('.copy-snippet').forEach(copy => copy.addEventListener('click', async () => {
-          try { await navigator.clipboard.writeText(result.patchedPom); copy.textContent = 'Copié'; }
-          catch { copy.textContent = 'Copie impossible'; }
-          setTimeout(() => { copy.textContent = 'Copier'; }, 2000);
+        const files = await Promise.all(entries.map(async e => ({path: e.path, content: await e.file.text()})));
+        const result = await request(`${api}/${encodeURIComponent(s.id)}/project-patch?mode=${encodeURIComponent(button.dataset.mode)}`,
+          {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({files})});
+        output.innerHTML = projectPatchResult(result);
+        const changed = (Array.isArray(result.files) ? result.files : []).filter(f => f.changed);
+        output.querySelector('.pom-download-patch')?.addEventListener('click', () => downloadText('legacyguard.patch', result.patch, 'text/x-diff'));
+        output.querySelectorAll('.pom-download-file').forEach(b => b.addEventListener('click', () => {
+          const f = changed[Number(b.dataset.index)];
+          if (f) downloadText(f.path === 'pom.xml' ? 'pom.xml' : f.path.replace(/\/pom\.xml$/, '').replace(/\//g, '-') + '-pom.xml', f.patchedPom, 'application/xml');
         }));
+        output.querySelector('.pom-copy-patch')?.addEventListener('click', async event => {
+          const copy = event.currentTarget;
+          try { await navigator.clipboard.writeText(result.patch); copy.textContent = 'Copié'; }
+          catch { copy.textContent = 'Copie impossible'; }
+          setTimeout(() => { copy.textContent = 'Copier le patch'; }, 2000);
+        });
       } catch (error) {
         output.textContent = error.message;
       }

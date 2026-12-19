@@ -221,3 +221,8 @@ button:disabled{opacity:.5;cursor:not-allowed!important}
 tr.boot-highlight td{background:rgba(124,92,255,.12)}
 .vuln-meta.epss-high{color:#ffcf8a}
 .kev-badge{display:inline-block;margin-left:7px;padding:4px 8px;border:1px solid #d69458;border-radius:20px;background:#47281b;color:#ffddb1;font-weight:700;font-size:11px;vertical-align:middle}
+.pom-input{display:inline-block;margin:6px 14px 0 0;font-size:.9em}
+.pom-actions{margin-top:4px}
+.pom-file-diff{margin:8px 0}
+.pom-file-diff summary,.pom-modules summary{cursor:pointer}
+.pom-diff .diff-file{color:#e8c46c;font-weight:600}
