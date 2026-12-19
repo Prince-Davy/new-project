@@ -35,6 +35,9 @@ public final class SpringBootPlan {
             return Map.of("available", false);
         Set<String> allIds = new LinkedHashSet<>();
         for (Group g : groups.values()) g.active().forEach(v -> allIds.add(v.id()));
+        // Advisories found on probed target versions also count once a Boot line brings those versions.
+        Map<String, List<Vulnerability>> known = new LinkedHashMap<>();
+        for (var e : groups.entrySet()) known.put(e.getKey(), RemediationPlanner.known(scan, e.getValue().component(), e.getValue().active()));
 
         String current = evidence.currentVersion();
         List<Map<String,Object>> options = new ArrayList<>();
@@ -42,20 +45,34 @@ public final class SpringBootPlan {
             Set<String> remaining = new LinkedHashSet<>(), remainingManaged = new LinkedHashSet<>();
             Map<String, List<String>> remainingByComponent = new TreeMap<>();
             List<String> outside = new ArrayList<>();
-            for (Group g : groups.values()) {
+            for (var ge : groups.entrySet()) {
+                Group g = ge.getValue();
                 String managed = option.managed().get(g.component());
                 String effective = managed == null || MavenVersion.compare(managed, g.version()) < 0 ? g.version() : managed;
-                List<String> left = RemediationPlanner.stillAffecting(effective, g.active());
+                List<String> left = RemediationPlanner.stillAffecting(effective, known.get(ge.getKey()));
                 remaining.addAll(left);
                 if (managed != null) remainingManaged.addAll(left);
                 else outside.add(g.component() + "@" + g.version());
                 if (!left.isEmpty()) remainingByComponent.put(g.component() + " " + effective, left);
             }
+            // Artifacts not vulnerable today that this line would move to a version with known advisories.
+            Set<String> covered = new java.util.HashSet<>();
+            for (Group g : groups.values()) covered.add(g.component() + "@" + g.version());
+            for (var c : scan.components()) {
+                String coordinate = c.group() + ":" + c.name();
+                String managed = option.managed().get(coordinate);
+                if (managed == null || covered.contains(coordinate + "@" + c.version()) || MavenVersion.compare(managed, c.version()) <= 0) continue;
+                List<String> left = RemediationPlanner.stillAffecting(managed, RemediationPlanner.known(scan, coordinate, List.of()));
+                if (left.isEmpty()) continue;
+                remaining.addAll(left);
+                remainingManaged.addAll(left);
+                remainingByComponent.put(coordinate + " " + managed, left);
+            }
             Map<String,Object> o = new LinkedHashMap<>();
             o.put("version", option.version());
             o.put("change", MavenVersion.changeKind(current, option.version()));
             o.put("migrationNote", migrationNote(current, option.version()));
-            o.put("clearedAdvisories", allIds.size() - remaining.size());
+            o.put("clearedAdvisories", (int) allIds.stream().filter(id -> !remaining.contains(id)).count());
             o.put("remainingAdvisories", remaining.size());
             o.put("remainingOnBomManaged", remainingManaged.size());
             o.put("outsideBom", outside);

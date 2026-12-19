@@ -35,8 +35,10 @@ public final class OverrideSnippets {
             "ch.qos.logback", new String[] {"1.3", "logback 1.3+ exige SLF4J 2 et Java 11 (incompatible avec Spring Boot 2.x)"},
             "org.slf4j", new String[] {"2.0", "SLF4J 2 change le mécanisme de liaison (incompatible avec Spring Boot 2.x)"});
 
+    /** {@code explicitVersion}: direct dependency not managed by Spring Boot, so its version is most likely written in
+     * &lt;dependencies&gt;, where it wins over &lt;dependencyManagement&gt;: the block then says to change it there. */
     record Entry(String coordinate, String from, String to, String change, List<String> remaining,
-                 boolean published, boolean sibling) {}
+                 boolean published, boolean sibling, boolean explicitVersion, boolean checkedOnOsv) {}
 
     private record Unit(String group, String current, List<Map<String,Object>> plans, List<String> siblings) {}
 
@@ -55,6 +57,7 @@ public final class OverrideSnippets {
         Map<String, List<Vulnerability>> active = new LinkedHashMap<>();
         for (Vulnerability v : scan.vulnerabilities())
             if (!v.withdrawn()) active.computeIfAbsent(v.component() + "@" + v.version(), k -> new ArrayList<>()).add(v);
+        active.replaceAll((key, list) -> RemediationPlanner.known(scan, list.get(0).component(), list));
 
         var boot = SpringBootPlan.forScan(scan);
         String bootStay = Boolean.TRUE.equals(boot.get("available")) ? Json.string(boot.get("bestSameMajor")) : "";
@@ -153,15 +156,19 @@ public final class OverrideSnippets {
                 for (var p : unit.plans()) {
                     String component = Json.string(p.get("component"));
                     List<String> left = RemediationPlanner.stillAffecting(best, active.getOrDefault(component + "@" + unit.current(), List.of()));
+                    boolean direct = Json.arrayOrEmpty(Json.objectOrEmpty(p.get("dependencyImpact")).get("classifications"))
+                            .contains("DIRECT_DECLARED");
+                    boolean bootManaged = reference != null && reference.managed().containsKey(component);
                     entries.put(component, new Entry(component, unit.current(), best, MavenVersion.changeKind(unit.current(), best),
-                            left, published(scan, component, best), false));
+                            left, published(scan, component, best), false, direct && !bootManaged,
+                            scan.targetEvidence().probed(component, best)));
                 }
                 for (String sibling : unit.siblings()) {
                     if (!MavenCentralClient.valid(sibling) || entries.containsKey(sibling)) continue;
                     List<String> known = scan.releaseEvidence().versions().get(sibling);
                     if (known != null && !known.contains(best)) continue; // sibling not released in that version
                     entries.put(sibling, new Entry(sibling, unit.current(), best, MavenVersion.changeKind(unit.current(), best),
-                            List.of(), known != null, true));
+                            List.of(), known != null, true, false, scan.targetEvidence().probed(sibling, best)));
                 }
             }
             if (best.isEmpty() || bestScore > 0)
@@ -177,6 +184,8 @@ public final class OverrideSnippets {
             Map<String,Object> m = new LinkedHashMap<>();
             m.put("coordinate", e.coordinate()); m.put("from", e.from()); m.put("to", e.to()); m.put("change", e.change());
             m.put("remainingAdvisories", e.remaining()); m.put("publishedOnMavenCentral", e.published()); m.put("familySibling", e.sibling());
+            m.put("explicitVersionInDependencies", e.explicitVersion());
+            m.put("checkedOnOsv", e.checkedOnOsv());
             return m;
         }).toList());
         out.put("beyondThisBlock", beyond);
@@ -201,16 +210,22 @@ public final class OverrideSnippets {
      */
     private static long predicted(Scan scan, Map<String, Entry> entries, BootOption reference,
                                   Map<String, List<Vulnerability>> active) {
+        // Every SBOM artifact, vulnerable today or not: its effective version after the block is the override,
+        // else the version the block's Spring Boot parent manages (never lower), else the installed one.
         Set<String> ids = new LinkedHashSet<>();
-        for (var e : active.entrySet()) {
-            Vulnerability first = e.getValue().get(0);
-            String version = first.version();
-            Entry override = entries.get(first.component());
-            if (override != null && override.from().equals(first.version())) version = override.to();
-            else if (reference != null && reference.managed().containsKey(first.component())
-                    && MavenVersion.compare(reference.managed().get(first.component()), version) > 0)
-                version = reference.managed().get(first.component());
-            ids.addAll(RemediationPlanner.stillAffecting(version, e.getValue()));
+        Set<String> seen = new java.util.HashSet<>();
+        for (var c : scan.components()) {
+            String coordinate = c.group() + ":" + c.name();
+            if (!seen.add(coordinate + "@" + c.version())) continue;
+            String version = c.version();
+            Entry override = entries.get(coordinate);
+            if (override != null && override.from().equals(c.version())) version = override.to();
+            else if (reference != null && reference.managed().containsKey(coordinate)
+                    && MavenVersion.compare(reference.managed().get(coordinate), version) > 0)
+                version = reference.managed().get(coordinate);
+            List<Vulnerability> known = active.getOrDefault(coordinate + "@" + c.version(),
+                    RemediationPlanner.known(scan, coordinate, List.of()));
+            ids.addAll(RemediationPlanner.stillAffecting(version, known));
         }
         return ids.size();
     }
@@ -260,7 +275,8 @@ public final class OverrideSnippets {
     private static String comment(Entry e) {
         String text = e.coordinate() + " " + e.from() + " → " + e.to() + " (" + e.change()
                 + (e.sibling() ? ", module de la même famille" : ", " + e.remaining().size() + " avis connu(s) restant(s)")
-                + (e.published() ? "" : ", publication non vérifiée") + ")";
+                + (e.published() ? "" : ", publication non vérifiée")
+                + (e.checkedOnOsv() ? ", contrôlée sur OSV" : "") + ")";
         return text.replace("--", "-");
     }
 
@@ -281,7 +297,19 @@ public final class OverrideSnippets {
              .append("    <dependency>\n      <groupId>").append(c[0]).append("</groupId>\n      <artifactId>").append(c[1])
              .append("</artifactId>\n      <version>").append(e.to()).append("</version>\n    </dependency>\n");
         }
-        return b.append("  </dependencies>\n</dependencyManagement>\n").toString();
+        b.append("  </dependencies>\n</dependencyManagement>\n");
+        StringBuilder direct = new StringBuilder();
+        for (Entry e : entries) {
+            if (!e.explicitVersion()) continue;
+            String[] c = e.coordinate().split(":");
+            direct.append("<!-- ").append(e.coordinate()).append(" : <version>").append(e.from()).append("</version> → <version>")
+                  .append(e.to()).append("</version> -->\n<dependency>\n  <groupId>").append(c[0]).append("</groupId>\n  <artifactId>")
+                  .append(c[1]).append("</artifactId>\n  <version>").append(e.to()).append("</version>\n</dependency>\n");
+        }
+        if (direct.length() > 0)
+            b.append("\n<!-- ").append(bootParent.isEmpty() ? "2" : "3").append(". Dépendances directes déclarées avec une version : ")
+             .append("changer leur version dans <dependencies> (dependencyManagement ne la remplace pas) -->\n").append(direct);
+        return b.toString();
     }
 
     private static String mavenProperties(Map<String,String> properties) {
@@ -303,7 +331,15 @@ public final class OverrideSnippets {
             constraints.append("        implementation('").append(e.coordinate()).append(':').append(e.to())
                     .append("') { because 'LegacyGuard : correctif de sécurité' }\n");
         }
-        return spring.append("    }\n}\n").append(constraints).append("    }\n}\n").toString();
+        spring.append("    }\n}\n").append(constraints).append("    }\n}\n");
+        StringBuilder direct = new StringBuilder();
+        for (Entry e : entries)
+            if (e.explicitVersion())
+                direct.append("//   implementation '").append(e.coordinate()).append(':').append(e.from()).append("'  →  implementation '")
+                      .append(e.coordinate()).append(':').append(e.to()).append("'\n");
+        if (direct.length() > 0)
+            spring.append("\n// Dépendances directes déclarées avec une version : remplacer la version déclarée\n").append(direct);
+        return spring.toString();
     }
 
     private static String gradleProperties(Map<String,String> properties) {

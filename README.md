@@ -32,7 +32,9 @@ Pour chaque dépendance vulnérable, LegacyGuard calcule une **version cible hor
 - **Familles** : les modules publiés ensemble (même groupId et même version, par exemple Spring Framework 5.3.7) reçoivent une cible commune ; les autres modules de la famille présents dans le SBOM sont listés.
 - **Variantes conservées** : `guava 29.0-jre` reste en `-jre`.
 
-**Limites :** la cible couvre les avis connus pour la version installée ; d'autres avis peuvent viser la version cible (bouton « Contrôler sur OSV »). La compatibilité (Java, API, BOM Spring Boot) n'est pas testée. Les anciens scans, sans plages OSV, gardent l'ancien seuil marqué « non vérifié ».
+- **Versions cibles contrôlées sur OSV** : pendant l'analyse en ligne, chaque version proposée (cible, cible de famille, option « rester sur la version majeure », versions des blocs prêts à copier, versions apportées par les lignes Spring Boot recommandées, y compris pour les dépendances non vulnérables aujourd'hui) est elle-même interrogée sur OSV, puis les cibles sont recalculées, en 3 tours au plus. Une version qui a ses propres avis n'est donc jamais proposée comme sûre ; les cibles contrôlées portent la mention « contrôlée sur OSV ».
+
+**Limites :** la compatibilité (Java, API, BOM Spring Boot) n'est pas testée. Les nouvelles dépendances transitives qu'apporte une nouvelle version ne sont visibles qu'en relançant l'analyse. Les anciens scans, sans plages OSV, gardent l'ancien seuil marqué « non vérifié ».
 
 ## Monter Spring Boot plutôt que chaque dépendance
 
@@ -54,9 +56,11 @@ Dans « Pistes de remédiation », deux blocs prêts à coller, avec bouton **Co
 
 Chaque bloc existe en `<dependencyManagement>` Maven, en propriétés Spring Boot (`<tomcat.version>`, `<spring-framework.version>`… uniquement quand une seule valeur publiée convient), en `dependencyManagement` du plugin Spring et en contraintes Gradle. Les modules de la même famille présents dans le SBOM suivent (tomcat-embed-el avec tomcat-embed-core). Ce qui ne peut pas entrer dans un bloc est listé avec la cible complète et la raison. Une **estimation** du nombre d'avis après application est affichée.
 
-**Validé sur une vraie application Spring Boot 2.5** (recompilée, démarrée, puis réanalysée) : bloc compatible 170 → 80 avis, bloc étendu 170 → 53, failles CISA KEV 3 → 0 dans les deux cas.
+Les **dépendances directes déclarées avec une version** dans `<dependencies>` (où la version l'emporte sur `<dependencyManagement>`) font l'objet d'une section dédiée : la ligne exacte à modifier.
 
-**Limites :** l'estimation repose sur les avis connus pour les versions installées ; de nouveaux avis peuvent viser les versions cibles (3 dans l'exemple ci-dessus). Une dépendance déjà déclarée dans votre `dependencyManagement` doit être modifiée à cet endroit. Compiler, tester et relancer l'analyse.
+**Validé sur une vraie application Spring Boot 2.5** (instructions du bloc appliquées, application recompilée, démarrée, puis réanalysée) : bloc compatible 170 → 77 avis (estimation 76), bloc étendu 170 → 50 (estimation 49), failles CISA KEV 3 → 0 dans les deux cas. L'écart d'un avis vient d'une dépendance transitive apparue avec la nouvelle version de Spring Boot.
+
+**Limites :** l'estimation repose sur les avis OSV des versions installées et des versions cibles ; les nouvelles dépendances transitives ne sont visibles qu'en relançant l'analyse. Une dépendance déjà déclarée dans votre `dependencyManagement` doit être modifiée à cet endroit. Compiler, tester et relancer l'analyse.
 
 ## Préparation du pilote B2B — corrections de lisibilité et d'exhaustivité
 

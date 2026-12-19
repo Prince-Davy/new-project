@@ -22,6 +22,9 @@ public final class ScanEngine {
     private final EpssClient epss;
     private final MavenCentralClient central;
     private final SpringBootBomClient bootBoms;
+    private boolean verifyTargets = true;
+    /** Tests with a scripted OSV server can disable target probing to keep their request counts exact. */
+    ScanEngine withoutTargetVerification() { this.verifyTargets = false; return this; }
     public ScanEngine() {
         this(new SbomParser(), new OsvClient(), new KevClient(), new EpssClient(), new MavenCentralClient());
     }
@@ -97,7 +100,7 @@ public final class ScanEngine {
         List<String> recommendations = new ArrayList<>();
         String boot = inventory.springBootVersion();
         BootEvidence bootEvidence = online && !vulnerabilities.isEmpty() && !boot.isBlank()
-                ? bootBoms.check(boot, vulnerabilities.stream().map(Vulnerability::component).toList())
+                ? bootBoms.check(boot, inventory.components().stream().map(c -> c.group() + ":" + c.name()).toList())
                 : BootEvidence.unavailable();
         if (!boot.isBlank() && boot.startsWith("2."))
             recommendations.add("Préparer la migration Spring Boot 2 vers 3 (Jakarta et configuration de sécurité), puis valider avant d’envisager Spring Boot 4.");
@@ -125,10 +128,12 @@ public final class ScanEngine {
         if (inventory.components().stream().anyMatch(c -> c.version().contains("SNAPSHOT")))
             recommendations.add("Examiner les dépendances SNAPSHOT et la reproductibilité des builds de livraison.");
         recommendations.add("Exécuter la compilation, les tests unitaires et d’intégration après chaque migration de dépendance ou de framework.");
-        return new Scan(UUID.randomUUID().toString(), inventory.project(), Instant.now().toString(),
+        Scan scan = new Scan(UUID.randomUUID().toString(), inventory.project(), Instant.now().toString(),
                 status, score, boot, inventory.javaVersion(), inventory.components(),
                 List.copyOf(vulnerabilities), List.copyOf(recommendations), List.copyOf(warnings), inventory.graph(),
                 new OsvCoverage(true, inventory.components().size(), confirmedQueries),
                 new OsvDiagnostics(true, List.copyOf(gaps)), kevEvidence, epssEvidence, releaseEvidence, bootEvidence);
+        // Proposed versions are themselves checked on OSV, then targets are recomputed.
+        return verifyTargets ? TargetVerifier.verify(scan, osv) : scan;
     }
 }

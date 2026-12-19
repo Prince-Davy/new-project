@@ -450,13 +450,54 @@ public final class ScanModel {
         }
     }
 
+    /**
+     * OSV advisories found on proposed target versions (coordinate@version probes), read at scan time so that
+     * a target is never recommended while it has its own known advisories. Each advisory's ranges always cover
+     * the probed version (a point range is added when OSV details were missing or inconsistent).
+     */
+    public record TargetEvidence(boolean available, String fetchedAt, List<String> probed, List<Vulnerability> advisories) {
+        public TargetEvidence {
+            probed = List.copyOf(probed);
+            advisories = List.copyOf(advisories);
+            if (!available && (!fetchedAt.isBlank() || !probed.isEmpty() || !advisories.isEmpty()))
+                throw new IllegalArgumentException("Unverified target data must be empty");
+            if (probed.size() > 2_000 || advisories.size() > 5_000) throw new IllegalArgumentException("Too many target probes");
+        }
+        public static TargetEvidence unavailable() { return new TargetEvidence(false, "", List.of(), List.of()); }
+        public boolean probed(String coordinate, String version) { return probed.contains(coordinate + "@" + version); }
+        public Map<String,Object> toMap() {
+            return Map.of("available", available, "fetchedAt", fetchedAt, "probed", probed,
+                    "advisories", advisories.stream().map(Vulnerability::toMap).toList());
+        }
+        public static TargetEvidence fromMap(Object input) {
+            if (!(input instanceof Map<?,?> raw) || !Boolean.TRUE.equals(raw.get("available"))) return unavailable();
+            try {
+                String fetchedAt = Json.string(raw.get("fetchedAt"));
+                java.time.Instant.parse(fetchedAt);
+                List<String> probed = new ArrayList<>();
+                for (Object p : Json.array(raw.get("probed"))) {
+                    String value = Json.string(p);
+                    int at = value.lastIndexOf('@');
+                    if (at < 0 || !MavenCentralClient.valid(value.substring(0, at))
+                            || !value.substring(at + 1).matches("[A-Za-z0-9_.\\-]{1,100}")) return unavailable();
+                    probed.add(value);
+                }
+                List<Vulnerability> advisories = new ArrayList<>();
+                for (Object a : Json.array(raw.get("advisories"))) advisories.add(Vulnerability.fromMap(Json.object(a)));
+                return new TargetEvidence(true, fetchedAt, probed, advisories);
+            } catch (RuntimeException ex) {
+                return unavailable();
+            }
+        }
+    }
+
     public record Scan(String id, String project, String createdAt, String status, Integer riskScore,
                        String springBootVersion, String javaVersion,
                        List<Component> components, List<Vulnerability> vulnerabilities,
                        List<String> recommendations, List<String> warnings,
                        DependencyGraph.Data graph, OsvCoverage osvCoverage, OsvDiagnostics osvDiagnostics,
                        KevEvidence kevEvidence, EpssEvidence epssEvidence, ReleaseEvidence releaseEvidence,
-                       BootEvidence bootEvidence) {
+                       BootEvidence bootEvidence, TargetEvidence targetEvidence) {
         public Scan {
             graph = graph == null ? DependencyGraph.Data.empty() : graph;
             osvCoverage = osvCoverage == null ? OsvCoverage.unavailable() : osvCoverage;
@@ -465,6 +506,24 @@ public final class ScanModel {
             epssEvidence = epssEvidence == null ? EpssEvidence.unavailable() : epssEvidence;
             releaseEvidence = releaseEvidence == null ? ReleaseEvidence.unavailable() : releaseEvidence;
             bootEvidence = bootEvidence == null ? BootEvidence.unavailable() : bootEvidence;
+            targetEvidence = targetEvidence == null ? TargetEvidence.unavailable() : targetEvidence;
+        }
+        /** Keeps the Boot-aware constructor signature for callers that do not probe target versions. */
+        public Scan(String id, String project, String createdAt, String status, Integer riskScore,
+                    String springBootVersion, String javaVersion,
+                    List<Component> components, List<Vulnerability> vulnerabilities,
+                    List<String> recommendations, List<String> warnings,
+                    DependencyGraph.Data graph, OsvCoverage osvCoverage, OsvDiagnostics osvDiagnostics,
+                    KevEvidence kevEvidence, EpssEvidence epssEvidence, ReleaseEvidence releaseEvidence,
+                    BootEvidence bootEvidence) {
+            this(id, project, createdAt, status, riskScore, springBootVersion, javaVersion,
+                    components, vulnerabilities, recommendations, warnings, graph, osvCoverage,
+                    osvDiagnostics, kevEvidence, epssEvidence, releaseEvidence, bootEvidence, TargetEvidence.unavailable());
+        }
+        public Scan withTargetEvidence(TargetEvidence evidence) {
+            return new Scan(id, project, createdAt, status, riskScore, springBootVersion, javaVersion, components,
+                    vulnerabilities, recommendations, warnings, graph, osvCoverage, osvDiagnostics, kevEvidence,
+                    epssEvidence, releaseEvidence, bootEvidence, evidence);
         }
         /** Keeps the release-aware constructor signature for callers that do not read Spring Boot BOMs. */
         public Scan(String id, String project, String createdAt, String status, Integer riskScore,
@@ -475,7 +534,7 @@ public final class ScanModel {
                     KevEvidence kevEvidence, EpssEvidence epssEvidence, ReleaseEvidence releaseEvidence) {
             this(id, project, createdAt, status, riskScore, springBootVersion, javaVersion,
                     components, vulnerabilities, recommendations, warnings, graph, osvCoverage,
-                    osvDiagnostics, kevEvidence, epssEvidence, releaseEvidence, BootEvidence.unavailable());
+                    osvDiagnostics, kevEvidence, epssEvidence, releaseEvidence, BootEvidence.unavailable(), TargetEvidence.unavailable());
         }
         /** Keeps the EPSS-aware constructor signature for callers that do not read Maven Central. */
         public Scan(String id, String project, String createdAt, String status, Integer riskScore,
@@ -548,6 +607,7 @@ public final class ScanModel {
             data.put("epssEvidence", epssEvidence.toMap());
             data.put("releaseEvidence", releaseEvidence.toMap());
             data.put("bootEvidence", bootEvidence.toMap());
+            data.put("targetEvidence", targetEvidence.toMap());
             if (includeComponents) {
                 data.put("migrationPlan", MigrationPlanner.forScan(this));
                 data.put("remediationPlan", RemediationPlanner.forScan(this));
@@ -584,7 +644,8 @@ public final class ScanModel {
                     coverage, diagnostics, KevEvidence.fromMap(data.get("kevEvidence")),
                     EpssEvidence.fromMap(data.get("epssEvidence")),
                     ReleaseEvidence.fromMap(data.get("releaseEvidence")),
-                    BootEvidence.fromMap(data.get("bootEvidence")));
+                    BootEvidence.fromMap(data.get("bootEvidence")),
+                    TargetEvidence.fromMap(data.get("targetEvidence")));
         }
     }
 }

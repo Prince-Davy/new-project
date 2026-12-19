@@ -43,11 +43,11 @@ public final class RemediationPlanner {
         Map<Map<String,Object>,List<String>> releasedByPlan = new java.util.IdentityHashMap<>();
         for (List<Vulnerability> vulns : groups.values()) {
             List<String> released = scan.releaseEvidence().versions().get(vulns.get(0).component());
-            Map<String,Object> p = plan(vulns, released);
+            Map<String,Object> p = plan(vulns, released, scan);
             p.put("dependencyImpact", DependencyGraph.impactFromAnalysis(graph,
                     Json.string(p.get("component")), Json.string(p.get("currentVersion"))));
             plans.add(p);
-            activeByPlan.put(p, vulns.stream().filter(v -> !v.withdrawn()).toList());
+            activeByPlan.put(p, known(scan, vulns.get(0).component(), vulns.stream().filter(v -> !v.withdrawn()).toList()));
             releasedByPlan.put(p, released);
         }
         alignFamilies(scan, plans, activeByPlan, releasedByPlan);
@@ -74,7 +74,7 @@ public final class RemediationPlanner {
         return response;
     }
 
-    private static Map<String,Object> plan(List<Vulnerability> vulns, List<String> released) {
+    private static Map<String,Object> plan(List<Vulnerability> vulns, List<String> released, Scan scan) {
         Vulnerability first = vulns.get(0);
         int highest = vulns.stream().filter(v -> !v.withdrawn())
                 .mapToInt(v -> priorityRank(v.triage())).min().orElse(4);
@@ -91,7 +91,7 @@ public final class RemediationPlanner {
                 candidateEvidence.computeIfAbsent(fixed, k -> new LinkedHashSet<>()).add(v.id());
             }
         }
-        var active = vulns.stream().filter(v -> !v.withdrawn()).toList();
+        var active = known(scan, first.component(), vulns.stream().filter(v -> !v.withdrawn()).toList());
         Target target = rangeTarget(first.version(), active, released);
         String minimumCommon = target == null ? legacyThreshold(active, candidateEvidence) : target.recommended();
         String status = target != null ? target.status()
@@ -135,6 +135,7 @@ public final class RemediationPlanner {
         data.put("bestOnCurrentMajor", "MAJOR".equals(data.get("recommendedChange")) || "NO_FIX_DOCUMENTED".equals(status)
                 ? bestOnCurrentMajor(first.version(), active, released) : Map.of());
         data.put("releaseCheck", released == null ? "NOT_CHECKED" : "MAVEN_CENTRAL");
+        data.put("targetCheckedOnOsv", !minimumCommon.isEmpty() && scan.targetEvidence().probed(first.component(), minimumCommon));
         data.put("candidates", List.copyOf(candidates));
         data.put("verification", "NOT_TESTED");
         data.put("checklist", List.of(
@@ -276,6 +277,29 @@ public final class RemediationPlanner {
         }
     }
 
+    /**
+     * Known advisories for an installed component: its own active advisories plus the advisories OSV reported
+     * on probed target versions (same component), ranges merged per advisory. Targets are computed against this
+     * set, so a version with its own known advisories is never proposed as clear.
+     */
+    static List<Vulnerability> known(Scan scan, String component, List<Vulnerability> installedActive) {
+        if (!scan.targetEvidence().available()) return installedActive;
+        Map<String,Vulnerability> byId = new LinkedHashMap<>();
+        for (Vulnerability v : installedActive) byId.put(v.id(), v);
+        for (Vulnerability t : scan.targetEvidence().advisories()) {
+            if (t.withdrawn() || !t.component().equals(component)) continue;
+            Vulnerability existing = byId.get(t.id());
+            if (existing == null) { byId.put(t.id(), t); continue; }
+            List<ScanModel.AffectedRange> ranges = new ArrayList<>(existing.affectedRanges());
+            for (var r : t.affectedRanges()) if (!ranges.contains(r)) ranges.add(r);
+            if (ranges.size() != existing.affectedRanges().size())
+                byId.put(t.id(), new Vulnerability(existing.id(), existing.component(), existing.version(), existing.sourceUrl(),
+                        existing.summary(), existing.aliases(), existing.severity(), existing.severitySource(), existing.cvssVector(),
+                        existing.fixedVersions(), existing.published(), existing.enriched(), existing.withdrawn(), ranges));
+        }
+        return List.copyOf(byId.values());
+    }
+
     /** Smallest safe target per release line, computed from OSV affected ranges. */
     record Target(String patch, String minor, String major, String status) {
         String recommended() { return !patch.isEmpty() ? patch : !minor.isEmpty() ? minor : major; }
@@ -308,7 +332,7 @@ public final class RemediationPlanner {
     /** Returns null when range data is missing (older scans): the caller falls back to fixed events only. */
     static Target rangeTarget(String current, List<Vulnerability> active, List<String> released) {
         if (active.isEmpty() || !MavenVersion.isUsable(current)
-                || active.stream().anyMatch(v -> !v.enriched() || v.affectedRanges().isEmpty())) return null;
+                || active.stream().anyMatch(v -> v.affectedRanges().isEmpty())) return null;
         String patch = "", minor = "", major = "";
         for (String candidate : rangeCandidates(current, active, released)) {
             if (!clearOf(candidate, active)) continue;
