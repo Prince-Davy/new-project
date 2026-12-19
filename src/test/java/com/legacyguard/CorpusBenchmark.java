@@ -124,11 +124,13 @@ public final class CorpusBenchmark {
         double seconds = (System.nanoTime() - start) / 1e9;
         int components = scan.components().size();
         String status = scan.status();
-        boolean complete = "CHECKED".equals(status) && scan.releaseEvidence().unreadable().isEmpty();
-        if (!complete) notes.add("R1 analyse " + status + (scan.releaseEvidence().unreadable().isEmpty() ? "" : ", Maven Central incomplet") + " : source externe incomplète, résultat inconclusif");
+        boolean bootUnavailable = scan.warnings().contains(ScanEngine.BOOT_PLAN_UNAVAILABLE);
+        boolean complete = "CHECKED".equals(status) && scan.releaseEvidence().unreadable().isEmpty() && !bootUnavailable;
+        if (!complete) notes.add("R1 analyse " + status + (scan.releaseEvidence().unreadable().isEmpty() ? "" : ", Maven Central incomplet")
+                + (bootUnavailable ? ", BOM Spring Boot non fournis par Maven Central" : "") + " : source externe incomplète, résultat inconclusif");
 
         double budget = 30.0 * Math.max(1.0, Math.ceil(components / 300.0));
-        if (seconds > budget) violations.add(String.format(java.util.Locale.ROOT, "R2 %.1f s > %.0f s pour %d dépendances", seconds, budget, components));
+        if (seconds > budget) (complete ? violations : notes).add(String.format(java.util.Locale.ROOT, "R2 %.1f s > %.0f s pour %d dépendances", seconds, budget, components));
 
         Map<String, List<Vulnerability>> active = new LinkedHashMap<>();
         for (Vulnerability v : scan.vulnerabilities())

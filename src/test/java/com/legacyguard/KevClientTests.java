@@ -183,6 +183,14 @@ public final class KevClientTests {
             var old = new java.util.LinkedHashMap<String,Object>(scan.toMap(true));
             old.remove("kevEvidence");
             ok(!Scan.fromMap(old).kevEvidence().available(), "historical scans stay KEV unverified");
+            ok(!scan.warnings().contains(ScanEngine.BOOT_PLAN_UNAVAILABLE), "no Maven Central client: no misleading Boot warning");
+            // Maven Central reachable but without the Spring Boot BOMs (404 here): the missing plan is announced.
+            var withCentral = new ScanEngine(new SbomParser(), new OsvClient(osv),
+                    new KevClient(kevUri, dir.resolve("engine-cache2.json"), Clock.fixed(now, ZoneOffset.UTC)), EpssClient.disabled(),
+                    new MavenCentralClient(URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/maven2/"), Clock.systemUTC()));
+            Scan noBoms = withCentral.scan(sbom, true);
+            ok(!noBoms.bootEvidence().available() && noBoms.warnings().contains(ScanEngine.BOOT_PLAN_UNAVAILABLE),
+                    "an unavailable Spring Boot plan is announced, never silently missing: " + noBoms.warnings());
             before = downloads.get();
             Scan offline = engine.scan(sbom, false);
             ok(!offline.kevEvidence().available() && downloads.get() == before,

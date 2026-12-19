@@ -22,6 +22,8 @@ public final class ScanEngine {
     private final EpssClient epss;
     private final MavenCentralClient central;
     private final SpringBootBomClient bootBoms;
+    static final String BOOT_PLAN_UNAVAILABLE = "Plan Spring Boot indisponible : Maven Central n'a pas fourni les BOM Spring Boot "
+            + "pendant cette analyse (réseau ou limitation de débit). Relancez l'analyse pour obtenir les options de montée.";
     private boolean verifyTargets = true;
     /** Tests with a scripted OSV server can disable target probing to keep their request counts exact. */
     ScanEngine withoutTargetVerification() { this.verifyTargets = false; return this; }
@@ -108,6 +110,8 @@ public final class ScanEngine {
         BootEvidence bootEvidence = online && !vulnerabilities.isEmpty() && !boot.isBlank()
                 ? bootBoms.check(boot, inventory.components().stream().map(c -> c.group() + ":" + c.name()).toList())
                 : BootEvidence.unavailable();
+        if (online && central.enabled() && !vulnerabilities.isEmpty() && !boot.isBlank() && MavenVersion.isUsable(boot) && !bootEvidence.available())
+            warnings.add(BOOT_PLAN_UNAVAILABLE);
         if (!boot.isBlank() && boot.startsWith("2."))
             recommendations.add("Préparer la migration Spring Boot 2 vers 3 (Jakarta et configuration de sécurité), puis valider avant d’envisager Spring Boot 4.");
         else if (!boot.isBlank() && boot.startsWith("3."))
