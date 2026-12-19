@@ -14,6 +14,7 @@ java -ea -cp build/classes:build/test-classes com.legacyguard.TargetVerifierTest
 java -ea -cp build/classes:build/test-classes com.legacyguard.PomPatcherTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.ProjectPatcherTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.GitHubPullRequestTests
+java -ea -cp build/classes:build/test-classes com.legacyguard.IncomingDependenciesTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.MavenEvidenceTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.MavenEvidenceApiTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.EvidenceBundleReviewTests

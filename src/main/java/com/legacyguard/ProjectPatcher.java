@@ -218,6 +218,8 @@ public final class ProjectPatcher {
         out.put("predictedAdvisoriesAfter", block.get("predictedAdvisoriesAfter"));
         out.put("distinctAdvisories", overrides.get("distinctAdvisories"));
         out.put("projectMatch", projectMatch);
+        for (String key : List.of("incoming", "shifted", "incomingChecked", "incomingComplete", "predictedAdvisoryIds"))
+            if (block.containsKey(key)) out.put(key, block.get(key));
         out.put("beyondThisBlock", block.get("beyondThisBlock"));
         return out;
     }

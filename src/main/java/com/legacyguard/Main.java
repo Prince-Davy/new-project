@@ -35,6 +35,23 @@ public final class Main {
         return files;
     }
 
+    /** New dependencies and side-effect versions of the applied block. */
+    static void printIncoming(java.util.Map<?,?> result) {
+        if (!Boolean.TRUE.equals(result.get("incomingChecked"))) return;
+        for (Object raw : (List<?>) result.get("incoming")) {
+            var i = (java.util.Map<?,?>) raw;
+            List<?> ids = (List<?>) i.get("advisoryIds");
+            System.out.println("+ nouvelle dépendance " + i.get("coordinate") + " " + i.get("version") + ", apportée par "
+                    + String.valueOf(i.get("via")).replace('@', ' ') + (ids.isEmpty() ? " (aucun avis connu)" : " (" + ids.size() + " avis : " + ids + ")"));
+        }
+        for (Object raw : (List<?>) result.get("shifted")) {
+            var x = (java.util.Map<?,?>) raw;
+            System.out.println("~ effet de bord " + x.get("coordinate") + " " + x.get("from") + " → " + x.get("to"));
+        }
+        if (!Boolean.TRUE.equals(result.get("incomingComplete")))
+            System.out.println("! Liste des nouvelles dépendances possiblement incomplète (POM publiés non lus).");
+    }
+
     private static void patchProject(Path root, ScanModel.Scan scan, String mode, Path out) throws Exception {
         var files = projectPoms(root);
         Path target = out != null ? out : root.toAbsolutePath().normalize().resolve("legacyguard.patch");
@@ -52,6 +69,7 @@ public final class Main {
             System.out.println("- " + c.get("file") + " : " + c.get("coordinate") + " " + c.get("from") + " → " + c.get("to") + " (" + c.get("where") + ")");
         }
         for (Object note : (List<?>) result.get("notes")) System.out.println("! " + note);
+        printIncoming(result);
         long changed = ((List<?>) result.get("files")).stream().filter(f -> Boolean.TRUE.equals(((java.util.Map<?,?>) f).get("changed"))).count();
         System.out.println("Estimation après application : " + result.get("predictedAdvisoriesAfter") + " avis distincts sur "
                 + result.get("distinctAdvisories") + ". " + changed + " fichier(s) modifié(s). Patch écrit dans " + target);
@@ -149,6 +167,7 @@ public final class Main {
                 System.out.println("- " + c.get("coordinate") + " " + c.get("from") + " → " + c.get("to") + " (" + c.get("where") + ")");
             }
             for (Object note : (List<?>) result.get("notes")) System.out.println("! " + note);
+            printIncoming(result);
             System.out.println("Estimation après application : " + result.get("predictedAdvisoriesAfter")
                     + " avis connus. pom corrigé écrit dans " + out);
             return;

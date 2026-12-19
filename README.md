@@ -62,6 +62,20 @@ Les **dépendances directes déclarées avec une version** dans `<dependencies>`
 
 **Limites :** l'estimation repose sur les avis OSV des versions installées et des versions cibles ; les nouvelles dépendances transitives ne sont visibles qu'en relançant l'analyse. Une dépendance déjà déclarée dans votre `dependencyManagement` doit être modifiée à cet endroit. Compiler, tester et relancer l'analyse.
 
+## Nouvelles dépendances et effets de bord des versions proposées
+
+Monter une version peut faire entrer de nouvelles dépendances (commons-compress 1.26 apporte commons-io et commons-codec) ou déplacer la version d'artefacts déjà présents (une propriété `jackson-bom.version` monte tous les modules Jackson ; un nouveau pilote PostgreSQL impose un autre checker-qual). Pendant l'analyse en ligne, LegacyGuard lit les POM publiés de chaque version proposée (blocs compatible et étendu, ligne Spring Boot recommandée) et reproduit la résolution Maven :
+
+- parents et `dependencyManagement` hérités, BOM importés, propriétés (celles de l'enfant priment) ;
+- portées `compile`/`runtime` seulement, dépendances optionnelles et portée gérée par le parent (`test`) respectées ;
+- exclusions déclarées sur le chemin retenu par Maven (le plus court, puis le premier déclaré), d'après le graphe du SBOM ;
+- versions imposées par la ligne Spring Boot et par les propriétés du bloc, puis par le bloc lui-même ;
+- deux niveaux de profondeur.
+
+Chaque nouvelle dépendance et chaque version déplacée est vérifiée sur OSV ; l'estimation de chaque bloc compte leurs avis et donne la liste des identifiants restants (`predictedAdvisoryIds`). L'écran, le rapport HTML, la ligne de commande et la description de la pull request les affichent ; une liste incomplète (POM illisible) est signalée.
+
+Contrôle sur builds réels (nouvelle analyse du projet compilé après correction) : CRM Spring Boot 2.5 → 77 avis distincts estimés / 77 réels (bloc compatible), 50 / 50 (étendu) ; ERP multi-modules → 71 / 71 et 44 / 44, avec exactement les mêmes identifiants d'avis. Avant cette analyse, l'estimation manquait `spring-security-crypto`, les modules Jackson et checker-qual.
+
 ## Corriger directement un projet Maven (pom.xml unique ou multi-modules)
 
 Après une analyse en ligne, importez le **dossier du projet** (tous ses `pom.xml`, modules compris) ou un seul `pom.xml` (écran « Corriger directement votre projet Maven », rôle REVIEWER ou ADMIN), ou passez par la ligne de commande :

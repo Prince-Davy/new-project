@@ -180,6 +180,26 @@ public final class GitHubPullRequest {
              .append(cell(how.getOrDefault(Json.string(c.get("how")), Json.string(c.get("how"))))).append(" |\n");
             if (b.length() > MAX_BODY - 4_000) { b.append("| … | liste tronquée | | |\n"); break; }
         }
+        var incoming = Json.arrayOrEmpty(patch.get("incoming"));
+        if (!incoming.isEmpty()) {
+            b.append("\n### Nouvelles dépendances apportées par ces versions\n\n");
+            for (Object raw : incoming) {
+                var i = Json.object(raw);
+                var ids = Json.arrayOrEmpty(i.get("advisoryIds"));
+                b.append("- `").append(cell(i.get("coordinate"))).append(' ').append(cell(i.get("version"))).append("`, apportée par ")
+                 .append(cell(Json.string(i.get("via")).replace('@', ' ')))
+                 .append(ids.isEmpty() ? " — aucun avis connu" : " — **" + ids.size() + " avis** : " + cell(String.join(", ", ids.stream().map(Json::string).toList())))
+                 .append('\n');
+            }
+        }
+        var shifted = Json.arrayOrEmpty(patch.get("shifted"));
+        if (!shifted.isEmpty()) {
+            b.append("\n### Versions déplacées par effet de bord\n\n");
+            for (Object raw : shifted) {
+                var x = Json.object(raw);
+                b.append("- `").append(cell(x.get("coordinate"))).append("` ").append(cell(x.get("from"))).append(" → ").append(cell(x.get("to"))).append('\n');
+            }
+        }
         var notes = Json.arrayOrEmpty(patch.get("notes"));
         if (!notes.isEmpty()) {
             b.append("\n### Points d'attention\n\n");

@@ -198,7 +198,20 @@ public final class OverrideSnippets {
         out.put("gradle", gradle(entries.values(), bootStay, extended));
         out.put("gradleProperties", properties.isEmpty() ? "" : gradleProperties(properties));
         out.put("remainingAfterOverrides", entries.values().stream().flatMap(e -> e.remaining().stream()).distinct().count());
-        out.put("predictedAdvisoriesAfter", predicted(scan, entries, reference, active));
+        Map<String,String> shifted = scan.targetEvidence().shiftedIn(extended ? "extended" : "compatible");
+        Set<String> remainingIds = predicted(scan, entries, reference, active, shifted);
+        out.put("predictedAdvisoriesAfter", (long) remainingIds.size());
+        out.put("predictedAdvisoryIds", List.copyOf(remainingIds));
+        out.put("incoming", incoming(scan, movedPairs(scan, entries, reference, shifted)).stream().map(ScanModel.Incoming::toMap).toList());
+        out.put("shifted", shifted.entrySet().stream().map(e -> {
+            Map<String,Object> m = new LinkedHashMap<>();
+            m.put("coordinate", e.getKey());
+            m.put("from", scan.components().stream().filter(c -> (c.group() + ":" + c.name()).equals(e.getKey())).map(ScanModel.Component::version).findFirst().orElse(""));
+            m.put("to", e.getValue());
+            return m;
+        }).toList());
+        out.put("incomingChecked", scan.targetEvidence().incomingChecked());
+        out.put("incomingComplete", scan.targetEvidence().incomingComplete());
         out.put("notice", extended
                 ? "Bloc étendu, à tester : versions mineures au-delà des lignes gérées par Spring Boot (souvent compatibles, "
                   + "sans garantie). Pas de montée majeure ni de seuil incompatible connu ; compiler, tester et relancer l'analyse."
@@ -212,26 +225,54 @@ public final class OverrideSnippets {
      * Known advisories still affecting the application once the block is applied: overridden version,
      * else the version managed by the Spring Boot parent of the block (never lower than installed), else installed.
      */
-    private static long predicted(Scan scan, Map<String, Entry> entries, BootOption reference,
-                                  Map<String, List<Vulnerability>> active) {
+    private static Set<String> predicted(Scan scan, Map<String, Entry> entries, BootOption reference,
+                                  Map<String, List<Vulnerability>> active, Map<String,String> shifted) {
         // Every SBOM artifact, vulnerable today or not: its effective version after the block is the override,
         // else the version the block's Spring Boot parent manages (never lower), else the installed one.
         Set<String> ids = new LinkedHashSet<>();
         Set<String> seen = new java.util.HashSet<>();
+        Set<String> moved = new java.util.HashSet<>();
         for (var c : scan.components()) {
             String coordinate = c.group() + ":" + c.name();
             if (!seen.add(coordinate + "@" + c.version())) continue;
             String version = c.version();
             Entry override = entries.get(coordinate);
-            if (override != null && override.from().equals(c.version())) version = override.to();
+            // A dependencyManagement entry applies to every occurrence of the artifact in the project (all modules).
+            if (override != null) version = override.to();
+            else if (shifted.containsKey(coordinate)) version = shifted.get(coordinate);
             else if (reference != null && reference.managed().containsKey(coordinate)
                     && MavenVersion.compare(reference.managed().get(coordinate), version) > 0)
                 version = reference.managed().get(coordinate);
             List<Vulnerability> known = active.getOrDefault(coordinate + "@" + c.version(),
                     RemediationPlanner.known(scan, coordinate, List.of()));
             ids.addAll(RemediationPlanner.stillAffecting(version, known));
+            if (!version.equals(c.version())) moved.add(coordinate + "@" + version);
         }
-        return ids.size();
+        // Dependencies the moved versions bring in, with their own advisories.
+        for (var incoming : incoming(scan, moved)) ids.addAll(incoming.advisoryIds());
+        return ids;
+    }
+
+    /** New dependencies brought by the artifact@version pairs this block moves (see {@link IncomingDependencies}). */
+    static List<ScanModel.Incoming> incoming(Scan scan, Set<String> moved) {
+        return scan.targetEvidence().incoming().stream().filter(i -> moved.contains(i.via())).toList();
+    }
+
+    /** artifact@version pairs a block moves: its entries, then the Spring Boot line it keeps (never lower). */
+    private static Set<String> movedPairs(Scan scan, Map<String, Entry> entries, BootOption reference, Map<String,String> shifted) {
+        Set<String> moved = new LinkedHashSet<>();
+        for (var c : scan.components()) {
+            String coordinate = c.group() + ":" + c.name(), version = c.version();
+            Entry override = entries.get(coordinate);
+            // A dependencyManagement entry applies to every occurrence of the artifact in the project (all modules).
+            if (override != null) version = override.to();
+            else if (shifted.containsKey(coordinate)) version = shifted.get(coordinate);
+            else if (reference != null && reference.managed().containsKey(coordinate)
+                    && MavenVersion.compare(reference.managed().get(coordinate), version) > 0)
+                version = reference.managed().get(coordinate);
+            if (!version.equals(c.version())) moved.add(coordinate + "@" + version);
+        }
+        return moved;
     }
 
     private static int score(Unit unit, String version, Map<String, List<Vulnerability>> active) {
