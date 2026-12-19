@@ -333,18 +333,25 @@ public final class ScanModel {
 
     /** Versions published on Maven Central for vulnerable artifacts, read at scan time.
      * Unavailable (or an artifact absent from the map) means "not checked", never "does not exist". */
-    public record ReleaseEvidence(boolean available, String fetchedAt, Map<String,List<String>> versions) {
+    public record ReleaseEvidence(boolean available, String fetchedAt, Map<String,List<String>> versions,
+                                  List<String> unreadable) {
         public ReleaseEvidence {
             Map<String,List<String>> copy = new LinkedHashMap<>();
             for (var e : versions.entrySet()) copy.put(e.getKey(), List.copyOf(e.getValue()));
             versions = java.util.Collections.unmodifiableMap(copy);
-            if (!available && (!fetchedAt.isBlank() || !versions.isEmpty()))
+            unreadable = unreadable == null ? List.of() : List.copyOf(unreadable);
+            if (!available && (!fetchedAt.isBlank() || !versions.isEmpty() || !unreadable.isEmpty()))
                 throw new IllegalArgumentException("Unverified release data must be empty");
-            if (versions.size() > 300) throw new IllegalArgumentException("Too many artifacts");
+            if (versions.size() > 300 || unreadable.size() > 300) throw new IllegalArgumentException("Too many artifacts");
+        }
+        public ReleaseEvidence(boolean available, String fetchedAt, Map<String,List<String>> versions) {
+            this(available, fetchedAt, versions, List.of());
         }
         public static ReleaseEvidence unavailable() { return new ReleaseEvidence(false, "", Map.of()); }
+        /** True when every requested artifact was read (or is known to be absent from Maven Central). */
+        public boolean complete() { return available && unreadable.isEmpty(); }
         public Map<String,Object> toMap() {
-            return Map.of("available", available, "fetchedAt", fetchedAt, "versions", versions);
+            return Map.of("available", available, "fetchedAt", fetchedAt, "versions", versions, "unreadable", unreadable);
         }
         public static ReleaseEvidence fromMap(Object input) {
             if (!(input instanceof Map<?,?> raw) || !Boolean.TRUE.equals(raw.get("available")))
@@ -366,7 +373,13 @@ public final class ScanModel {
                     if (list.size() > 5_000) return unavailable();
                     versions.put(e.getKey(), list);
                 }
-                return new ReleaseEvidence(true, fetchedAt, versions);
+                List<String> unreadable = new ArrayList<>();
+                for (Object v : Json.arrayOrEmpty(raw.get("unreadable"))) {
+                    String value = Json.string(v);
+                    if (!MavenCentralClient.valid(value)) return unavailable();
+                    unreadable.add(value);
+                }
+                return new ReleaseEvidence(true, fetchedAt, versions, unreadable);
             } catch (RuntimeException ex) {
                 return unavailable();
             }

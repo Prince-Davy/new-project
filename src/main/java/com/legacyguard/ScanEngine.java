@@ -72,6 +72,12 @@ public final class ScanEngine {
                 for (var c : inventory.components())
                     if (vulnerableFamilies.contains(c.group() + "\u0000" + c.version())) coordinates.add(c.group() + ":" + c.name());
                 releaseEvidence = central.check(List.copyOf(coordinates));
+                if (!releaseEvidence.unreadable().isEmpty()) {
+                    var list = releaseEvidence.unreadable();
+                    warnings.add("Maven Central : " + list.size() + " artefact(s) illisible(s) après "
+                            + MavenCentralClient.ATTEMPTS + " tentatives (" + String.join(", ", list.subList(0, Math.min(3, list.size())))
+                            + (list.size() > 3 ? "…" : "") + ") ; leurs versions cibles ne sont pas confirmées comme publiées. Relancez l'analyse.");
+                }
             }
             for (var gap : result.gaps()) {
                 var component = inventory.components().get(gap.index());

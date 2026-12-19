@@ -86,7 +86,7 @@ public final class ApiServer implements AutoCloseable {
                 LocalAccess.Session signed=localAccess.current(exchange);
                 if (signed==null) { error(exchange,401,"Authentication required"); return; }
                 LocalAccess.Role required="GET".equals(method) ? LocalAccess.Role.VIEWER
-                        : (path.equals("/api/v1/evidence-review") || path.endsWith("/verify-candidate"))
+                        : (path.equals("/api/v1/evidence-review") || path.endsWith("/verify-candidate") || path.endsWith("/pom-patch"))
                             ? LocalAccess.Role.REVIEWER : LocalAccess.Role.ADMIN;
                 if (!signed.role().allows(required)) { error(exchange,403,"Insufficient local role"); return; }
                 if (!"GET".equals(method) && (!LocalAccess.sameOrigin(exchange,port()) || !LocalAccess.csrf(exchange,signed))) {
@@ -204,6 +204,26 @@ public final class ApiServer implements AutoCloseable {
                     Map<String,Object> body = Json.object(Json.parse(new String(bytes, StandardCharsets.UTF_8)));
                     json(exchange, 200, candidateVerifier.verify(found.get(), Json.string(body.get("component")),
                             Json.string(body.get("currentVersion")), Json.string(body.get("candidateVersion")))); return;
+                }
+                // The client's pom.xml is read in memory, patched and returned; it is never stored.
+                if (parts.length == 6 && "pom-patch".equals(parts[5]) && method.equals("POST")) {
+                    var found = store.find(id);
+                    if (found.isEmpty()) { error(exchange, 404, "Scan not found"); return; }
+                    String type = String.valueOf(exchange.getRequestHeaders().getFirst("Content-Type")).toLowerCase();
+                    if (!type.startsWith("application/xml") && !type.startsWith("text/xml")) {
+                        error(exchange, 415, "Content-Type must be application/xml"); return;
+                    }
+                    byte[] bytes;
+                    try (InputStream input = exchange.getRequestBody()) { bytes = input.readNBytes(MAX_SBOM_BYTES + 1); }
+                    if (bytes.length > MAX_SBOM_BYTES) { error(exchange, 413, "pom.xml exceeds the size limit"); return; }
+                    String query = String.valueOf(exchange.getRequestURI().getRawQuery());
+                    String mode = query.contains("mode=extended") ? "extended" : "compatible";
+                    try {
+                        json(exchange, 200, PomPatcher.patch(new String(bytes, StandardCharsets.UTF_8), found.get(), mode));
+                    } catch (IllegalArgumentException | IllegalStateException ex) {
+                        error(exchange, 400, ex.getMessage());
+                    }
+                    return;
                 }
                 if (parts.length == 6 && "remediations.csv".equals(parts[5]) && method.equals("GET")) {
                     var found = store.find(id);

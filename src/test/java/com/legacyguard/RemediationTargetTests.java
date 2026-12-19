@@ -171,9 +171,17 @@ public final class RemediationTargetTests {
                 + "<version>5.3.38</version><version>5.3.39</version></versions></versioning></metadata>")
                 .equals(List.of("5.3.38", "5.3.39")), "only <version> elements are read, entities are ignored");
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var flakyCalls = new java.util.concurrent.atomic.AtomicInteger();
+        var brokenCalls = new java.util.concurrent.atomic.AtomicInteger();
         server.createContext("/", e -> {
             String path = e.getRequestURI().getPath();
-            if (path.equals("/org/example/lib/maven-metadata.xml")) {
+            boolean flakyOk = path.equals("/org/example/flaky/maven-metadata.xml") && flakyCalls.incrementAndGet() > 1;
+            if (path.equals("/org/example/broken/maven-metadata.xml")) {
+                brokenCalls.incrementAndGet();
+                e.sendResponseHeaders(503, -1);
+            } else if (path.equals("/org/example/flaky/maven-metadata.xml") && !flakyOk) {
+                e.sendResponseHeaders(429, -1);
+            } else if (path.equals("/org/example/lib/maven-metadata.xml") || flakyOk) {
                 byte[] body = "<metadata><versioning><versions><version>1.0</version><version>1.1</version></versions></versioning></metadata>"
                         .getBytes(StandardCharsets.UTF_8);
                 e.sendResponseHeaders(200, body.length);
@@ -193,6 +201,19 @@ public final class RemediationTargetTests {
             tampered.put("versions", Map.of("../etc:passwd", List.of("1")));
             ok(!ReleaseEvidence.fromMap(tampered).available(), "invalid stored coordinates fail closed");
             ok(!MavenCentralClient.disabled().check(List.of("org.example:lib")).available(), "disabled client never reads");
+            ok(evidence.unreadable().isEmpty() && evidence.complete(), "a 404 means absent from Maven Central, not unreadable");
+
+            var mixed = client.check(List.of("org.example:flaky", "org.example:broken"));
+            ok(mixed.versions().equals(Map.of("org.example:flaky", List.of("1.0", "1.1"))),
+                    "a transient 429 is retried and the artifact is read: " + mixed.versions());
+            ok(mixed.unreadable().equals(List.of("org.example:broken")) && !mixed.complete(),
+                    "an artifact still failing after the retries is reported, never silently dropped: " + mixed.unreadable());
+            ok(brokenCalls.get() == MavenCentralClient.ATTEMPTS, "exactly " + MavenCentralClient.ATTEMPTS + " attempts: " + brokenCalls.get());
+            ok(ReleaseEvidence.fromMap(mixed.toMap()).equals(mixed), "unreadable artifacts survive persistence");
+            client.check(List.of("org.example:broken"));
+            ok(brokenCalls.get() == 2 * MavenCentralClient.ATTEMPTS, "a failure is never cached: the next scan asks again");
+            ok(client.versionsOf("org.example:broken") == null, "versionsOf reports a failure as null");
+            ok(brokenCalls.get() == 3 * MavenCentralClient.ATTEMPTS, "versionsOf does not cache the failure either");
         } finally {
             server.stop(0);
         }
@@ -204,6 +225,6 @@ public final class RemediationTargetTests {
         targets();
         families();
         mavenCentral();
-        System.out.println("PASS: Maven ordering, OSV ranges, same-branch targets, no vulnerable or unpublished target, families, Maven Central");
+        System.out.println("PASS: Maven ordering, OSV ranges, same-branch targets, no vulnerable or unpublished target, families, Maven Central (retries, unreadable artifacts)");
     }
 }
