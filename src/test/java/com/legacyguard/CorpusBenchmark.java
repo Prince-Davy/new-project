@@ -37,7 +37,8 @@ public final class CorpusBenchmark {
             "R13 Chaque version proposée (cible, bloc) a elle-même été contrôlée sur OSV",
             "R14 pom.xml corrigé : XML valide, ni rétrogradation ni montée majeure, section <build> intacte",
             "R15 Projet multi-modules : chaque version déclarée dans un module atteint la cible du bloc, <build> intact partout",
-            "R16 Nouvelles dépendances : étudiées sur chaque analyse complète, jamais déjà présentes dans le SBOM, comptées dans l'estimation");
+            "R16 Nouvelles dépendances : étudiées sur chaque analyse complète, jamais déjà présentes dans le SBOM, comptées dans l'estimation",
+            "R17 Projet Gradle : scripts toujours équilibrés, ni rétrogradation, projet reconnu, une seconde passe ne change plus rien");
 
     private static String line3(String v) {
         return MavenVersion.segment(v, 0) + "." + MavenVersion.segment(v, 1) + "." + MavenVersion.segment(v, 2);
@@ -74,6 +75,7 @@ public final class CorpusBenchmark {
 
     /** R15: the whole multi-module project is patched; no module may keep a version below the block's target. */
     private static void checkProject(Scan scan, List<ProjectPatcher.PomFile> files, List<String> violations, List<String> notes) {
+        if (files.stream().noneMatch(f -> f.path().equals("pom.xml") || f.path().endsWith("/pom.xml"))) { checkGradleProject(scan, files, violations, notes); return; }
         for (String mode : List.of("compatible", "extended")) {
             try {
                 var result = ProjectPatcher.patch(files, scan, mode);
@@ -114,6 +116,40 @@ public final class CorpusBenchmark {
                         + Json.arrayOrEmpty(result.get("changes")).size() + " modification(s)");
             } catch (Exception ex) {
                 violations.add("R15 correction du projet impossible (" + mode + ") : " + ex.getMessage());
+            }
+        }
+    }
+
+    /** R17: a Gradle project is patched where each version is written; the result is stable and still well formed. */
+    private static void checkGradleProject(Scan scan, List<ProjectPatcher.PomFile> files, List<String> violations, List<String> notes) {
+        for (String mode : List.of("compatible", "extended")) {
+            try {
+                var result = ProjectPatcher.patch(files, scan, mode);
+                if (!"gradle".equals(result.get("buildSystem"))) violations.add("R17 projet non reconnu comme Gradle (" + mode + ")");
+                if (!Boolean.TRUE.equals(result.get("projectMatch"))) violations.add("R17 projet « " + scan.project() + " » non reconnu dans les fichiers (" + mode + ")");
+                List<ProjectPatcher.PomFile> after = new ArrayList<>();
+                int changed = 0;
+                for (ProjectPatcher.PomFile f : files) {
+                    var out = Json.arrayOrEmpty(result.get("files")).stream().map(Json::object)
+                            .filter(x -> f.path().equals(Json.string(x.get("path")))).findFirst().orElseThrow();
+                    String text = Boolean.TRUE.equals(out.get("changed")) ? Json.string(out.get("patchedPom")) : f.text();
+                    if (Boolean.TRUE.equals(out.get("changed"))) changed++;
+                    if (!GradlePatcher.isCatalog(f.path()) && !f.path().endsWith(".properties") && !GradlePatcher.wellFormed(text))
+                        violations.add("R17 " + f.path() + " déséquilibré après correction (" + mode + ")");
+                    after.add(new ProjectPatcher.PomFile(f.path(), text));
+                }
+                for (Object raw : Json.arrayOrEmpty(result.get("changes"))) {
+                    var c = Json.object(raw);
+                    String from = Json.string(c.get("from")), to = Json.string(c.get("to"));
+                    if (!from.isBlank() && MavenVersion.compare(to, from) < 0) violations.add("R17 rétrogradation (" + mode + ") : " + c);
+                }
+                String again = Json.string(ProjectPatcher.patch(after, scan, mode).get("patch"));
+                if (!again.isEmpty()) violations.add("R17 une seconde passe modifie encore le projet (" + mode + ") :\n" + again);
+                if ("compatible".equals(mode)) notes.add("projet Gradle : " + files.size() + " fichiers, " + changed + " modifié(s), "
+                        + Json.arrayOrEmpty(result.get("changes")).size() + " modification(s), estimation " + result.get("predictedAdvisoriesAfter")
+                        + " avis distincts sur " + result.get("distinctAdvisories"));
+            } catch (Exception ex) {
+                violations.add("R17 correction du projet Gradle impossible (" + mode + ") : " + ex.getMessage());
             }
         }
     }

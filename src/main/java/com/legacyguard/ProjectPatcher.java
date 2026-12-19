@@ -91,7 +91,30 @@ public final class ProjectPatcher {
     }
 
     /** Mode "compatible" or "extended" (see {@link OverrideSnippets}). */
+    /** A Maven or Gradle build file this engine reads (path relative to the project root, '/' separators). */
+    static boolean isBuildFile(String path) {
+        return path.equals("pom.xml") || path.endsWith("/pom.xml") || GradlePatcher.isGradleFile(path);
+    }
+
     public static Map<String,Object> patch(List<PomFile> files, Scan scan, String mode) {
+        // Maven or Gradle: a root pom.xml makes it a Maven build; otherwise Gradle build scripts make it a Gradle build.
+        if (files == null || files.isEmpty()) throw new IllegalArgumentException("Aucun fichier de build fourni");
+        if (files.size() > MAX_FILES) throw new IllegalArgumentException("Trop de fichiers (" + MAX_FILES + " maximum)");
+        List<PomFile> normalized = new ArrayList<>();
+        long total = 0;
+        for (PomFile f : files) {
+            normalized.add(new PomFile(normalize(f.path()), f.text()));
+            total += f.text() == null ? 0 : f.text().length();
+            if (total > MAX_TOTAL_CHARS) throw new IllegalArgumentException("Projet trop volumineux (16 Mo maximum)");
+        }
+        boolean rootPom = normalized.stream().anyMatch(f -> f.path().equals("pom.xml"));
+        List<PomFile> gradle = normalized.stream().filter(f -> GradlePatcher.isGradleFile(f.path())).toList();
+        boolean gradleBuild = gradle.stream().anyMatch(f -> f.path().endsWith("build.gradle") || f.path().endsWith("build.gradle.kts")
+                || f.path().endsWith("settings.gradle") || f.path().endsWith("settings.gradle.kts"));
+        if (!rootPom && gradleBuild) return GradlePatcher.patch(gradle, scan, mode);
+        List<PomFile> poms = normalized.stream().filter(f -> f.path().equals("pom.xml") || f.path().endsWith("/pom.xml")).toList();
+        if (poms.isEmpty()) throw new IllegalArgumentException("Aucun pom.xml ni script Gradle (build.gradle, build.gradle.kts) fourni");
+        files = poms;
         List<String> notes = new ArrayList<>();
         List<Module> modules = reactor(load(files), notes);
         var overrides = OverrideSnippets.forScan(scan);
@@ -209,6 +232,7 @@ public final class ProjectPatcher {
 
         Map<String,Object> out = new LinkedHashMap<>();
         out.put("mode", compatible ? "compatible" : "extended");
+        out.put("buildSystem", "maven");
         out.put("files", fileResults);
         out.put("patch", patch.toString());
         out.put("changes", dedupe(changes));
@@ -313,9 +337,11 @@ public final class ProjectPatcher {
         for (String s : segments)
             if (s.isEmpty() || s.equals(".") || s.equals("..") || !SEGMENT.matcher(s).matches())
                 throw new IllegalArgumentException("Chemin refusé : " + shown);
-        if (!segments[segments.length - 1].equals("pom.xml"))
-            throw new IllegalArgumentException("Seuls les fichiers nommés pom.xml sont acceptés : " + shown);
-        return String.join("/", segments);
+        String joined = String.join("/", segments);
+        if (!segments[segments.length - 1].equals("pom.xml") && !GradlePatcher.isGradleFile(joined))
+            throw new IllegalArgumentException("Seuls les fichiers de build Maven ou Gradle sont acceptés (pom.xml, build.gradle(.kts), "
+                    + "settings.gradle(.kts), gradle.properties, gradle/*.versions.toml) : " + shown);
+        return joined;
     }
 
     /** dir + relative, normalized; null when it leaves the provided tree. A directory designates its pom.xml. */

@@ -24,7 +24,7 @@ Publier une version : `git tag vX.Y.Z && git push origin vX.Y.Z`. Le workflow **
 
 Lorsqu'une recherche OSV en ligne retourne une CVE (comme identifiant ou alias d'un avis GHSA), LegacyGuard peut la rapprocher du **catalogue CISA Known Exploited Vulnerabilities**. Le flux JSON CISA public est téléchargé sans transmettre de SBOM, de code ni de nom de dépendance ; le fichier est mis en cache sur ce poste pendant **24 heures** dans `data/kev-catalog-cache.json` (ou à côté du répertoire défini par `LEGACYGUARD_DATA_DIR`). Les CVE listées sont distinguées en tête du rapport et dans le CSV.
 
-**Limites à préserver :** « CISA KEV » signifie qu'une exploitation a été **observée dans la nature** ; cela ne prouve pas une exploitation de l'application analysée ni une attaque actuellement en cours. Un avis GHSA sans alias CVE, une fiche OSV non enrichie, un scan hors ligne, une source CISA indisponible ou un cache expiré ne peuvent pas produire un faux résultat négatif. L'état KEV est indépendant de la couverture et du statut OSV ; les anciens rapports restent non évalués. Aucune réécriture automatique du `pom.xml` n'est réalisée.
+**Limites à préserver :** « CISA KEV » signifie qu'une exploitation a été **observée dans la nature** ; cela ne prouve pas une exploitation de l'application analysée ni une attaque actuellement en cours. Un avis GHSA sans alias CVE, une fiche OSV non enrichie, un scan hors ligne, une source CISA indisponible ou un cache expiré ne peuvent pas produire un faux résultat négatif. L'état KEV est indépendant de la couverture et du statut OSV ; les anciens rapports restent non évalués. La priorité KEV ne modifie aucun fichier du projet.
 
 Sources : [catalogue CISA](https://www.cisa.gov/known-exploited-vulnerabilities-catalog), [flux officiel](https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json), [schéma CISA publié](https://github.com/cisagov/kev-data/blob/develop/known_exploited_vulnerabilities_schema.json).
 
@@ -94,6 +94,8 @@ Contrôle sur builds réels (nouvelle analyse du projet compilé après correcti
 
 ## Corriger directement un projet Maven (pom.xml unique ou multi-modules)
 
+Les projets Gradle sont traités par la section suivante.
+
 Après une analyse en ligne, importez le **dossier du projet** (tous ses `pom.xml`, modules compris) ou un seul `pom.xml` (écran « Corriger directement votre projet Maven », rôle REVIEWER ou ADMIN), ou passez par la ligne de commande :
 
 ```bash
@@ -116,13 +118,43 @@ Les parents sont reliés comme le fait Maven (`<relativePath>`, `../pom.xml` par
 | version gérée par Spring Boot (`logback.version`, `tomcat.version`…) | propriété posée en tête de chaîne ; un module qui la redéfinit est corrigé aussi |
 | dépendance transitive non gérée | nouvelle entrée de `<dependencyManagement>` en tête de chaîne, qui référence la propriété du projet quand elle existe |
 
-Garanties : commentaires, mise en forme, fins de ligne (LF ou CRLF) et sections `<build>` conservés ; aucune rétrogradation ; aucune montée majeure en mode compatible ; un agrégateur dont les modules n'héritent pas est laissé intact ; `<!DOCTYPE>` et entités refusés ; chemins absolus, `..` et fichiers autres que `pom.xml` refusés ; 300 fichiers et 16 Mo maximum ; fichiers traités en mémoire, jamais enregistrés. Le résultat donne les modules et leurs parents, chaque modification avec son fichier, un diff par fichier, un patch combiné compatible `git apply`, les alertes (propriété partagée, modules ou parent non fournis, Java < 17) et l'estimation des avis distincts restants.
+Garanties : commentaires, mise en forme, fins de ligne (LF ou CRLF) et sections `<build>` conservés ; aucune rétrogradation ; aucune montée majeure en mode compatible ; un agrégateur dont les modules n'héritent pas est laissé intact ; `<!DOCTYPE>` et entités refusés ; chemins absolus, `..` et fichiers autres que les fichiers de build refusés ; 300 fichiers et 16 Mo maximum ; fichiers traités en mémoire, jamais enregistrés. Le résultat donne les modules et leurs parents, chaque modification avec son fichier, un diff par fichier, un patch combiné compatible `git apply`, les alertes (propriété partagée, modules ou parent non fournis, Java < 17) et l'estimation des avis distincts restants.
 
 API : `POST /api/v1/scans/{id}/project-patch?mode=compatible|extended`, corps `application/json` `{"files":[{"path":"api/pom.xml","content":"…"}]}` ; `POST /api/v1/scans/{id}/pom-patch` pour un fichier seul (`application/xml`). En-tête CSRF requis.
 
 Épreuve réelle (projet ERP Spring Boot 2.6, 6 `pom.xml` sur trois niveaux) : patch appliqué par `git apply`, projet compilé et module batch exécuté ; nouvelle analyse 161 → 72 avis en mode compatible (71 avis distincts, estimation 71) et 161 → 45 en mode étendu ; failles KEV 5 → 0.
 
 Le corpus de référence vérifie la règle R14 sur les `pom.xml` de `benchmarks/poms/` et la règle R15 sur le projet multi-modules de `benchmarks/projects/` : aucune version déclarée dans un module ne reste sous la cible, `<build>` intact partout.
+
+## Corriger directement un projet Gradle (Groovy ou Kotlin DSL, catalogue de versions)
+
+Même écran, même commande, même API : importez le **dossier du projet** ou passez-le à `--patch-pom`. Sans `pom.xml` à la racine, LegacyGuard lit `build.gradle(.kts)`, `settings.gradle(.kts)`, `gradle.properties` et `gradle/*.versions.toml` (le wrapper, `build/` et `.gradle/` sont ignorés) :
+
+```bash
+./run.sh --scan build/reports/bom.json --online --patch-pom . [--mode compatible|extended]
+git apply legacyguard.patch && ./gradlew build
+```
+
+Chaque version est modifiée **là où elle est écrite** :
+
+- plugin Spring Boot : `id("org.springframework.boot") version "…"`, ou la version du plugin dans le catalogue ;
+- version littérale : `"g:a:1.2"`, notation `group: …, name: …, version: …`, ou entrée `[libraries]` du catalogue (sa clé `[versions]` quand elle passe par `version.ref`) ;
+- variable : `"g:a:${commonsVersion}"`, `${property("x")}`, `libs.versions.x.get()`… est changée là où elle est définie (`ext`, `extra`, `val`, `gradle.properties` du module ou de la racine) ;
+- dépendance transitive gérée par Spring Boot avec le plugin `io.spring.dependency-management` : propriété Spring Boot (`tomcat.version`…) dans `gradle.properties` racine, ou `ext['…']` / `extra["…"]` dans le script ; un module qui redéfinit déjà la propriété est mis à jour aussi ;
+- autre dépendance transitive : bloc `dependencyManagement { dependencies { dependency … } }` si le plugin est appliqué, sinon contrainte Gradle `dependencies { constraints { implementation(…) { because(…) } } }`.
+
+Garanties : commentaires, chaînes, mise en forme et fins de ligne conservés ; aucune rétrogradation ; syntaxe Groovy ou Kotlin selon le fichier ; un script dont les accolades ne s'équilibrent pas est refusé plutôt que modifié ; une seconde passe ne change plus rien. Alertes : `buildSrc` / `build-logic` (plugins de convention non modifiés), configuration centralisée `subprojects` / `allprojects`, nom de projet différent de l'analyse, Java < 17 avec Spring Boot 3. La pull request GitHub fonctionne de la même façon sur un dépôt Gradle.
+
+Épreuves réelles (Gradle 8.14) :
+
+| Projet | Mode | Fichiers modifiés | Estimation | Nouvelle analyse | Build |
+|---|---|---|---|---|---|
+| Kotlin DSL multi-projets, catalogue, Boot 3.0.0 (108 avis distincts) | compatible | 4 sur 6 | 8 | 8, mêmes identifiants | OK |
+| | étendu | 4 sur 6 | 6 | 6, mêmes identifiants | OK |
+| Groovy mono-projet, Boot 3.1.0 (92 avis distincts) | compatible | 1 | 5 | 5, mêmes identifiants | OK |
+| | étendu | 1 | 3 | 3, mêmes identifiants | OK |
+
+Le corpus vérifie la règle R17 sur les deux projets Gradle de `benchmarks/projects/` : scripts équilibrés, aucune rétrogradation, projet reconnu, seconde passe sans effet.
 
 ## Maven Central : nouvelles tentatives et cache local
 
@@ -137,9 +169,9 @@ export LEGACYGUARD_GITHUB_TOKEN=github_pat_…   # jamais en argument (historiqu
 ./run.sh --scan bom.cdx.json --online --github-pr acme/erp [--branch main] [--mode compatible|extended] [--ready]
 ```
 
-Déroulé : lecture des `pom.xml` de la branche de base au commit exact (sans `target/`, `build/`, `node_modules/`…), filtre du réacteur Maven (pom racine et `<modules>`, profils compris : les jeux d'essai `src/test/resources/**/pom.xml` ne sont jamais modifiés), correction multi-modules, puis un arbre, un commit **au-dessus du commit lu**, une **nouvelle branche** `legacyguard/<mode>-<analyse>` (jamais écrasée : suffixe `-2`, `-3`… si elle existe) et une pull request en brouillon par défaut. La description liste chaque modification avec son fichier, l'estimation des avis restants, les points d'attention et la marche à suivre avant fusion.
+Déroulé : lecture des fichiers de build de la branche de base au commit exact (`pom.xml`, ou scripts, propriétés et catalogue Gradle ; sans `target/`, `build/`, `node_modules/`…), filtre du réacteur Maven (pom racine et `<modules>`, profils compris : les jeux d'essai `src/test/resources/**/pom.xml` ne sont jamais modifiés), correction multi-modules, puis un arbre, un commit **au-dessus du commit lu**, une **nouvelle branche** `legacyguard/<mode>-<analyse>` (jamais écrasée : suffixe `-2`, `-3`… si elle existe) et une pull request en brouillon par défaut. La description liste chaque modification avec son fichier, l'estimation des avis restants, les points d'attention et la marche à suivre avant fusion.
 
-Sécurité : rien n'est poussé sur la branche de base ; le jeton (à granularité fine, limité au dépôt, droits *Contents* et *Pull requests* en écriture) sert à cette seule requête, n'est ni enregistré, ni journalisé, ni renvoyé, et n'est envoyé qu'à l'API GitHub configurée (`api.github.com`, ou `LEGACYGUARD_GITHUB_API` pour GitHub Enterprise, en https). Refus explicites, sans rien écrire : dépôt qui ne contient pas le projet analysé (aucun `pom.xml` avec l'artifactId du SBOM), `pom.xml` non UTF-8 (pour ne pas l'altérer), arbre trop volumineux pour l'API, jeton refusé ou droits insuffisants. Si les versions sont déjà au niveau du bloc, aucune branche n'est créée.
+Sécurité : rien n'est poussé sur la branche de base ; le jeton (à granularité fine, limité au dépôt, droits *Contents* et *Pull requests* en écriture) sert à cette seule requête, n'est ni enregistré, ni journalisé, ni renvoyé, et n'est envoyé qu'à l'API GitHub configurée (`api.github.com`, ou `LEGACYGUARD_GITHUB_API` pour GitHub Enterprise, en https). Refus explicites, sans rien écrire : dépôt qui ne contient pas le projet analysé (aucun `pom.xml` avec l'artifactId du SBOM, ou aucun projet Gradle de ce nom), `pom.xml` non UTF-8 (pour ne pas l'altérer), arbre trop volumineux pour l'API, jeton refusé ou droits insuffisants. Si les versions sont déjà au niveau du bloc, aucune branche n'est créée.
 
 API : `POST /api/v1/scans/{id}/github-pr`, corps JSON `{"repository":"acme/erp","baseBranch":"","mode":"compatible","token":"…","draft":true}`, en-tête CSRF requis.
 

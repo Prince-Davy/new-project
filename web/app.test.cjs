@@ -667,3 +667,31 @@ test('re-rendering the same report replaces its HTML instead of duplicating tech
   assert.equal((html.match(/<h4 class="detail-subheading">Pistes de remédiation<\/h4>/g)||[]).length,1);
   assert.equal((html.match(/class="report-actions"/g)||[]).length,1);
 });
+
+test('Gradle project folder: build scripts, properties and version catalog are imported, build output is skipped', () => {
+  const e=environment();
+  e.ctx.picked=['shop/settings.gradle.kts','shop/build.gradle.kts','shop/gradle.properties','shop/gradle/libs.versions.toml',
+    'shop/core/build.gradle.kts','shop/api/build.gradle','shop/build/tmp/build.gradle.kts','shop/.gradle/x/gradle.properties',
+    'shop/core/src/Main.java','shop/libs.versions.toml','shop/gradle/wrapper/gradle-wrapper.properties','shop/legacy/pom.xml']
+    .map(p=>({webkitRelativePath:p,name:p.split('/').pop()}));
+  const paths=vm.runInContext('projectPomEntries(picked).map(e=>e.path)',e.ctx);
+  assert.deepEqual([...paths],['build.gradle.kts','gradle.properties','settings.gradle.kts','api/build.gradle',
+    'core/build.gradle.kts','gradle/libs.versions.toml','legacy/pom.xml']);
+});
+
+test('Gradle patch result names Gradle projects and the catalog and constraint change kinds', () => {
+  const e=environment();
+  e.ctx.r={buildSystem:'gradle',files:[{path:'gradle/libs.versions.toml',changed:true,diff:'@@ -1 +1 @@'}],
+    modules:[{path:'build.gradle.kts',coordinate:'(racine)',parent:''},{path:'core/build.gradle.kts',coordinate:':core',parent:'build.gradle.kts',localParent:true}],
+    changes:[{file:'gradle/libs.versions.toml',coordinate:'org.apache.commons:commons-text',from:'1.9',to:'1.10.0',how:'CATALOG_VERSION',where:'[versions]'},
+      {file:'core/build.gradle.kts',coordinate:'commons-io:commons-io',from:'2.6',to:'2.14.0',how:'CONSTRAINT_ADDED',where:'constraints'}],
+    notes:[],predictedAdvisoriesAfter:8,distinctAdvisories:108};
+  const html=vm.runInContext('projectPatchResult(r)',e.ctx);
+  assert.match(html,/2 projets Gradle lus/);
+  assert.match(html,/catalogue de versions/);
+  assert.match(html,/ajout contrainte Gradle/);
+  assert.match(html,/Télécharger ce fichier/);
+  assert.ok(!html.includes('pom.xml lus'));
+  e.ctx.p={status:'CREATED',buildSystem:'gradle',number:3,url:'https://github.com/a/b/pull/3',branch:'legacyguard/compatible-1',baseBranch:'main',filesChanged:2,pomFiles:5,changes:4};
+  assert.match(vm.runInContext('githubPrResult(p)',e.ctx),/2 fichier\(s\) Gradle modifié\(s\) sur 5/);
+});

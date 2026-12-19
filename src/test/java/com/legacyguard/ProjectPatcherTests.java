@@ -191,7 +191,7 @@ public final class ProjectPatcherTests {
     }
 
     /** The combined patch applies with git onto the original files and gives exactly the patched files. */
-    private static void gitApply(List<PomFile> originals, String patch, Map<String,String> expected) throws Exception {
+    static void gitApply(List<PomFile> originals, String patch, Map<String,String> expected) throws Exception {
         Path dir = Files.createTempDirectory("lg-patch");
         try {
             for (PomFile f : originals) {
@@ -313,10 +313,10 @@ public final class ProjectPatcherTests {
     private static void safety() {
         for (String path : List.of("../pom.xml", "/etc/pom.xml", "C:/projet/pom.xml", "api/../../pom.xml", "api//pom.xml"))
             rejected(List.of(new PomFile(path, TOOLS)), "Chemin");
-        rejected(List.of(new PomFile("api/settings.xml", TOOLS)), "Seuls les fichiers nommés pom.xml");
+        rejected(List.of(new PomFile("api/settings.xml", TOOLS)), "Seuls les fichiers de build Maven ou Gradle");
         rejected(List.of(new PomFile("pom.xml", TOOLS), new PomFile("./pom.xml", TOOLS)), "deux fois");
         rejected(List.of(new PomFile("api/pom.xml", "<!DOCTYPE x><project/>")), "api/pom.xml : pom.xml refusé");
-        rejected(List.of(), "Aucun pom.xml");
+        rejected(List.of(), "Aucun fichier de build");
         List<PomFile> many = new ArrayList<>();
         for (int i = 0; i <= ProjectPatcher.MAX_FILES; i++) many.add(new PomFile("m" + i + "/pom.xml", TOOLS));
         rejected(many, "Trop de fichiers");
