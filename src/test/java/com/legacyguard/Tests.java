@@ -280,6 +280,29 @@ public final class Tests {
                         "pagination gap must remain explicit");
             } finally { mock.stop(0); }
         });
+        test("a transient OSV outage (503 then 200) is retried and the scan stays CHECKED", () -> {
+            var calls = new java.util.concurrent.atomic.AtomicInteger();
+            var mock = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+            mock.createContext("/v1/querybatch", exchange -> {
+                byte[] request = exchange.getRequestBody().readAllBytes();
+                if (calls.incrementAndGet() == 1) { exchange.sendResponseHeaders(503, -1); exchange.close(); return; }
+                var queries = Json.array(Json.object(Json.parse(new String(request, StandardCharsets.UTF_8))).get("queries"));
+                var results = new java.util.ArrayList<Object>();
+                for (int i = 0; i < queries.size(); i++) results.add(Map.of());
+                byte[] bytes = Json.stringify(Map.of("results", results)).getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, bytes.length);
+                exchange.getResponseBody().write(bytes);
+                exchange.close();
+            });
+            mock.start();
+            try {
+                var scan = new ScanEngine(new SbomParser(),
+                        new OsvClient(URI.create("http://127.0.0.1:" + mock.getAddress().getPort() + "/v1/querybatch")))
+                        .scan(sample, true);
+                ok(scan.status().equals("CHECKED") && scan.osvCoverage().queried() == 5 && calls.get() == 2,
+                        "one retry recovers the whole inventory: " + scan.status() + " / " + calls.get());
+            } finally { mock.stop(0); }
+        });
         test("OSV query failure leaves no false CHECKED result and reports unavailable requests", () -> {
             var mock = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
             mock.createContext("/v1/querybatch", exchange -> {

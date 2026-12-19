@@ -25,7 +25,7 @@ import java.util.regex.Pattern;
  * Reads the public Maven Central metadata (maven-metadata.xml) of vulnerable artifacts so that
  * remediation targets are real, published versions (OSV also cites commercial-only releases).
  * Only groupId/artifactId paths are requested; no SBOM, version inventory or code is sent.
- * An artifact whose metadata cannot be read is simply "not checked": targets stay unverified.
+ * An artifact whose metadata cannot be read after several attempts is reported as unreadable.
  */
 public final class MavenCentralClient {
     private static final URI OFFICIAL = URI.create("https://repo.maven.apache.org/maven2/");
@@ -61,7 +61,12 @@ public final class MavenCentralClient {
                 .followRedirects(HttpClient.Redirect.NEVER).build();
     }
 
-    /** "group:artifact" coordinates; returns the published versions of every artifact that could be read. */
+    /**
+     * "group:artifact" coordinates; returns the published versions of every artifact that could be read.
+     * An artifact absent from Maven Central (404) is simply not listed; one that still cannot be read
+     * after {@value #ATTEMPTS} attempts (network error, timeout, 429, 5xx) is reported as unreadable,
+     * so that a transient failure never silently changes a remediation target.
+     */
     public ReleaseEvidence check(Collection<String> coordinates) {
         if (!enabled) return ReleaseEvidence.unavailable();
         List<String> wanted = coordinates.stream().filter(MavenCentralClient::valid).distinct().toList();
@@ -77,16 +82,17 @@ public final class MavenCentralClient {
             }));
         }
         Map<String, List<String>> versions = new LinkedHashMap<>();
+        List<String> unreadable = new ArrayList<>();
         for (var entry : pending.entrySet()) {
             List<String> list;
             try { list = entry.getValue().get(); }
             catch (Exception ex) { list = null; }
-            if (list == null || list.isEmpty()) continue;
+            if (list == null) { unreadable.add(entry.getKey()); continue; }
             memory.put(entry.getKey(), list);
-            versions.put(entry.getKey(), list);
+            if (!list.isEmpty()) versions.put(entry.getKey(), list);
         }
-        if (versions.isEmpty()) return ReleaseEvidence.unavailable();
-        return new ReleaseEvidence(true, clock.instant().toString(), versions);
+        if (versions.isEmpty() && unreadable.size() == wanted.size()) return ReleaseEvidence.unavailable();
+        return new ReleaseEvidence(true, clock.instant().toString(), versions, unreadable);
     }
 
     static boolean valid(String coordinate) {
@@ -100,10 +106,12 @@ public final class MavenCentralClient {
     /** Published versions of one artifact, or null when they cannot be read. */
     public List<String> versionsOf(String coordinate) {
         if (!enabled || !valid(coordinate)) return null;
-        return memory.computeIfAbsent(coordinate, c -> {
-            List<String> list = fetch(c);
-            return list == null ? List.of() : list;
-        });
+        List<String> cached = memory.get(coordinate);
+        if (cached != null) return cached;
+        List<String> list = fetch(coordinate);
+        if (list == null) return null;            // transient failure: retried on the next call
+        memory.put(coordinate, list);
+        return list;
     }
 
     private static final Pattern VERSION_TEXT = Pattern.compile("[A-Za-z0-9_.\\-]{1,100}");
@@ -144,46 +152,56 @@ public final class MavenCentralClient {
         return text;
     }
 
+    static final int ATTEMPTS = 3;
+    private static final long[] BACKOFF_MILLIS = {400, 1500};
+    private static final String NOT_FOUND = "\u0000not-found";
+
+    /** Body of a published file, or null when absent or unreadable. */
     private String get(URI uri) {
-        try {
-            HttpRequest request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(10))
-                    .header("User-Agent", "LegacyGuard-Local").GET().build();
-            HttpResponse<InputStream> response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
-            byte[] data;
-            try (InputStream input = response.body()) {
-                if (response.statusCode() != 200) return null;
-                data = input.readNBytes(MAX_RESPONSE + 1);
-            }
-            if (data.length > MAX_RESPONSE) return null;
-            return new String(data, StandardCharsets.UTF_8);
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            return null;
-        } catch (Exception ex) {
-            return null;
-        }
+        String text = download(uri);
+        return text == null || NOT_FOUND.equals(text) ? null : text;
     }
 
+    /**
+     * Published versions: the list, an empty list when the artifact is not on Maven Central,
+     * or null when it could not be read.
+     */
     private List<String> fetch(String coordinate) {
         String[] parts = coordinate.split(":");
-        URI uri = base.resolve(parts[0].replace('.', '/') + "/" + parts[1] + "/maven-metadata.xml");
-        try {
-            HttpRequest request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(10))
-                    .header("User-Agent", "LegacyGuard-Local").GET().build();
-            HttpResponse<InputStream> response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
-            byte[] data;
-            try (InputStream input = response.body()) {
-                if (response.statusCode() != 200) return null;
-                data = input.readNBytes(MAX_RESPONSE + 1);
+        String text = download(base.resolve(parts[0].replace('.', '/') + "/" + parts[1] + "/maven-metadata.xml"));
+        if (text == null) return null;
+        if (NOT_FOUND.equals(text)) return List.of();
+        return parse(text);
+    }
+
+    /** 200 → body; 404/410 → NOT_FOUND (definitive); anything else is retried, then null. */
+    private String download(URI uri) {
+        for (int attempt = 0; attempt < ATTEMPTS; attempt++) {
+            if (attempt > 0) {
+                try { Thread.sleep(BACKOFF_MILLIS[Math.min(attempt - 1, BACKOFF_MILLIS.length - 1)]); }
+                catch (InterruptedException ex) { Thread.currentThread().interrupt(); return null; }
             }
-            if (data.length > MAX_RESPONSE) return null;
-            return parse(new String(data, StandardCharsets.UTF_8));
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            return null;
-        } catch (Exception ex) {
-            return null;
+            try {
+                HttpRequest request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(10))
+                        .header("User-Agent", "LegacyGuard-Local").GET().build();
+                HttpResponse<InputStream> response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
+                byte[] data;
+                try (InputStream input = response.body()) {
+                    int status = response.statusCode();
+                    if (status == 404 || status == 410) return NOT_FOUND;
+                    if (status != 200) continue;
+                    data = input.readNBytes(MAX_RESPONSE + 1);
+                }
+                if (data.length > MAX_RESPONSE) return null;   // oversized: not a transient failure
+                return new String(data, StandardCharsets.UTF_8);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                return null;
+            } catch (Exception ex) {
+                // network error or timeout: next attempt
+            }
         }
+        return null;
     }
 
     /** Version list only, read with a bounded pattern: no XML parser, no DTD or entity expansion. */

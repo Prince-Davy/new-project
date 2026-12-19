@@ -287,14 +287,39 @@ public final class OsvClient {
                 .header("Accept", "application/json").header("User-Agent", "LegacyGuard-MVP/0.4").GET().build();
         return sendJson(request);
     }
+    static final int ATTEMPTS = 3;
+    private static final long[] BACKOFF_MILLIS = {500, 1500};
+
+    /** A definitive answer (4xx other than 429, oversized body): retrying cannot change it. */
+    private static final class FinalFailure extends IOException {
+        FinalFailure(String message) { super(message); }
+    }
+
+    /**
+     * Network errors, timeouts, 429 and 5xx are transient on a public API: the same idempotent request is
+     * sent again (up to {@value #ATTEMPTS} times) before the component is reported as not checked.
+     */
     private Map<String,Object> sendJson(HttpRequest request) throws IOException, InterruptedException {
-        HttpResponse<InputStream> response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
-        try (InputStream input = response.body()) {
-            if (response.statusCode() != 200) throw new IOException("OSV HTTP " + response.statusCode());
-            byte[] data = input.readNBytes(MAX_RESPONSE + 1);
-            if (data.length > MAX_RESPONSE) throw new IOException("OSV response exceeds size limit");
-            return Json.object(Json.parse(new String(data, StandardCharsets.UTF_8)));
+        IOException last = null;
+        for (int attempt = 0; attempt < ATTEMPTS; attempt++) {
+            if (attempt > 0) Thread.sleep(BACKOFF_MILLIS[Math.min(attempt - 1, BACKOFF_MILLIS.length - 1)]);
+            try {
+                HttpResponse<InputStream> response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
+                try (InputStream input = response.body()) {
+                    int status = response.statusCode();
+                    if (status == 429 || status >= 500) { last = new IOException("OSV HTTP " + status); continue; }
+                    if (status != 200) throw new FinalFailure("OSV HTTP " + status);
+                    byte[] data = input.readNBytes(MAX_RESPONSE + 1);
+                    if (data.length > MAX_RESPONSE) throw new FinalFailure("OSV response exceeds size limit");
+                    return Json.object(Json.parse(new String(data, StandardCharsets.UTF_8)));
+                }
+            } catch (FinalFailure ex) {
+                throw ex;
+            } catch (IOException ex) {
+                last = ex;
+            }
         }
+        throw last == null ? new IOException("OSV unavailable") : last;
     }
     private static void warning(StringBuilder b, String value) {
         if (b.indexOf(value) >= 0 || b.length() > 3500) return; // Avoid repeated provider errors inflating stored reports.

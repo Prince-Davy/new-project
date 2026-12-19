@@ -73,8 +73,8 @@ public final class CorpusBenchmark {
         double seconds = (System.nanoTime() - start) / 1e9;
         int components = scan.components().size();
         String status = scan.status();
-        boolean complete = "CHECKED".equals(status);
-        if (!complete) notes.add("R1 analyse " + status + " : source externe incomplète, résultat inconclusif");
+        boolean complete = "CHECKED".equals(status) && scan.releaseEvidence().unreadable().isEmpty();
+        if (!complete) notes.add("R1 analyse " + status + (scan.releaseEvidence().unreadable().isEmpty() ? "" : ", Maven Central incomplet") + " : source externe incomplète, résultat inconclusif");
 
         double budget = 30.0 * Math.max(1.0, Math.ceil(components / 300.0));
         if (seconds > budget) violations.add(String.format(java.util.Locale.ROOT, "R2 %.1f s > %.0f s pour %d dépendances", seconds, budget, components));
@@ -213,10 +213,16 @@ public final class CorpusBenchmark {
 
         if (complete) {
             var first = fingerprint(scan);
-            var second = fingerprint(engine.scan(sbom, true));
-            if (!first.equals(second)) {
+            Scan again = engine.scan(sbom, true);
+            var second = fingerprint(again);
+            boolean sourcesComplete = scan.releaseEvidence().unreadable().isEmpty() && again.releaseEvidence().unreadable().isEmpty()
+                    && "CHECKED".equals(again.status());
+            if (!first.equals(second) && !sourcesComplete) {
+                notes.add("R10 non évaluable : Maven Central ou OSV incomplet sur l'une des deux analyses (signalé dans les avertissements)");
+            } else if (!first.equals(second)) {
                 List<String> diff = new ArrayList<>();
-                for (String key : first.keySet()) if (!first.get(key).equals(second.get(key))) diff.add(key);
+                for (String key : first.keySet())
+                    if (!first.get(key).equals(second.get(key))) diff.add(key + " " + first.get(key) + " ≠ " + second.get(key));
                 violations.add("R10 résultats différents entre deux analyses : " + diff.subList(0, Math.min(5, diff.size())));
             }
         }
