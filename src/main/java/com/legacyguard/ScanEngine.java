@@ -58,7 +58,17 @@ public final class ScanEngine {
             if (!vulnerabilities.isEmpty()) {
                 kevEvidence = kev.check(vulnerabilities);
                 epssEvidence = epss.check(vulnerabilities);
-                releaseEvidence = central.check(vulnerabilities.stream().map(Vulnerability::component).toList());
+                // Vulnerable artifacts plus their family siblings (same groupId and version), which move with them.
+                java.util.Set<String> vulnerableFamilies = new java.util.HashSet<>();
+                java.util.LinkedHashSet<String> coordinates = new java.util.LinkedHashSet<>();
+                for (Vulnerability v : vulnerabilities) {
+                    coordinates.add(v.component());
+                    int colon = v.component().indexOf(':');
+                    if (colon > 0) vulnerableFamilies.add(v.component().substring(0, colon) + "\u0000" + v.version());
+                }
+                for (var c : inventory.components())
+                    if (vulnerableFamilies.contains(c.group() + "\u0000" + c.version())) coordinates.add(c.group() + ":" + c.name());
+                releaseEvidence = central.check(List.copyOf(coordinates));
             }
             for (var gap : result.gaps()) {
                 var component = inventory.components().get(gap.index());

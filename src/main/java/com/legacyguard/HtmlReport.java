@@ -48,6 +48,34 @@ public final class HtmlReport {
         b.append("</tbody></table><div class='notice'>").append(escape(Json.string(boot.get("notice")))).append("</div>");
     }
 
+    private static void appendOverrides(StringBuilder b, Map<String,Object> overrides) {
+        if (!Boolean.TRUE.equals(overrides.get("available"))) return;
+        b.append("<h2>Correctifs prêts à copier</h2><p>Estimation fondée sur les avis connus pour les versions installées : "
+                + "de nouveaux avis peuvent viser les versions cibles. Compiler, tester et relancer l'analyse.</p>");
+        for (String mode : List.of("compatible", "extended")) {
+            var block = Json.objectOrEmpty(overrides.get(mode));
+            if (block.isEmpty()) continue;
+            b.append("<h3>").append("compatible".equals(mode) ? "Bloc compatible avec la pile actuelle (recommandé)" : "Bloc étendu, à tester")
+             .append(" — estimation après application : ").append(block.get("predictedAdvisoriesAfter")).append(" avis sur ")
+             .append(overrides.get("distinctAdvisories")).append("</h3><p>").append(escape(Json.string(block.get("notice")))).append("</p>");
+            for (String key : List.of("maven", "mavenProperties", "gradle", "gradleProperties")) {
+                String text = Json.string(block.get(key));
+                if (!text.isBlank()) b.append("<pre>").append(escape(text)).append("</pre>");
+            }
+            var beyond = Json.arrayOrEmpty(block.get("beyondThisBlock"));
+            if (!beyond.isEmpty()) {
+                b.append("<p><strong>Non inclus dans ce bloc :</strong></p><ul>");
+                for (Object raw : beyond) {
+                    var x = Json.object(raw);
+                    b.append("<li>").append(escape(Json.string(x.get("family"))))
+                     .append(Json.string(x.get("fullTarget")).isEmpty() ? "" : " → " + escape(Json.string(x.get("fullTarget"))))
+                     .append(" : ").append(escape(Json.string(x.get("note")))).append("</li>");
+                }
+                b.append("</ul>");
+            }
+        }
+    }
+
     private static String changeLabel(String change) {
         return switch (change) {
             case "PATCH" -> "correctif sur la branche actuelle";
@@ -188,6 +216,7 @@ public final class HtmlReport {
         }
         b.append("</tbody></table>");
         appendSpringBoot(b, SpringBootPlan.forScan(scan));
+        appendOverrides(b, OverrideSnippets.forScan(scan));
         b.append("<h2>Remediation Engine — hypothèses de correction par composant</h2>")
                 .append("<div class='notice'>Les versions citées ci-dessous sont des INDICES issus des événements fixed OSV, ")
                 .append("pas des versions validées : vérifier TOUTES les vulnérabilités, compatibilité et tests.</div>")

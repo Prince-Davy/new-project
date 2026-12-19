@@ -32,7 +32,8 @@ public final class CorpusBenchmark {
             "R7 Familles cohérentes (même ligne x.y.z, cible famille ≥ cible propre, hors plages)",
             "R8 Toutes les familles CISA KEV présentes dans « Les prochaines décisions »",
             "R9 Plan Spring Boot disponible dès que Spring Boot est détecté",
-            "R10 Déterminisme : deux analyses donnent les mêmes cibles");
+            "R10 Déterminisme : deux analyses donnent les mêmes cibles",
+            "R12 Blocs prêts à copier : pas de montée majeure ni de module Spring Boot, versions publiées, XML Maven valide");
 
     private static String line3(String v) {
         return MavenVersion.segment(v, 0) + "." + MavenVersion.segment(v, 1) + "." + MavenVersion.segment(v, 2);
@@ -146,6 +147,36 @@ public final class CorpusBenchmark {
         if (complete && !scan.springBootVersion().isBlank() && !scan.vulnerabilities().isEmpty() && bootSummary.isEmpty())
             violations.add("R9 Spring Boot " + scan.springBootVersion() + " détecté sans plan de montée");
 
+        var overrides = OverrideSnippets.forScan(scan);
+        if (Boolean.TRUE.equals(overrides.get("available"))) {
+            for (String mode : List.of("compatible", "extended")) {
+                var block = Json.objectOrEmpty(overrides.get(mode));
+                for (Object raw : Json.arrayOrEmpty(block.get("entries"))) {
+                    var e = Json.object(raw);
+                    String coordinate = Json.string(e.get("coordinate")), from = Json.string(e.get("from")), to = Json.string(e.get("to"));
+                    String where = mode + " " + coordinate + " " + from + " → " + to;
+                    if ("MAJOR".equals(MavenVersion.changeKind(from, to))) violations.add("R12 montée majeure dans le bloc : " + where);
+                    if (coordinate.startsWith("org.springframework.boot:")) violations.add("R12 module Spring Boot surchargé : " + where);
+                    List<String> published = scan.releaseEvidence().versions().get(coordinate);
+                    if (published != null && !published.contains(to)) violations.add("R12 version non publiée : " + where);
+                    if (coordinate.startsWith("ch.qos.logback:") && MavenVersion.compare(from, "1.3") < 0 && MavenVersion.compare(to, "1.3") >= 0)
+                        violations.add("R12 seuil incompatible franchi : " + where);
+                }
+                try {
+                    var factory = javax.xml.parsers.DocumentBuilderFactory.newInstance();
+                    factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+                    String xml = Json.string(block.get("maven")) + Json.string(block.get("mavenProperties"));
+                    factory.newDocumentBuilder().parse(new java.io.ByteArrayInputStream(
+                            ("<project>" + xml + "</project>").getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+                } catch (Exception ex) {
+                    violations.add("R12 XML Maven invalide (" + mode + ") : " + ex.getMessage());
+                }
+            }
+            notes.add("blocs : compatible → " + Json.objectOrEmpty(overrides.get("compatible")).get("predictedAdvisoriesAfter")
+                    + " avis estimés, étendu → " + Json.objectOrEmpty(overrides.get("extended")).get("predictedAdvisoriesAfter")
+                    + " (sur " + overrides.get("distinctAdvisories") + ")");
+        }
+
         if (complete) {
             var first = fingerprint(scan);
             var second = fingerprint(engine.scan(sbom, true));
@@ -190,7 +221,7 @@ public final class CorpusBenchmark {
         }
         md.append("\n## Spring Boot\n\n");
         for (Result r : results) if (!"—".equals(r.boot())) md.append("- **").append(r.project()).append("** : ").append(r.boot()).append('\n');
-        md.append("\n## Écarts\n\n");
+        md.append("\n## Écarts et notes\n\n");
         boolean any = false;
         for (Result r : results) {
             for (String v : r.violations()) { md.append("- ").append(r.project()).append(" : ").append(v).append('\n'); any = true; }

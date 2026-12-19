@@ -21,7 +21,15 @@ public final class RemediationPlanner {
     private static final Pattern NUMERIC = Pattern.compile("[0-9]{1,6}(\\.[0-9]{1,6}){1,4}");
     private static final int MAX_CANDIDATES = 15;
 
+    /** Worksheet plus copy-ready overrides. */
     public static Map<String,Object> forScan(Scan scan) {
+        Map<String,Object> response = new LinkedHashMap<>(baseForScan(scan));
+        response.put("overrides", OverrideSnippets.forScan(scan));
+        return response;
+    }
+
+    /** Worksheet without the copy-ready overrides (which are themselves derived from it). */
+    static Map<String,Object> baseForScan(Scan scan) {
         List<Map<String,Object>> plans = new ArrayList<>();
         Map<String,List<Vulnerability>> groups = new LinkedHashMap<>();
         if (!"NOT_CHECKED".equals(scan.status())) {
@@ -280,7 +288,7 @@ public final class RemediationPlanner {
 
     /** Candidate versions above the installed one, release versions only: every version published on
      * Maven Central when known (OSV also cites commercial-only versions), else every OSV fixed bound. */
-    private static List<String> rangeCandidates(String current, List<Vulnerability> active, List<String> released) {
+    static List<String> rangeCandidates(String current, List<Vulnerability> active, List<String> released) {
         Set<String> out = new LinkedHashSet<>();
         if (released != null) out.addAll(released);
         else for (Vulnerability v : active) {
