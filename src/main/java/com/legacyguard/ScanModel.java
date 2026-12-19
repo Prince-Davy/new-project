@@ -374,26 +374,39 @@ public final class ScanModel {
     }
 
     /** Versions managed by candidate Spring Boot releases for the scan's vulnerable artifacts. */
-    public record BootOption(String version, Map<String,String> managed) {
+    public record BootOption(String version, Map<String,String> managed, Map<String,String> properties) {
         public BootOption {
             managed = Map.copyOf(managed);
+            properties = properties == null ? Map.of() : Map.copyOf(properties);
             if (version == null || !version.matches("[A-Za-z0-9_.\\-]{1,60}")) throw new IllegalArgumentException("Boot version");
         }
+        /** Without property names (scans made before copy-ready overrides). */
+        public BootOption(String version, Map<String,String> managed) { this(version, managed, Map.of()); }
     }
 
     /** Spring Boot BOM data read at scan time. Unavailable means "not evaluated". */
-    public record BootEvidence(boolean available, String fetchedAt, String currentVersion, List<BootOption> options) {
+    public record BootEvidence(boolean available, String fetchedAt, String currentVersion, List<BootOption> options,
+                               Map<String,List<String>> importedBomReleases) {
         public BootEvidence {
             options = List.copyOf(options);
+            Map<String,List<String>> releases = new LinkedHashMap<>();
+            if (importedBomReleases != null) importedBomReleases.forEach((k, v) -> releases.put(k, List.copyOf(v)));
+            importedBomReleases = java.util.Collections.unmodifiableMap(releases);
             if (!available && (!fetchedAt.isBlank() || !currentVersion.isBlank() || !options.isEmpty()))
                 throw new IllegalArgumentException("Unverified Boot data must be empty");
             if (options.size() > 30) throw new IllegalArgumentException("Too many Boot options");
         }
+        /** Without imported-BOM release lists (scans made before copy-ready overrides). */
+        public BootEvidence(boolean available, String fetchedAt, String currentVersion, List<BootOption> options) {
+            this(available, fetchedAt, currentVersion, options, Map.of());
+        }
         public static BootEvidence unavailable() { return new BootEvidence(false, "", "", List.of()); }
         public Map<String,Object> toMap() {
             List<Map<String,Object>> list = new ArrayList<>();
-            for (BootOption o : options) list.add(Map.of("version", o.version(), "managed", new java.util.TreeMap<>(o.managed())));
-            return Map.of("available", available, "fetchedAt", fetchedAt, "currentVersion", currentVersion, "options", list);
+            for (BootOption o : options) list.add(Map.of("version", o.version(), "managed", new java.util.TreeMap<>(o.managed()),
+                    "properties", new java.util.TreeMap<>(o.properties())));
+            return Map.of("available", available, "fetchedAt", fetchedAt, "currentVersion", currentVersion, "options", list,
+                    "importedBomReleases", new java.util.TreeMap<>(importedBomReleases));
         }
         public static BootEvidence fromMap(Object input) {
             if (!(input instanceof Map<?,?> raw) || !Boolean.TRUE.equals(raw.get("available"))) return unavailable();
@@ -410,9 +423,27 @@ public final class ScanModel {
                             return unavailable();
                         managed.put(e.getKey(), version);
                     }
-                    options.add(new BootOption(Json.string(item.get("version")), managed));
+                    Map<String,String> properties = new LinkedHashMap<>();
+                    for (var e : Json.objectOrEmpty(item.get("properties")).entrySet()) {
+                        String property = Json.string(e.getValue());
+                        if (!MavenCentralClient.valid(e.getKey()) || !property.matches("[A-Za-z0-9_.\\-]{1,100}"))
+                            return unavailable();
+                        properties.put(e.getKey(), property);
+                    }
+                    options.add(new BootOption(Json.string(item.get("version")), managed, properties));
                 }
-                return new BootEvidence(true, fetchedAt, Json.string(raw.get("currentVersion")), options);
+                Map<String,List<String>> releases = new LinkedHashMap<>();
+                for (var e : Json.objectOrEmpty(raw.get("importedBomReleases")).entrySet()) {
+                    if (!e.getKey().matches("[A-Za-z0-9_.\\-]{1,100}")) return unavailable();
+                    List<String> list = new ArrayList<>();
+                    for (Object v : Json.array(e.getValue())) {
+                        String value = Json.string(v);
+                        if (!value.matches("[A-Za-z0-9_.\\-]{1,100}") || list.size() >= 5_000) return unavailable();
+                        list.add(value);
+                    }
+                    releases.put(e.getKey(), list);
+                }
+                return new BootEvidence(true, fetchedAt, Json.string(raw.get("currentVersion")), options, releases);
             } catch (RuntimeException ex) {
                 return unavailable();
             }

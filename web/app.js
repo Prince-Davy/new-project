@@ -308,6 +308,27 @@ function springBootPanel(sb) {
   }).join('');
   return `<section class="boot-plan" aria-label="Options Spring Boot"><h5>Monter Spring Boot plutôt que chaque dépendance</h5><p>${escapeHtml(sb.summaryLine || '')}</p><div class="graph-table-wrap"><table class="graph-table"><thead><tr><th>Spring Boot</th><th>Changement</th><th>Avis corrigés</th><th>Restants (gérés par Boot)</th><th>Dépendances hors BOM</th><th>Migration</th></tr></thead><tbody>${rows}</tbody></table></div><p class="vuln-hint">${escapeHtml(sb.notice || '')}</p></section>`;
 }
+// Copy-ready overrides: a compatible block (recommended) and an extended block (to test).
+function overridesPanel(o) {
+  if (!o || o.available !== true) return '';
+  const total = Number(o.distinctAdvisories) || 0;
+  const block = (b, key, title, open) => {
+    if (!b) return '';
+    const entries = (Array.isArray(b.entries) ? b.entries : []).filter(e => !e.familySibling).length;
+    const beyond = (Array.isArray(b.beyondThisBlock) ? b.beyondThisBlock : []).map(x =>
+      `<li><strong>${escapeHtml(x.family)}</strong>${x.fullTarget ? ' → ' + escapeHtml(x.fullTarget) : ''} : ${escapeHtml(x.note)}</li>`).join('');
+    const code = (id, text) => text ? `<div class="snippet"><button type="button" class="copy-snippet" data-copy="${id}">Copier</button><pre><code id="${id}">${escapeHtml(text)}</code></pre></div>` : '';
+    return `<details class="override-block"${open ? ' open' : ''}><summary>${escapeHtml(title)} · ${entries} dépendance(s) · estimation après application : <strong>${Number(b.predictedAdvisoriesAfter) || 0} avis</strong> sur ${total}</summary>
+      <p class="vuln-hint">${escapeHtml(b.notice || '')}</p>
+      <h6>Maven</h6>${code(key + '-maven', b.maven)}${code(key + '-maven-props', b.mavenProperties)}
+      <h6>Gradle</h6>${code(key + '-gradle', b.gradle)}${code(key + '-gradle-props', b.gradleProperties)}
+      ${beyond ? `<h6>Non inclus dans ce bloc</h6><ul class="beyond-list">${beyond}</ul>` : ''}</details>`;
+  };
+  return `<section class="override-plan" aria-label="Correctifs prêts à copier"><h5>Correctifs prêts à copier</h5>
+    <p class="vuln-hint">Estimation fondée sur les avis connus pour les versions installées : de nouveaux avis peuvent viser les versions cibles. Après application, compiler, tester et relancer l'analyse.</p>
+    ${block(o.compatible, 'ov-compatible', 'Bloc compatible avec la pile actuelle (recommandé)', true)}
+    ${block(o.extended, 'ov-extended', 'Bloc étendu, à tester', false)}</section>`;
+}
 function pilotTopActions(s) {
   const values = [];
   const vulnerabilities = Array.isArray(s.vulnerabilities) ? s.vulnerabilities : [];
@@ -407,7 +428,7 @@ function renderDetail(s) {
     ${(graph.warnings || []).map(w => `<p class="graph-warning">${escapeHtml(localizedReportText(w))}</p>`).join('')}
     ${variantRows ? `<details class="graph-variants"><summary>Versions multiples détectées (${(graph.versionVariants||[]).length}) — conflit Maven non prouvé</summary><ul>${variantRows}</ul></details>` : ''}
     ${graphRows ? `<details class="graph-variants"><summary>Explorer les dépendances classées (${(graph.components||[]).length})</summary><div class="graph-table-wrap"><table class="graph-table"><thead><tr><th>Composant</th><th>Version</th><th>Classement</th><th>Chemin exemple</th></tr></thead><tbody>${graphRows}</tbody></table></div>${(graph.components||[]).length > 100 ? '<p class="graph-warning">Aperçu limité aux 100 premières lignes. Export CSV complet disponible ci-dessous.</p>' : ''}</details>` : '<p class="vuln-hint">Aucune relation exploitable : régénérer un SBOM CycloneDX avec sa section dependencies.</p>'}`;
-  const remediationSection = `<h4 class="detail-subheading">Pistes de remédiation</h4>${springBootPanel(s.remediationPlan?.springBoot)}<p class="risk-caveat">Cliquez sur « Contrôler cette version sur OSV » pour interroger la version candidate en direct. Des coordonnées Maven seront envoyées à OSV.dev. Le contrôle ne valide pas les dépendances transitives, le BOM, la compilation ou l'exploitabilité. Aucun correctif n'est appliqué automatiquement.</p>${remediations || '<p class="vuln-hint">Aucune proposition disponible : contrôle OSV absent ou sans correspondance.</p>'}`;
+  const remediationSection = `<h4 class="detail-subheading">Pistes de remédiation</h4>${springBootPanel(s.remediationPlan?.springBoot)}${overridesPanel(s.remediationPlan?.overrides)}<p class="risk-caveat">Cliquez sur « Contrôler cette version sur OSV » pour interroger la version candidate en direct. Des coordonnées Maven seront envoyées à OSV.dev. Le contrôle ne valide pas les dépendances transitives, le BOM, la compilation ou l'exploitabilité. Aucun correctif n'est appliqué automatiquement.</p>${remediations || '<p class="vuln-hint">Aucune proposition disponible : contrôle OSV absent ou sans correspondance.</p>'}`;
   const critical = (s.vulnerabilities || []).filter(v => v.triage === 'P0' || v.triage === 'P1').length;
   const suggestions = (s.vulnerabilities || []).filter(v => (v.fixedVersions || []).length && !v.withdrawn).length;
   const unqualified = (s.vulnerabilities || []).filter(v => !v.enriched || v.withdrawn
@@ -451,6 +472,15 @@ function renderDetail(s) {
     el('vuln-severity').addEventListener('change', filter);
     filter();
   }
+  detail.querySelectorAll('.copy-snippet').forEach(button => {
+    button.addEventListener('click', async () => {
+      const code = document.getElementById(button.dataset.copy);
+      if (!code) return;
+      try { await navigator.clipboard.writeText(code.textContent); button.textContent = 'Copié'; }
+      catch { button.textContent = 'Copie impossible : sélectionner le texte'; }
+      setTimeout(() => { button.textContent = 'Copier'; }, 2000);
+    });
+  });
   detail.querySelectorAll('.verify-candidate').forEach(button => {
     button.addEventListener('click', async () => {
       const container = button.closest('li')?.querySelector('.candidate-result');

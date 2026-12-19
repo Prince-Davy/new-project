@@ -390,6 +390,22 @@ test('Spring Boot panel lists each line and the decision summary includes it', (
   assert.equal(vm.runInContext('springBootPanel({available:false})', e.ctx), '');
 });
 
+test('overrides panel shows both blocks with copy buttons and escapes the snippet text', () => {
+  const e=environment();
+  const overrides={available:true,springBootParent:'2.7.18',distinctAdvisories:170,
+    compatible:{entries:[{coordinate:'g:a',from:'1.0',to:'1.1',familySibling:false},{coordinate:'g:b',from:'1.0',to:'1.1',familySibling:true}],
+      predictedAdvisoriesAfter:74,notice:'Bloc compatible.',maven:'<dependencyManagement>\n</dependencyManagement>\n',mavenProperties:'',gradle:"dependency 'g:a:1.1'",gradleProperties:'',
+      beyondThisBlock:[{family:'com.google.guava 29.0-jre',fullTarget:'33.7.2-jre',note:'montée de version majeure nécessaire'}]},
+    extended:{entries:[],predictedAdvisoriesAfter:47,notice:'Bloc étendu.',maven:'',gradle:'',beyondThisBlock:[]}};
+  const html=vm.runInContext(`overridesPanel(${JSON.stringify(overrides)})`, e.ctx);
+  assert.match(html,/Bloc compatible avec la pile actuelle \(recommandé\) · 1 dépendance\(s\) · estimation après application : <strong>74 avis<\/strong> sur 170/);
+  assert.match(html,/<code id="ov-compatible-maven">&lt;dependencyManagement&gt;/);
+  assert.match(html,/class="copy-snippet" data-copy="ov-compatible-maven"/);
+  assert.match(html,/com\.google\.guava 29\.0-jre<\/strong> → 33\.7\.2-jre : montée de version majeure nécessaire/);
+  assert.match(html,/Bloc étendu, à tester · 0 dépendance\(s\) · estimation après application : <strong>47 avis/);
+  assert.equal(vm.runInContext('overridesPanel({available:false})', e.ctx), '');
+});
+
 test('historic or offline scans do not fabricate a negative CISA KEV result', () => {
   const e=environment();
   e.ctx.sample={...reports[0],kevEvidence:{available:false,fetchedAt:'',catalogDate:'',matchedCves:{}},

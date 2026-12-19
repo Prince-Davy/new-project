@@ -45,11 +45,12 @@ public final class SpringBootBomClient {
         if (published == null || published.isEmpty()) return BootEvidence.unavailable();
         List<String> wanted = vulnerableCoordinates.stream().filter(MavenCentralClient::valid).distinct().toList();
         Semaphore slots = new Semaphore(4);
+        Map<String,String> importBoms = new java.util.concurrent.ConcurrentHashMap<>();
         List<CompletableFuture<BootOption>> futures = new ArrayList<>();
         for (String line : candidateLines(currentBoot, published)) {
             futures.add(CompletableFuture.supplyAsync(() -> {
                 slots.acquireUninterruptibly();
-                try { return option(line, wanted); } finally { slots.release(); }
+                try { return option(line, wanted, importBoms); } finally { slots.release(); }
             }));
         }
         List<BootOption> options = new ArrayList<>();
@@ -61,25 +62,36 @@ public final class SpringBootBomClient {
         }
         if (options.isEmpty()) return BootEvidence.unavailable();
         options.sort(Comparator.comparing(BootOption::version, MavenVersion::compare));
-        return new BootEvidence(true, clock.instant().toString(), currentBoot, options);
+        // Published versions of each imported BOM, so that a property such as spring-framework.version
+        // is only suggested with a value that exists for spring-framework-bom.
+        Map<String,List<String>> importedReleases = new LinkedHashMap<>();
+        for (var e : new java.util.TreeMap<>(importBoms).entrySet()) {
+            List<String> versions = central.versionsOf(e.getValue());
+            if (versions != null && !versions.isEmpty()) importedReleases.put(e.getKey(), versions);
+        }
+        return new BootEvidence(true, clock.instant().toString(), currentBoot, options, importedReleases);
     }
 
-    private BootOption option(String bootVersion, List<String> wanted) {
+    private BootOption option(String bootVersion, List<String> wanted, Map<String,String> importBoms) {
         String pom = central.pom(BOOT_BOM, bootVersion);
         List<BomReader.Managed> entries = BomReader.read(pom, bootVersion);
         if (entries.isEmpty()) return null;
-        Map<String,String> direct = new LinkedHashMap<>();
+        Map<String,String> direct = new LinkedHashMap<>(), directProperty = new LinkedHashMap<>();
         List<BomReader.Managed> imports = new ArrayList<>();
         for (var e : entries) {
             if (e.imported()) imports.add(e);
-            else direct.putIfAbsent(e.coordinate(), e.version());
+            else {
+                direct.putIfAbsent(e.coordinate(), e.version());
+                if (!e.versionProperty().isEmpty()) directProperty.putIfAbsent(e.coordinate(), e.versionProperty());
+            }
         }
         // Most specific imported BOM first (com.fasterxml.jackson before com.fasterxml).
         imports.sort(Comparator.comparingInt((BomReader.Managed m) -> m.groupId().length()).reversed());
         Map<String, Map<String,String>> importedCache = new LinkedHashMap<>();
-        Map<String,String> managed = new LinkedHashMap<>();
+        Map<String,String> managed = new LinkedHashMap<>(), properties = new LinkedHashMap<>();
         for (String coordinate : wanted) {
             String version = direct.get(coordinate);
+            if (version != null && directProperty.containsKey(coordinate)) properties.put(coordinate, directProperty.get(coordinate));
             if (version == null) {
                 String group = coordinate.substring(0, coordinate.indexOf(':'));
                 for (var imp : imports) {
@@ -93,11 +105,17 @@ public final class SpringBootBomClient {
                         return map;
                     });
                     version = content.get(coordinate);
-                    if (version != null) break;
+                    if (version != null) {
+                        if (!imp.versionProperty().isEmpty()) {
+                            properties.put(coordinate, imp.versionProperty());
+                            importBoms.putIfAbsent(imp.versionProperty(), imp.coordinate());
+                        }
+                        break;
+                    }
                 }
             }
             if (version != null) managed.put(coordinate, version);
         }
-        return new BootOption(bootVersion, managed);
+        return new BootOption(bootVersion, managed, properties);
     }
 }

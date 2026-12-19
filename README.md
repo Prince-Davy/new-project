@@ -45,6 +45,19 @@ Quand le SBOM contient Spring Boot, LegacyGuard lit (en ligne) le BOM `spring-bo
 
 **Limites :** une version fixée explicitement dans votre `pom.xml` n'est pas remplacée par le BOM ; la compatibilité n'est pas testée (Spring Boot 3+ : Java 17 minimum et migration javax → jakarta).
 
+## Correctifs prêts à copier (Maven et Gradle)
+
+Dans « Pistes de remédiation », deux blocs prêts à coller, avec bouton **Copier** :
+
+- **Bloc compatible (recommandé)** : pas de montée de version majeure ; parent Spring Boot monté dans la même version majeure (ex. 2.5.0 → 2.7.18) au lieu de surcharger ses modules ; dépendances gérées par Spring Boot gardées sur la ligne que gère cette version (micrometer 1.9.x, jackson 2.13.x…) ; seuils incompatibles connus non franchis (logback 1.3+, SLF4J 2) ; dernier correctif de la ligne la plus proche.
+- **Bloc étendu (à tester)** : mêmes garde-fous, sans la limite des lignes Spring Boot.
+
+Chaque bloc existe en `<dependencyManagement>` Maven, en propriétés Spring Boot (`<tomcat.version>`, `<spring-framework.version>`… uniquement quand une seule valeur publiée convient), en `dependencyManagement` du plugin Spring et en contraintes Gradle. Les modules de la même famille présents dans le SBOM suivent (tomcat-embed-el avec tomcat-embed-core). Ce qui ne peut pas entrer dans un bloc est listé avec la cible complète et la raison. Une **estimation** du nombre d'avis après application est affichée.
+
+**Validé sur une vraie application Spring Boot 2.5** (recompilée, démarrée, puis réanalysée) : bloc compatible 170 → 80 avis, bloc étendu 170 → 53, failles CISA KEV 3 → 0 dans les deux cas.
+
+**Limites :** l'estimation repose sur les avis connus pour les versions installées ; de nouveaux avis peuvent viser les versions cibles (3 dans l'exemple ci-dessus). Une dépendance déjà déclarée dans votre `dependencyManagement` doit être modifiée à cet endroit. Compiler, tester et relancer l'analyse.
+
 ## Préparation du pilote B2B — corrections de lisibilité et d'exhaustivité
 
 À la suite de l'audit indépendant du produit : correction de quatre blocages de démonstration **sans ajouter de fonctionnalité produit**. Détailler jusqu'à 400 avis distincts dans une enveloppe réseau bornée, compter les avis déjà trouvés dans les scans partiels, afficher les prochaines décisions en premier et distinguer un **seuil documentaire OSV** d'une version réellement vérifiée. Le code est encore un prototype local ; ne pas le présenter comme conforme CRA.
