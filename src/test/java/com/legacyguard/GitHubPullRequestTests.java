@@ -35,6 +35,7 @@ public final class GitHubPullRequestTests {
         Map<String,Object> postedTree, postedCommit, postedPull;
         final List<String> refs = new ArrayList<>();
         boolean truncated, rejectToken, forbidWrites;
+        final List<Object> openPulls = new ArrayList<>();
         byte[] rawPom;   // optional non-UTF-8 pom.xml content
 
         FakeGitHub() throws Exception {
@@ -90,6 +91,7 @@ public final class GitHubPullRequestTests {
                     refs.add(ref);
                     send(e, 201, Map.of("ref", ref, "object", Map.of("sha", C1)));
                 }
+                case "GET /pulls" -> send(e, 200, openPulls);
                 case "POST /pulls" -> {
                     postedPull = Json.object(Json.parse(body));
                     send(e, 201, Map.of("number", 42, "html_url", "https://github.com/acme/erp/pull/42"));
@@ -168,6 +170,25 @@ public final class GitHubPullRequestTests {
             ok("release/2.x".equals(release.get("baseBranch")) && "release/2.x".equals(fake.postedPull.get("base"))
                     && Boolean.FALSE.equals(fake.postedPull.get("draft")) && Json.string(release.get("branch")).startsWith("legacyguard/extended-"),
                     "explicit base branch, extended mode, ready for review: " + release);
+        }
+    }
+
+    /** Running twice on the same branch: the open LegacyGuard pull request is reported, no second branch or PR. */
+    private static void noDuplicatePullRequest() throws Exception {
+        try (FakeGitHub fake = new FakeGitHub()) {
+            var request = new GitHubPullRequest.Request("acme/erp", "", "compatible", TOKEN, true);
+            var first = new GitHubPullRequest(fake.api()).open(named("parent"), request);
+            ok("CREATED".equals(first.get("status")), "first run creates: " + first);
+            String body = Json.string(fake.postedPull.get("body"));
+            ok(body.contains(GitHubPullRequest.MARKER + first.get("fingerprint")), "fingerprint recorded in the description");
+            fake.openPulls.add(Map.of("number", 42, "html_url", "https://github.com/acme/erp/pull/42",
+                    "head", Map.of("ref", String.valueOf(first.get("branch"))), "body", body));
+            int posts = (int) fake.requests.stream().filter(r -> r.startsWith("POST ")).count();
+            var second = new GitHubPullRequest(fake.api()).open(named("parent"), request);
+            ok("ALREADY_OPEN".equals(second.get("status")) && ((Number) second.get("number")).intValue() == 42, "existing pull request reported: " + second);
+            ok(fake.requests.stream().filter(r -> r.startsWith("POST ")).count() == posts, "nothing written the second time");
+            var extended = new GitHubPullRequest(fake.api()).open(named("parent"), new GitHubPullRequest.Request("acme/erp", "", "extended", TOKEN, true));
+            ok("CREATED".equals(extended.get("status")), "other changes (extended mode) still create their own pull request");
         }
     }
 
@@ -310,6 +331,7 @@ public final class GitHubPullRequestTests {
 
     public static void main(String[] args) throws Exception {
         gradleRepository();
+        noDuplicatePullRequest();
         creates();
         nothingToDo();
         refusals();

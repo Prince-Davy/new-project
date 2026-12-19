@@ -99,8 +99,18 @@ final class ProjectInit {
         return "1.10.0";
     }
 
-    /** Init script that applies the CycloneDX plugin to the root project for this run only (the root aggregates subprojects). */
-    static String initScript(String pluginVersion) {
+    /**
+     * Init script for one run. It always forces the CycloneDX tasks to run (never « up to date »), so the SBOM analysed
+     * is the one this run wrote, never an older file. When the project does not declare the plugin, it also applies it to
+     * the root project (the root aggregates subprojects), with placeholder group/version that older plugin lines require.
+     */
+    static String initScript(String pluginVersion, boolean applyPlugin) {
+        String rerun = """
+                allprojects {
+                    tasks.matching { it.name.startsWith('cyclonedx') }.all { outputs.upToDateWhen { false } }
+                }
+                """;
+        if (!applyPlugin) return "// Added by LegacyGuard for one run: SBOM always regenerated.\n" + rerun;
         String pluginClass = pluginVersion.startsWith("3.") ? "org.cyclonedx.gradle.CyclonedxPlugin" : "org.cyclonedx.gradle.CycloneDxPlugin";
         return """
                 // Added by LegacyGuard for one run: generates the CycloneDX SBOM without editing the project.
@@ -114,7 +124,7 @@ final class ProjectInit {
                     if (!project.version || project.version.toString() == 'unspecified') project.version = '0.0.0-legacyguard'
                     apply plugin: %s
                 }
-                """.formatted(pluginVersion, pluginClass);
+                """.formatted(pluginVersion, pluginClass) + rerun;
     }
 
     /** The project already applies the plugin itself (adding it again would clash). */
@@ -123,15 +133,19 @@ final class ProjectInit {
                 || f.text().contains("libs.plugins.cyclonedx"));
     }
 
-    static List<String> gradleArgs(String initScript) {
+    static List<String> gradleArgs(String initScript, boolean offline) {
         List<String> args = new ArrayList<>(List.of("--console=plain"));
+        if (offline) args.add("--offline");
         if (initScript != null) args.addAll(List.of("--init-script", initScript));
         args.add("cyclonedxBom");
         return args;
     }
 
-    static List<String> mavenArgs() {
-        return List.of("-B", MAVEN_PLUGIN, "-DoutputFormat=json", "-DoutputName=bom");
+    static List<String> mavenArgs(boolean offline) {
+        List<String> args = new ArrayList<>(List.of("-B"));
+        if (offline) args.add("-o");
+        args.addAll(List.of(MAVEN_PLUGIN, "-DoutputFormat=json", "-DoutputName=bom"));
+        return args;
     }
 
     /**
@@ -348,6 +362,10 @@ final class ProjectInit {
     static String diagnose(String output, Kind kind, Path project, boolean windows) {
         String o = output == null ? "" : output;
         String gradlew = windows ? ".\\gradlew.bat" : "./gradlew";
+        if (o.contains("No cached version of") || o.contains("available for offline mode") || o.contains("in offline mode")
+                || o.contains("offline mode and the artifact"))
+            return "Mode hors ligne : le plugin CycloneDX ou une dépendance du projet n'est pas encore dans le cache local de "
+                    + (kind == Kind.GRADLE ? "Gradle" : "Maven") + ". Lancez init une fois en ligne (sans --offline) pour le remplir.";
         if (o.contains("waiting for exclusive access to file"))
             return "Un autre programme télécharge déjà Gradle pour ce projet (souvent IntelliJ pendant sa synchronisation). "
                     + "Fermez l'IDE ou attendez la fin de sa synchronisation, puis relancez init.";
@@ -437,7 +455,8 @@ final class ProjectInit {
 
     // ---------------------------------------------------------------- Whole flow
 
-    static void execute(Path dir, String mode, boolean online, Consumer<String> out) throws Exception {
+    /** Runs the whole flow; returns the exit code: 0, or 3 when the analysis is incomplete and nothing could be fixed. */
+    static int execute(Path dir, String mode, boolean online, Consumer<String> out) throws Exception {
         Path project = dir.toAbsolutePath().normalize();
         if (!Files.isDirectory(project)) throw new java.nio.file.NoSuchFileException(dir.toString());
         boolean windows = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).startsWith("windows");
@@ -465,6 +484,8 @@ final class ProjectInit {
                 if (dist.isPresent()) {
                     gradleVersion = gradleVersion(dist.get().url().toString());
                     if (!Files.isRegularFile(dist.get().marker()) && !Files.isRegularFile(dist.get().zip())) {
+                        if (!online) throw new IllegalStateException("Mode hors ligne : Gradle " + gradleVersion + " n'est pas encore installé sur ce poste "
+                                + "(le wrapper devrait le télécharger). Lancez init une fois en ligne (sans --offline).");
                         out.accept("[0/3] Téléchargement de Gradle " + gradleVersion + " pour le wrapper (une seule fois, reprise automatique)…");
                         prefetch(dist.get(), out);
                     }
@@ -484,16 +505,14 @@ final class ProjectInit {
             }
             boolean declared = declaresCycloneDx(buildFiles);
             String pluginVersion = cycloneDxPluginVersion(gradleVersion);
-            if (!declared) {
-                Files.createDirectories(project.resolve(".gradle"));
-                initScript = Files.createTempFile(project.resolve(".gradle"), "legacyguard-init-", ".gradle");
-                Files.writeString(initScript, initScript(pluginVersion), StandardCharsets.UTF_8);
-            }
-            args = gradleArgs(initScript == null ? null : ".gradle/" + initScript.getFileName());
+            Files.createDirectories(project.resolve(".gradle"));
+            initScript = Files.createTempFile(project.resolve(".gradle"), "legacyguard-init-", ".gradle");
+            Files.writeString(initScript, initScript(pluginVersion, !declared), StandardCharsets.UTF_8);
+            args = gradleArgs(".gradle/" + initScript.getFileName(), !online);
             out.accept("[1/3] SBOM : " + tool.label() + " cyclonedxBom" + (declared ? " (plugin CycloneDX déjà déclaré par le projet)"
                     : " (plugin CycloneDX " + pluginVersion + " ajouté pour cette commande seulement, aucun fichier du projet modifié)") + "…");
         } else {
-            args = mavenArgs();
+            args = mavenArgs(!online);
             out.accept("[1/3] SBOM : " + tool.label() + " " + MAVEN_PLUGIN + " (aucun fichier du projet modifié)…");
         }
         Run run;
@@ -501,8 +520,9 @@ final class ProjectInit {
             run = run(command(tool, args, windows), project, env, log, BUILD_TIMEOUT, out);
             if (run.exit() != 0 && initScript != null && run.tail().contains("cyclonedxBom") && run.tail().contains("already exists")) {
                 out.accept("      plugin CycloneDX déjà appliqué par le build : nouvelle tentative sans l'ajouter…");
+                Files.writeString(initScript, initScript("", false), StandardCharsets.UTF_8);
                 started = System.currentTimeMillis();
-                run = run(command(tool, gradleArgs(null), windows), project, env, log, BUILD_TIMEOUT, out);
+                run = run(command(tool, gradleArgs(".gradle/" + initScript.getFileName(), !online), windows), project, env, log, BUILD_TIMEOUT, out);
             }
         } finally {
             if (initScript != null) Files.deleteIfExists(initScript);
@@ -519,9 +539,12 @@ final class ProjectInit {
             msg.append("\nJournal complet : ").append(failed.log());
             throw new IllegalStateException(msg.toString());
         }
-        // A task Gradle or Maven found up to date keeps its previous SBOM: still valid for unchanged inputs.
-        Path sbom = freshSbom(project, started).or(() -> Main.findSbom(project)).orElseThrow(() -> new IllegalStateException(
-                "Le build a réussi mais aucun SBOM CycloneDX n'a été trouvé aux emplacements habituels. Journal : " + log));
+        // Only the SBOM this run wrote: an older file (another tool, an earlier version of the project) is never analysed.
+        final long since = started;
+        Path sbom = freshSbom(project, since).orElseThrow(() -> new IllegalStateException(
+                "Le build a réussi mais n'a écrit aucun SBOM CycloneDX aux emplacements habituels"
+                + Main.findSbom(project).map(old -> " (le fichier existant " + project.relativize(old).toString().replace('\\', '/')
+                        + " est antérieur à cette exécution et n'est pas utilisé)").orElse("") + ". Journal : " + log));
         String body = Files.readString(sbom, StandardCharsets.UTF_8);
         out.accept("      SBOM : " + project.relativize(sbom).toString().replace('\\', '/'));
 
@@ -537,19 +560,27 @@ final class ProjectInit {
                 + (byPriority.isEmpty() ? "" : " (" + String.join(", ", byPriority.entrySet().stream().map(e -> e.getKey() + " : " + e.getValue()).toList()) + ")")
                 + (kev > 0 ? ", dont " + kev + " CVE exploitée(s) activement (CISA KEV)" : "")
                 + (scan.springBootVersion() == null || scan.springBootVersion().isBlank() ? "" : " — Spring Boot " + scan.springBootVersion()) + ".");
+        if (online && !ProjectPatcher.complete(scan)) {
+            var c = scan.osvCoverage();
+            out.accept("      ! Analyse incomplète : " + (c == null ? "couverture OSV inconnue" : (c.total() - c.queried()) + " dépendance(s) sur " + c.total() + " non vérifiée(s) sur OSV") + ".");
+        }
         out.accept("      Statut : " + scan.status() + ". Rapport détaillé dans l'interface web (java -jar legacyguard.jar, puis http://127.0.0.1:8080).");
 
         // 3. Patch
         if (!online) {
             out.accept("[3/3] Correction : relancez sans --offline (la correction exige une analyse vérifiée en ligne).");
-            return;
+            return 0;
         }
         out.accept("[3/3] Correction (mode " + mode + ")…");
         var result = ProjectPatcher.patch(buildFiles, scan, mode);
         for (Object note : (List<?>) result.get("notes")) out.accept("      " + (Boolean.TRUE.equals(result.get("nothingToFix")) ? "" : "! ") + note);
         if (Boolean.TRUE.equals(result.get("nothingToFix"))) {
+            if (Boolean.FALSE.equals(result.get("analysisComplete"))) {
+                out.accept("Terminé : aucun patch écrit. Analyse incomplète (code de sortie 3) : ce résultat ne vaut pas validation.");
+                return 3;
+            }
             out.accept("Terminé : aucun patch écrit, le projet n'a pas besoin d'être modifié.");
-            return;
+            return 0;
         }
         Path target = patchFile;
         Files.writeString(target, (String) result.get("patch"), StandardCharsets.UTF_8);
@@ -563,5 +594,6 @@ final class ProjectInit {
                 + "Estimation après application : " + result.get("predictedAdvisoriesAfter") + " avis distincts sur " + result.get("distinctAdvisories") + ".");
         out.accept("Patch : " + target + "\nAppliquer : git apply legacyguard.patch   puis vérifier : "
                 + (kind == Kind.GRADLE ? (windows ? ".\\gradlew.bat build" : "./gradlew build") : (windows ? "mvn verify (ou .\\mvnw.cmd verify)" : "mvn verify")));
+        return 0;
     }
 }

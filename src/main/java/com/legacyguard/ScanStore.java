@@ -45,8 +45,9 @@ public final class ScanStore {
     public List<Scan> list() throws IOException {
         List<Scan> scans = new ArrayList<>();
         try (var files = Files.list(directory)) {
+            // Newest files first (identifiers are random UUIDs, so their order says nothing), then the 500 kept.
             for (Path path : files.filter(p -> p.getFileName().toString().matches("[0-9a-fA-F-]{36}\\.json"))
-                    .sorted(Comparator.comparing(Path::getFileName).reversed()).limit(500).toList()) {
+                    .sorted(Comparator.comparingLong(ScanStore::modified).reversed().thenComparing(Path::getFileName)).limit(500).toList()) {
                 try { scans.add(Scan.fromMap(Json.object(Json.parse(Files.readString(path, StandardCharsets.UTF_8))))); }
                 catch (RuntimeException ex) { System.err.println("Skipping malformed scan file: " + path.getFileName()); }
             }
@@ -55,4 +56,8 @@ public final class ScanStore {
         return List.copyOf(scans);
     }
     public boolean delete(String id) throws IOException { return Files.deleteIfExists(file(id)); }
+
+    private static long modified(Path p) {
+        try { return Files.getLastModifiedTime(p).toMillis(); } catch (IOException ex) { return 0L; }
+    }
 }

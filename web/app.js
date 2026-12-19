@@ -402,19 +402,29 @@ function projectPatchResult(r) {
   const perFile = changed.map((f, i) => `<details class="pom-file-diff"><summary><code>${escapeHtml(f.path)}</code></summary>
       <button type="button" class="pom-download-file" data-index="${i}">Télécharger ce fichier</button>
       <pre class="pom-diff"><code>${diffHtml(f.diff)}</code></pre></details>`).join('');
-  const summary = `<strong>${changed.length} fichier(s) modifié(s)</strong> sur ${files.length} · ${list(r.changes).length} modification(s) · estimation après application : <strong>${Number(r.predictedAdvisoriesAfter) || 0} avis distincts</strong>${r.distinctAdvisories ? ' sur ' + (Number(r.distinctAdvisories) || 0) : ''}${r.javaVersion ? ' · Java ' + escapeHtml(r.javaVersion) + ' détecté' : ''}`;
-  return `<p>${summary}</p>
+  const summary = `<strong>${changed.length} fichier(s) modifié(s)</strong> sur ${files.length} · ${list(r.changes).length} modification(s) · estimation après application : <strong>${Number(r.predictedAdvisoriesAfter) || 0} avis distincts</strong>${r.distinctAdvisories ? ' sur ' + (Number(r.distinctAdvisories) || 0) : ''}${r.estimateAdjusted ? ' (ajustée au patch réellement produit)' : ''}${r.javaVersion ? ' · Java ' + escapeHtml(r.javaVersion) + ' détecté' : ''}`;
+  // Another project's files: the patch is shown for review but never offered for download.
+  const wrongProject = r.projectMatch === false;
+  const warnings = (wrongProject ? '<p class="risk-caveat"><strong>Ces fichiers ne contiennent pas le projet analysé :</strong> téléchargement désactivé. Importez le dossier du projet correspondant au SBOM.</p>' : '')
+    + (r.analysisComplete === false ? '<p class="risk-caveat"><strong>Analyse incomplète :</strong> une partie des dépendances n’a pas été vérifiée sur OSV ; ce résultat ne vaut pas validation.</p>' : '');
+  const none = r.analysisComplete === false ? '<p>Aucune modification automatique possible avec les dépendances vérifiées.</p>'
+    : '<p>Aucune modification nécessaire : les versions sont déjà au niveau du bloc.</p>';
+  return `${warnings}<p>${summary}</p>
     ${notes ? `<ul class="beyond-list">${notes}</ul>` : ''}
     ${incomingHtml(r)}
     ${modules.length > 1 ? `<details class="pom-modules"><summary>${modules.length} ${gradle ? 'projets Gradle lus (racine et sous-projets)' : 'pom.xml lus (parents et modules)'}</summary><ul>${tree}</ul></details>` : ''}
     <div class="graph-table-wrap"><table class="graph-table"><thead><tr><th>Fichier</th><th>Dépendance</th><th>Version</th><th>Modifiée via</th><th>Où</th></tr></thead><tbody>${changes}</tbody></table></div>
-    ${changed.length ? `<div class="snippet"><button type="button" class="pom-download-patch">Télécharger le patch (git apply)</button> <button type="button" class="pom-copy-patch">Copier le patch</button>
-    <p class="vuln-hint">À la racine du projet : <code>git apply legacyguard.patch</code></p>${perFile}</div>` : '<p>Aucune modification nécessaire : les versions sont déjà au niveau du bloc.</p>'}`;
+    ${changed.length && !wrongProject ? `<div class="snippet"><button type="button" class="pom-download-patch">Télécharger le patch (git apply)</button> <button type="button" class="pom-copy-patch">Copier le patch</button>
+    <p class="vuln-hint">À la racine du projet : <code>git apply legacyguard.patch</code></p>${perFile}</div>` : changed.length ? `<div class="snippet">${perFile.replace(/<button type="button" class="pom-download-file"[^>]*>[^<]*<\/button>/g, '')}</div>` : none}`;
 }
 // Result of /github-pr: link to the pull request, or why nothing was opened.
 function githubPrResult(r) {
   const notes = (Array.isArray(r.notes) ? r.notes : []).map(n => `<li>${escapeHtml(n)}</li>`).join('');
   const estimate = `estimation après fusion : <strong>${Number(r.predictedAdvisoriesAfter) || 0} avis distincts</strong>${r.distinctAdvisories ? ' sur ' + (Number(r.distinctAdvisories) || 0) : ''}`;
+  if (r.status === 'ALREADY_OPEN') {
+    const open = /^https:\/\//.test(String(r.url || '')) ? String(r.url) : '';
+    return `<p>La pull request n° ${Number(r.number) || 0} propose déjà exactement ces modifications${open ? ` : <a href="${escapeHtml(open)}" target="_blank" rel="noopener noreferrer">${escapeHtml(open)}</a>` : ''}. Aucune nouvelle branche ni pull request créée.</p>`;
+  }
   if (r.status === 'NOTHING_TO_DO')
     return `<p>Rien à corriger sur la branche <code>${escapeHtml(r.baseBranch)}</code> de ${escapeHtml(r.repository)} : les versions sont déjà au niveau du bloc. Aucune branche ni pull request créée.</p>`;
   const url = /^https:\/\//.test(String(r.url || '')) ? String(r.url) : '';
@@ -642,7 +652,10 @@ function renderDetail(s) {
   });
   detail.querySelectorAll('.verify-candidate').forEach(button => {
     button.addEventListener('click', async () => {
-      const container = button.closest('li')?.querySelector('.candidate-result');
+      // The result area follows its own button (main target in a paragraph, other candidates in list items).
+      const next = button.nextElementSibling;
+      const container = next?.classList.contains('candidate-result') ? next
+        : (button.closest('.candidate-action, li, p')?.querySelector('.candidate-result') || null);
       if (!container) return;
       button.disabled = true;
       container.textContent = 'Interrogation OSV en cours...';

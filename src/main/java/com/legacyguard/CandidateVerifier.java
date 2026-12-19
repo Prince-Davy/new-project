@@ -5,6 +5,7 @@ import com.legacyguard.ScanModel.Scan;
 import com.legacyguard.ScanModel.Vulnerability;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -32,8 +33,15 @@ public final class CandidateVerifier {
             }
         }
         if (plan == null) throw new IllegalArgumentException("Dependency is not in this scan's remediation worksheet");
-        boolean approved = Json.arrayOrEmpty(plan.get("candidates")).stream()
-                .map(Json::object).anyMatch(p -> candidate.equals(p.get("version")));
+        // Any version the worksheet itself shows with a check button: listed candidates, the computed target,
+        // the best version on the current major and the family's version on the current major.
+        Set<String> proposed = new HashSet<>();
+        Json.arrayOrEmpty(plan.get("candidates")).stream().map(Json::object).forEach(p -> proposed.add(Json.string(p.get("version"))));
+        proposed.add(Json.string(plan.get("minimumCommonCandidate")));
+        proposed.add(Json.string(Json.objectOrEmpty(plan.get("bestOnCurrentMajor")).get("version")));
+        proposed.add(Json.string(Json.objectOrEmpty(Json.objectOrEmpty(plan.get("family")).get("familyStayOnMajor")).get("version")));
+        proposed.remove("");
+        boolean approved = proposed.contains(candidate);
         if (!approved) throw new IllegalArgumentException("Candidate was not proposed for this dependency and scan");
 
         List<String> originalIds = scan.vulnerabilities().stream()

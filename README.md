@@ -37,6 +37,14 @@ Il lève seul les blocages courants :
 | Ancien plugin CycloneDX exigeant group et version | valeurs provisoires pour cette commande seulement |
 | Plugin CycloneDX déjà déclaré par le projet | l'utilise tel quel |
 
+Garanties de fiabilité :
+
+- **SBOM toujours régénéré** : les tâches CycloneDX sont forcées à s'exécuter, et seul un SBOM écrit pendant cette exécution est analysé ; un fichier plus ancien (autre outil, ancienne version du projet) est refusé avec un message.
+- **Analyse incomplète jamais présentée comme saine** : si des dépendances n'ont pas pu être vérifiées sur OSV (écosystème non pris en charge, coordonnées incomplètes, service indisponible), le résultat le dit, ne parle pas d'« aucune faille connue » et, s'il n'y a rien à corriger, se termine avec le **code de sortie 3** (exploitable en intégration continue). Même règle pour `--patch-pom` et dans l'interface.
+- **Estimation du patch réel** : si une correction du bloc n'a pas pu être placée dans les fichiers, ses avis restent comptés et l'estimation est signalée comme ajustée.
+- **Bon projet** : `--patch-pom` refuse d'écrire un patch quand les fichiers ne contiennent pas le projet analysé (`--force` pour passer outre) ; l'interface n'en propose pas le téléchargement.
+- **Hors ligne réel** : `init --offline` passe `--offline` à Gradle et `-o` à Maven et n'installe rien ; si le plugin ou Gradle manquent au cache local, il le dit.
+
 Sinon, il explique la cause en une phrase avec la marche à suivre : téléchargement verrouillé par l'IDE, JDK de la toolchain manquant, proxy d'entreprise, dépôts inaccessibles, dépendances qui ne se résolvent pas, wrapper incomplet, Maven absent. Le journal complet du build est conservé dans `~/.legacyguard/logs/`. Un `legacyguard.patch` d'une exécution précédente est signalé.
 
 ### Étape par étape

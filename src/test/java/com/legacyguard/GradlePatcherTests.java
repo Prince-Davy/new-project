@@ -197,6 +197,43 @@ public final class GradlePatcherTests {
         ok(GradlePatcher.wellFormed("a { b(\"}\") /* { */ }") && !GradlePatcher.wellFormed("a { b("), "braces in strings and comments ignored");
     }
 
+    /** Audit fixes: incomplete analysis never reported as clean; estimate of the patch actually produced; wrong project refused. */
+    @SuppressWarnings("unchecked")
+    private static void auditFixes() throws Exception {
+        var map = new java.util.LinkedHashMap<String,Object>(OverrideSnippetsTests.sample().toMap(true));
+        map.put("vulnerabilities", List.of());
+        map.put("status", "PARTIAL");
+        map.put("osvCoverage", Map.of("available", true, "total", 4, "queried", 1));
+        var partial = ProjectPatcher.patch(kotlinProject(), ScanModel.Scan.fromMap(map), "compatible");
+        String notes = partial.get("notes").toString();
+        ok(Boolean.FALSE.equals(partial.get("analysisComplete")) && notes.contains("Analyse incomplète : 3 dépendance(s) sur 4")
+                && notes.contains("ne vaut pas validation") && !notes.contains("Aucune faille connue"), "partial analysis never « no known vulnerability »: " + notes);
+
+        // No dependencies block: the transitive overrides cannot be placed, their advisories stay in the estimate.
+        String bare = "plugins { id 'java' }\nrepositories { mavenCentral() }\n";
+        var unplaced = ProjectPatcher.patch(List.of(new PomFile("build.gradle", bare)), OverrideSnippetsTests.sample(), "compatible");
+        var full = OverrideSnippets.forScan(OverrideSnippetsTests.sample());
+        long theory = ((Number) Json.object(full.get("compatible")).get("predictedAdvisoriesAfter")).longValue();
+        long real = ((Number) unplaced.get("predictedAdvisoriesAfter")).longValue();
+        ok(Boolean.TRUE.equals(unplaced.get("estimateAdjusted")) && real > theory && real <= OverrideSnippetsTests.sample().vulnerabilities().stream().map(v -> v.id()).distinct().count(),
+                "estimate follows the real patch: theory " + theory + ", real " + real);
+        ok(unplaced.get("notes").toString().contains("non placée(s)") || unplaced.get("notes").toString().contains("n'a pas pu être placée"), "reason given: " + unplaced.get("notes"));
+        var placed = ProjectPatcher.patch(kotlinProject(), OverrideSnippetsTests.sample(), "compatible");
+        ok(!Boolean.TRUE.equals(placed.get("estimateAdjusted")) && ((List<?>) placed.get("unplacedCorrections")).isEmpty(),
+                "every correction placed: theory kept " + placed.get("unplacedCorrections"));
+
+        var other = ProjectPatcher.patch(List.of(new PomFile("build.gradle", bare), new PomFile("settings.gradle", "rootProject.name = 'billing'\n")),
+                OverrideSnippetsTests.sample(), "compatible");
+        try {
+            Main.requireSameProject(other, OverrideSnippetsTests.sample(), false);
+            throw new AssertionError("another project's files accepted");
+        } catch (IllegalArgumentException ex) {
+            ok(ex.getMessage().contains("--force"), ex.getMessage());
+        }
+        Main.requireSameProject(other, OverrideSnippetsTests.sample(), true);
+        Main.requireSameProject(placed, OverrideSnippetsTests.sample(), false);
+    }
+
     /** Blocks written on one line (common in small or old scripts): additions go inside the block, never after it. */
     private static void oneLineBlocks() throws Exception {
         String deps = "plugins { id 'java' }\nrepositories { mavenCentral() }\ndependencies { implementation 'com.google.guava:guava:29.0-jre' }\n";
@@ -262,6 +299,7 @@ public final class GradlePatcherTests {
 
     public static void main(String[] args) throws Exception {
         oneLineBlocks();
+        auditFixes();
         nothingToFix();
         sbomDiscovery();
         kotlinMultiProject();

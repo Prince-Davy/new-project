@@ -695,3 +695,26 @@ test('Gradle patch result names Gradle projects and the catalog and constraint c
   e.ctx.p={status:'CREATED',buildSystem:'gradle',number:3,url:'https://github.com/a/b/pull/3',branch:'legacyguard/compatible-1',baseBranch:'main',filesChanged:2,pomFiles:5,changes:4};
   assert.match(vm.runInContext('githubPrResult(p)',e.ctx),/2 fichier\(s\) Gradle modifié\(s\) sur 5/);
 });
+
+test('Patch for another project: shown for review, never offered for download; incomplete analysis flagged', () => {
+  const e=environment();
+  e.ctx.r={buildSystem:'maven',projectMatch:false,analysisComplete:false,estimateAdjusted:true,
+    files:[{path:'pom.xml',changed:true,diff:'@@ -1 +1 @@'}],modules:[],changes:[{file:'pom.xml',coordinate:'a:b',from:'1',to:'2',how:'DECLARED_VERSION',where:'x'}],
+    notes:[],predictedAdvisoriesAfter:3,distinctAdvisories:9};
+  const html=vm.runInContext('projectPatchResult(r)',e.ctx);
+  assert.match(html,/ne contiennent pas le projet analysé/);
+  assert.match(html,/Analyse incomplète/);
+  assert.match(html,/ajustée au patch réellement produit/);
+  assert.ok(!html.includes('pom-download-patch') && !html.includes('pom-download-file'), 'no download for another project');
+  e.ctx.r={buildSystem:'gradle',analysisComplete:false,nothingToFix:true,files:[{path:'build.gradle',changed:false}],modules:[],changes:[],notes:[]};
+  const clean=vm.runInContext('projectPatchResult(r)',e.ctx);
+  assert.ok(!clean.includes('Aucune modification nécessaire'), 'incomplete analysis never reads as « nothing needed »');
+});
+
+test('Existing LegacyGuard pull request reported instead of a duplicate', () => {
+  const e=environment();
+  e.ctx.p={status:'ALREADY_OPEN',number:42,url:'https://github.com/a/b/pull/42',branch:'legacyguard/compatible-1'};
+  const html=vm.runInContext('githubPrResult(p)',e.ctx);
+  assert.match(html,/n° 42 propose déjà exactement ces modifications/);
+  assert.match(html,/href="https:\/\/github.com\/a\/b\/pull\/42"/);
+});

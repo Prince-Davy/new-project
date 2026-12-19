@@ -767,6 +767,13 @@ public final class Tests {
                 mode.set("error");
                 var incomplete = verifier.verify(base, coordinate, "2.14.1", "2.25.4");
                 ok("INCONCLUSIVE".equals(incomplete.get("verdict")), "OSV unavailability cannot indicate safe target");
+                // Every version the worksheet shows with a check button is accepted (computed target included).
+                for (Object raw : Json.arrayOrEmpty(RemediationPlanner.forScan(base).get("plans"))) {
+                    var plan = Json.object(raw);
+                    for (String shown : java.util.List.of(Json.string(plan.get("minimumCommonCandidate")),
+                            Json.string(Json.objectOrEmpty(plan.get("bestOnCurrentMajor")).get("version"))))
+                        if (!shown.isEmpty()) verifier.verify(base, Json.string(plan.get("component")), Json.string(plan.get("currentVersion")), shown);
+                }
                 int sent = requests.get();
                 reject(() -> verifier.verify(base, coordinate, "2.14.1", "9.9.9"));
                 reject(() -> verifier.verify(base, "invalid:package", "2.14.1", "2.25.4"));
@@ -827,6 +834,25 @@ public final class Tests {
             ok(Json.array(impact.get("examplePaths")).size() == 1, "example path missing");
             ok("NOT_VERIFIED".equals(impact.get("compatibility")), "graph cannot verify compatibility");
             ok(Json.stringify(graphScan.toMap(true)).contains("dependencyAnalysis"), "API graph missing");
+        });
+        test("History keeps the newest reports when more than 500 are stored", () -> {
+            Path dir = Files.createTempDirectory("legacyguard-history-");
+            ScanStore store = new ScanStore(dir);
+            Scan template = engine.scan(sample, false);
+            for (int i = 0; i < 501; i++) {
+                var m = new java.util.LinkedHashMap<String,Object>(template.toMap(true));
+                m.put("id", java.util.UUID.randomUUID().toString());
+                m.put("createdAt", "2020-01-01T00:00:00Z");
+                Scan old = Scan.fromMap(m);
+                store.save(old);
+                Files.setLastModifiedTime(dir.resolve(old.id() + ".json"), java.nio.file.attribute.FileTime.fromMillis(1_577_836_800_000L + i));
+            }
+            var newest = new java.util.LinkedHashMap<String,Object>(template.toMap(true));
+            newest.put("id", "ffffffff-0000-4000-8000-000000000000".replace("ffffffff", "00000000"));   // sorts first by name, last by randomness
+            newest.put("createdAt", "2026-12-20T00:00:00Z");
+            store.save(Scan.fromMap(newest));
+            var listed = store.list();
+            ok(listed.size() == 500 && listed.get(0).id().equals(newest.get("id")), "newest report listed first among 500");
         });
         test("Graph storage round-trip preserves relationships; legacy reports remain readable", () -> {
             var sbom = Files.readString(Path.of("samples/graph-demo-sbom.json"), StandardCharsets.UTF_8);

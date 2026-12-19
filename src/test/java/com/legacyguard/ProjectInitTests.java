@@ -37,10 +37,13 @@ public final class ProjectInitTests {
         ok(ProjectInit.cycloneDxPluginVersion("").equals("3.6.1"), "unknown Gradle: newest line");
         ok(ProjectInit.maxJavaFor("7.6.4") == 19 && ProjectInit.maxJavaFor("8.14.3") == 24 && ProjectInit.maxJavaFor("9.9.4") == 25
                 && ProjectInit.maxJavaFor("6.8") == 15 && ProjectInit.maxJavaFor("4.10") == 10 && ProjectInit.maxJavaFor("3.5") == 8, "Gradle/Java matrix");
-        ok(ProjectInit.initScript("3.6.1").contains("org.cyclonedx.gradle.CyclonedxPlugin") && ProjectInit.initScript("1.10.0").contains("org.cyclonedx.gradle.CycloneDxPlugin"),
+        ok(ProjectInit.initScript("3.6.1", true).contains("org.cyclonedx.gradle.CyclonedxPlugin") && ProjectInit.initScript("1.10.0", true).contains("org.cyclonedx.gradle.CycloneDxPlugin"),
                 "plugin class per line");
-        ok(ProjectInit.initScript("1.10.0").contains("cyclonedx-gradle-plugin:1.10.0") && ProjectInit.initScript("3.6.1").contains("project.group = 'legacyguard.local'"),
+        ok(ProjectInit.initScript("1.10.0", true).contains("cyclonedx-gradle-plugin:1.10.0") && ProjectInit.initScript("3.6.1", true).contains("project.group = 'legacyguard.local'"),
                 "init script content");
+        String rerunOnly = ProjectInit.initScript("3.6.1", false);
+        ok(rerunOnly.contains("upToDateWhen { false }") && !rerunOnly.contains("apply plugin") && ProjectInit.initScript("3.6.1", true).contains("upToDateWhen { false }"),
+                "SBOM task always rerun, plugin applied only when the project does not declare it");
     }
 
     private static void toolChoice() throws IOException {
@@ -58,7 +61,8 @@ public final class ProjectInitTests {
             Files.writeString(dir.resolve("mvnw.cmd"), "@echo off");
             var wrapper = ProjectInit.tool(dir, ProjectInit.Kind.MAVEN, true, name -> Optional.empty());
             ok(wrapper.wrapper() && wrapper.label().equals("mvnw.cmd"), "Windows wrapper preferred");
-            var cmd = ProjectInit.command(wrapper, ProjectInit.mavenArgs(), true);
+            var cmd = ProjectInit.command(wrapper, ProjectInit.mavenArgs(false), true);
+            ok(ProjectInit.mavenArgs(true).get(1).equals("-o") && ProjectInit.gradleArgs(null, true).contains("--offline"), "offline flags passed to the build");
             ok(cmd.subList(0, 3).equals(List.of("cmd.exe", "/c", "mvnw.cmd")) && cmd.contains(ProjectInit.MAVEN_PLUGIN) && cmd.contains("-DoutputFormat=json"),
                     "Windows command through cmd.exe, wrapper by its relative name (no path with spaces): " + cmd);
             ok(ProjectInit.command(new ProjectInit.Tool(ProjectInit.Kind.GRADLE, dir.resolve("gradlew"), true, "gradlew"), List.of("cyclonedxBom"), false)
@@ -70,9 +74,9 @@ public final class ProjectInitTests {
             } catch (IllegalArgumentException ex) {
                 ok(ex.getMessage().contains("Gradle introuvable"), ex.getMessage());
             }
-            var gradleArgs = ProjectInit.gradleArgs(".gradle/legacyguard-init-1.gradle");
+            var gradleArgs = ProjectInit.gradleArgs(".gradle/legacyguard-init-1.gradle", false);
             ok(gradleArgs.equals(List.of("--console=plain", "--init-script", ".gradle/legacyguard-init-1.gradle", "cyclonedxBom")), "Gradle arguments: " + gradleArgs);
-            ok(ProjectInit.gradleArgs(null).equals(List.of("--console=plain", "cyclonedxBom")), "no init script when the project declares the plugin");
+            ok(ProjectInit.gradleArgs(null, false).equals(List.of("--console=plain", "cyclonedxBom")), "arguments without init script");
             ok(ProjectInit.declaresCycloneDx(List.of(new ProjectPatcher.PomFile("build.gradle.kts", "plugins { id(\"org.cyclonedx.bom\") version \"3.6.1\" }")))
                     && !ProjectInit.declaresCycloneDx(GradlePatcherTests.kotlinProject()), "plugin already declared");
         } finally {
@@ -131,6 +135,8 @@ public final class ProjectInitTests {
                 .contains("portail des plugins"), "plugin portal unreachable");
         ok(ProjectInit.diagnose("[ERROR] Non-resolvable parent POM for com.acme:erp:1.0", ProjectInit.Kind.MAVEN, p, false).contains("mvn verify"), "Maven parent missing");
         ok(ProjectInit.diagnose("Error: Could not find or load main class org.gradle.wrapper.GradleWrapperMain", g, p, false).contains("gradle-wrapper.jar"), "wrapper jar missing");
+        ok(ProjectInit.diagnose("Could not resolve org.cyclonedx:cyclonedx-gradle-plugin:3.6.1.\n> No cached version of org.cyclonedx:cyclonedx-gradle-plugin:3.6.1 available for offline mode.", g, p, false)
+                .contains("Mode hors ligne"), "offline cache miss");
         ok(ProjectInit.diagnose("BUILD FAILED: something else", g, p, false).isEmpty(), "unknown cause: no invented diagnosis");
     }
 
@@ -211,7 +217,7 @@ public final class ProjectInitTests {
             Files.writeString(project.resolve("build.gradle"), "plugins { id 'java' }\ndependencies { implementation 'com.google.guava:guava:29.0-jre' }\n");
             Path sample = Path.of("samples/demo-sbom.json").toAbsolutePath();
             Path gradlew = project.resolve("gradlew");
-            Files.writeString(gradlew, "#!/bin/sh\necho \"args: $*\"\ntest -f \"$3\" || exit 7\nmkdir -p build/reports/cyclonedx\ncp '" + sample + "' build/reports/cyclonedx/bom.json\n");
+            Files.writeString(gradlew, "#!/bin/sh\necho \"args: $*\"\nfor a in \"$@\"; do if [ \"$prev\" = --init-script ]; then test -f \"$a\" || exit 7; fi; prev=\"$a\"; done\nmkdir -p build/reports/cyclonedx\ncp '" + sample + "' build/reports/cyclonedx/bom.json\n");
             gradlew.toFile().setExecutable(true);
             List<String> said = new ArrayList<>();
             ProjectInit.execute(project, "compatible", false, said::add);
@@ -219,8 +225,20 @@ public final class ProjectInitTests {
             ok(all.contains("plugin CycloneDX 3.6.1 ajouté pour cette commande seulement") && all.contains("SBOM : build/reports/cyclonedx/bom.json")
                     && all.contains("failles non recherchées (hors ligne)") && all.contains("relancez sans --offline"), all);
             ok(Files.readString(project.resolve("build.gradle")).startsWith("plugins { id 'java' }"), "project files untouched");
+            // The stand-in wrapper exits 7 unless the --init-script file exists: success proves the script is always passed.
             try (var dotGradle = Files.list(project.resolve(".gradle"))) {
                 ok(dotGradle.noneMatch(f -> f.getFileName().toString().startsWith("legacyguard-init-")), "init script (relative path, read by the build) removed after the run");
+            }
+
+            // A build that succeeds without writing a new SBOM: the old file is never analysed.
+            Path old = project.resolve("build/reports/cyclonedx/bom.json");
+            Files.setLastModifiedTime(old, java.nio.file.attribute.FileTime.fromMillis(1_559_347_200_000L));   // 2019
+            Files.writeString(gradlew, "#!/bin/sh\necho 'BUILD SUCCESSFUL'\n");
+            try {
+                ProjectInit.execute(project, "compatible", false, s -> {});
+                throw new AssertionError("stale SBOM accepted");
+            } catch (IllegalStateException ex) {
+                ok(ex.getMessage().contains("antérieur à cette exécution") && ex.getMessage().contains("build/reports/cyclonedx/bom.json"), ex.getMessage());
             }
 
             Files.writeString(gradlew, "#!/bin/sh\necho 'Exception in thread \"main\" java.lang.RuntimeException: Timeout of 120000 reached waiting for exclusive access to file: x.zip'\nexit 1\n");
@@ -235,7 +253,31 @@ public final class ProjectInitTests {
         }
     }
 
+    /** Offline: the wrapper would download Gradle, so init stops before running it. */
+    private static void offlineWithoutGradle() throws Exception {
+        if (System.getProperty("os.name", "").toLowerCase().startsWith("windows")) return;
+        Path project = temp();
+        try {
+            Files.writeString(project.resolve("settings.gradle"), "rootProject.name = 'shop'\n");
+            Files.createDirectories(project.resolve("gradle/wrapper"));
+            Files.writeString(project.resolve("gradle/wrapper/gradle-wrapper.properties"),
+                    "distributionUrl=https\\://services.gradle.org/distributions/gradle-0.0.1-legacyguard-test-bin.zip\n");
+            Path gradlew = project.resolve("gradlew");
+            Files.writeString(gradlew, "#!/bin/sh\nexit 9\n");
+            gradlew.toFile().setExecutable(true);
+            try {
+                ProjectInit.execute(project, "compatible", false, s -> {});
+                throw new AssertionError("download attempted offline");
+            } catch (IllegalStateException ex) {
+                ok(ex.getMessage().contains("Mode hors ligne") && ex.getMessage().contains("pas encore installé"), ex.getMessage());
+            }
+        } finally {
+            delete(project);
+        }
+    }
+
     public static void main(String[] args) throws Exception {
+        offlineWithoutGradle();
         versions();
         toolChoice();
         javaChoice();
