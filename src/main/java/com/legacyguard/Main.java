@@ -58,12 +58,30 @@ public final class Main {
         System.out.println("Pour l'appliquer : cd " + root + " && git apply " + target);
     }
 
+    /**
+     * UTF-8 whenever the output is redirected (JSON, files, CI: whatever the locale), but the terminal's own encoding
+     * when a person reads it in a console (Windows code page 850 or 1252, for example), so that accents stay readable.
+     */
+    static java.nio.charset.Charset outputCharset() {
+        var console = System.console();
+        if (console == null) return StandardCharsets.UTF_8;
+        try {
+            // Java 22+: a Console also exists when output is redirected; isTerminal() tells the difference.
+            var isTerminal = java.io.Console.class.getMethod("isTerminal");
+            if (!Boolean.TRUE.equals(isTerminal.invoke(console))) return StandardCharsets.UTF_8;
+        } catch (ReflectiveOperationException olderJava) { /* Java 21: a non-null console is a terminal */ }
+        try {
+            String name = System.getProperty("stdout.encoding", "");
+            return name.isBlank() ? StandardCharsets.UTF_8 : java.nio.charset.Charset.forName(name);
+        } catch (RuntimeException ex) {
+            return StandardCharsets.UTF_8;
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         // JSON and messages are always UTF-8, whatever the terminal or CI locale (no "vuln?rabilit?s").
-        System.setOut(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true,
-                java.nio.charset.StandardCharsets.UTF_8));
-        System.setErr(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.err), true,
-                java.nio.charset.StandardCharsets.UTF_8));
+        System.setOut(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true, outputCharset()));
+        System.setErr(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.err), true, outputCharset()));
         if (args.length > 0 && "--help".equals(args[0])) {
             System.out.println("Usage: java ... com.legacyguard.Main [--server PORT] | --scan FILE [--online]"
                     + " [--patch-pom pom.xml|PROJECT_DIR [--mode compatible|extended] [--out FILE]]");
