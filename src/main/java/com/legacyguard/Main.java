@@ -1,6 +1,7 @@
 package com.legacyguard;
 
 import java.util.List;
+import java.util.Map;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -88,9 +89,16 @@ public final class Main {
                 String token = System.getenv().getOrDefault("LEGACYGUARD_GITHUB_TOKEN", "");
                 if (token.isBlank()) throw new IllegalArgumentException("Set LEGACYGUARD_GITHUB_TOKEN (fine-grained token: Contents and Pull requests, read and write)");
                 int branchAt = list.indexOf("--branch"), modeAt = list.indexOf("--mode");
-                var result = new GitHubPullRequest().open(scan, new GitHubPullRequest.Request(args[prAt + 1],
-                        branchAt >= 0 && branchAt + 1 < args.length ? args[branchAt + 1] : "",
-                        modeAt >= 0 && modeAt + 1 < args.length ? args[modeAt + 1] : "compatible", token, !list.contains("--ready")));
+                Map<String,Object> result;
+                try {
+                    result = new GitHubPullRequest().open(scan, new GitHubPullRequest.Request(args[prAt + 1],
+                            branchAt >= 0 && branchAt + 1 < args.length ? args[branchAt + 1] : "",
+                            modeAt >= 0 && modeAt + 1 < args.length ? args[modeAt + 1] : "compatible", token, !list.contains("--ready")));
+                } catch (GitHubPullRequest.GitHubException ex) {
+                    System.err.println("Pull request non créée : " + ex.getMessage());
+                    System.exit(2);
+                    return;
+                }
                 for (Object note : (List<?>) result.get("notes")) System.out.println("! " + note);
                 if ("NOTHING_TO_DO".equals(result.get("status")))
                     System.out.println("Rien à corriger sur " + result.get("repository") + " (" + result.get("baseBranch") + ") : aucune branche créée.");

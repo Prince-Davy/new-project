@@ -262,7 +262,7 @@ public final class GitHubPullRequest {
             String message = switch (status) {
                 case 401 -> "Jeton refusé par GitHub (expiré ou révoqué)";
                 case 403 -> "Accès refusé par GitHub : le jeton doit avoir les droits Contents (écriture) et Pull requests (écriture) sur "
-                        + repository + ", ou la limite de requêtes est atteinte";
+                        + repository + ", ou la limite de requêtes est atteinte" + (detail.isEmpty() ? "" : ". Réponse de GitHub : " + detail);
                 case 404 -> "Dépôt ou branche introuvable sur GitHub (ou jeton sans accès à " + repository + ")";
                 case 409 -> "Dépôt GitHub vide ou en conflit";
                 case 422 -> "GitHub a refusé la requête" + (detail.isEmpty() ? "" : " : " + detail);

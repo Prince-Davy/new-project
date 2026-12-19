@@ -34,7 +34,7 @@ public final class GitHubPullRequestTests {
         final List<String> authorizations = new ArrayList<>();
         Map<String,Object> postedTree, postedCommit, postedPull;
         final List<String> refs = new ArrayList<>();
-        boolean truncated, rejectToken;
+        boolean truncated, rejectToken, forbidWrites;
         byte[] rawPom;   // optional non-UTF-8 pom.xml content
 
         FakeGitHub() throws Exception {
@@ -65,6 +65,7 @@ public final class GitHubPullRequestTests {
             authorizations.add(String.valueOf(e.getRequestHeaders().getFirst("Authorization")));
             String body = new String(e.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
             if (rejectToken) { send(e, 401, Map.of("message", "Bad credentials " + TOKEN)); return; }
+            if (forbidWrites && method.equals("POST")) { send(e, 403, Map.of("message", "Write access to this path is not permitted")); return; }
             String prefix = "/repos/acme/erp";
             if (!path.startsWith(prefix)) { send(e, 404, Map.of("message", "Not Found")); return; }
             String rest = path.substring(prefix.length());
@@ -206,6 +207,12 @@ public final class GitHubPullRequestTests {
             ok(unauthorized.status == 401 && unauthorized.getMessage().startsWith("Jeton refusé") && !unauthorized.getMessage().contains(TOKEN),
                     "rejected token explained, never echoed: " + unauthorized.getMessage());
             fake.rejectToken = false;
+            fake.forbidWrites = true;
+            var forbidden = refused(() -> client.open(scan, new GitHubPullRequest.Request("acme/erp", "", "compatible", TOKEN, true)));
+            ok(forbidden.status == 403 && forbidden.getMessage().endsWith("Réponse de GitHub : Write access to this path is not permitted")
+                    && !forbidden.getMessage().contains(TOKEN), "GitHub's own explanation of a 403 is kept: " + forbidden.getMessage());
+            fake.forbidWrites = false;
+            fake.requests.clear();   // the refused write attempt above is expected; later refusals must not write at all
             fake.truncated = true;
             ok(refused(() -> client.open(scan, new GitHubPullRequest.Request("acme/erp", "", "compatible", TOKEN, true))).getMessage()
                     .startsWith("Dépôt trop volumineux"), "truncated tree refused rather than partially patched");
