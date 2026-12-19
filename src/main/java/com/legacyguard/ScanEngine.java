@@ -22,6 +22,9 @@ public final class ScanEngine {
     private final EpssClient epss;
     private final MavenCentralClient central;
     private final SpringBootBomClient bootBoms;
+    /** Network requests sent again (OSV, Maven Central) since this engine was created: slow external sources. */
+    public int networkRetries() { return osv.retries() + central.retries(); }
+
     static final String BOOT_PLAN_UNAVAILABLE = "Plan Spring Boot indisponible : Maven Central n'a pas fourni les BOM Spring Boot "
             + "pendant cette analyse (réseau ou limitation de débit). Relancez l'analyse pour obtenir les options de montée.";
     private boolean verifyTargets = true;
@@ -73,7 +76,12 @@ public final class ScanEngine {
                 }
                 for (var c : inventory.components())
                     if (vulnerableFamilies.contains(c.group() + "\u0000" + c.version())) coordinates.add(c.group() + ":" + c.name());
+                int staleBefore = central.staleReads();
                 releaseEvidence = central.check(List.copyOf(coordinates));
+                int stale = central.staleReads() - staleBefore;
+                if (stale > 0)
+                    warnings.add("Maven Central injoignable pendant l'analyse : " + stale + " liste(s) de versions publiées reprise(s) du cache local"
+                            + " (30 jours au plus) ; les publications les plus récentes peuvent manquer. Relancez l'analyse plus tard.");
                 if (!releaseEvidence.unreadable().isEmpty()) {
                     var list = releaseEvidence.unreadable();
                     warnings.add("Maven Central : " + list.size() + " artefact(s) illisible(s) après "

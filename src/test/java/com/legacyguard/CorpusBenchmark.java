@@ -120,6 +120,7 @@ public final class CorpusBenchmark {
     static Result check(String project, String sbom, String pom, List<ProjectPatcher.PomFile> projectFiles, ScanEngine engine) {
         List<String> violations = new ArrayList<>(), notes = new ArrayList<>();
         long start = System.nanoTime();
+        int retriesBefore = engine.networkRetries();
         Scan scan = engine.scan(sbom, true);
         double seconds = (System.nanoTime() - start) / 1e9;
         int components = scan.components().size();
@@ -130,15 +131,20 @@ public final class CorpusBenchmark {
                 + (bootUnavailable ? ", BOM Spring Boot non fournis par Maven Central" : "") + " : source externe incomplète, résultat inconclusif");
 
         double budget = 30.0 * Math.max(1.0, Math.ceil(components / 300.0));
+        int retried = engine.networkRetries() - retriesBefore;
         if (seconds > budget) {
             // Network retries (rate limiting) inflate the first run: the engine is judged on its best of two runs.
             long again = System.nanoTime();
+            int beforeSecond = engine.networkRetries();
             engine.scan(sbom, true);
             double second = (System.nanoTime() - again) / 1e9;
-            notes.add(String.format(java.util.Locale.ROOT, "R2 1re analyse %.1f s (attentes réseau possibles), 2e analyse %.1f s", seconds, second));
+            notes.add(String.format(java.util.Locale.ROOT, "R2 1re analyse %.1f s (%d nouvelle(s) tentative(s) réseau), 2e analyse %.1f s (%d)",
+                    seconds, retried, second, engine.networkRetries() - beforeSecond));
+            if (second < seconds) retried = engine.networkRetries() - beforeSecond;
             seconds = Math.min(seconds, second);
         }
-        if (seconds > budget) (complete ? violations : notes).add(String.format(java.util.Locale.ROOT, "R2 %.1f s > %.0f s pour %d dépendances", seconds, budget, components));
+        // The rule judges the engine: a run slowed down by retried requests (rate limiting) is inconclusive.
+        if (seconds > budget) (complete && retried == 0 ? violations : notes).add(String.format(java.util.Locale.ROOT, "R2 %.1f s > %.0f s pour %d dépendances", seconds, budget, components));
 
         Map<String, List<Vulnerability>> active = new LinkedHashMap<>();
         for (Vulnerability v : scan.vulnerabilities())
