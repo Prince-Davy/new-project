@@ -1,0 +1,40 @@
+name: Corpus de référence
+# Analyse en ligne de 7 SBOM réels (benchmarks/sboms) et contrôle des règles qualité.
+# Une source externe indisponible rend un projet INCONCLUSIF sans faire échouer le job.
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'web/**'
+      - 'benchmarks/**'
+      - '.github/workflows/corpus.yml'
+  schedule:
+    - cron: '17 5 * * 1'   # chaque lundi : les bases OSV, KEV, EPSS et Maven Central évoluent
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: corpus-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  corpus:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Analyser le corpus et vérifier les règles
+        run: bash benchmarks/run.sh build/corpus-report.md
+      - name: Résumé
+        if: always()
+        run: cat build/corpus-report.md >> "$GITHUB_STEP_SUMMARY" || true
+      - name: Conserver le rapport
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: corpus-report
+          path: build/corpus-report.md
+          if-no-files-found: ignore

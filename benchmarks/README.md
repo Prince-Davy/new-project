@@ -1,0 +1,17 @@
+# Corpus de référence
+
+Sept SBOM CycloneDX **réels**, générés avec `cyclonedx-maven-plugin` 2.7.11 et `cyclonedx-gradle-plugin` 1.8.2 à partir de projets types :
+
+| Fichier | Profil |
+|---|---|
+| `boot-2.3-crm` | Spring Boot 2.3 (web, JPA, sécurité, Thymeleaf) |
+| `boot-2.5-legacy-crm` | Spring Boot 2.5 (web, JPA, sécurité, actuator, PostgreSQL, POI, Guava) |
+| `boot-2.7-platform-large` | Spring Boot 2.7, 161 dépendances (webflux, Mongo, Redis, Kafka, Batch, AMQP…) |
+| `boot-3.2-api` | Spring Boot 3.2 (API REST, springdoc) |
+| `gradle-boot-3.1-service` | Projet **Gradle**, Spring Boot 3.1 |
+| `plain-java-batch` | Java **sans framework** (log4j 2.14.1, jackson 2.9.8, commons-collections 3.2.1…) |
+| `quarkus-2.7-service` | **Quarkus** 2.7 (pas de Spring) |
+
+`benchmarks/run.sh` analyse chaque SBOM **en ligne** (OSV, CISA KEV, EPSS, Maven Central) et vérifie les règles : couverture, performance, cibles publiées et hors des plages affectées, montées majeures signalées, pas de pré-version, variantes conservées, familles cohérentes, KEV dans les décisions, plan Spring Boot, déterminisme, encodage UTF-8 en ligne de commande.
+
+Le workflow `Corpus de référence` le lance sur chaque PR qui touche au code, chaque lundi et à la demande. Pour ajouter un projet : déposer son SBOM CycloneDX JSON ici sous le nom `<profil>.cdx.json`.

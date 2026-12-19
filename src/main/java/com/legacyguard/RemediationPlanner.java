@@ -224,22 +224,36 @@ public final class RemediationPlanner {
                     stayOnMajor = option;
                 }
             }
+            // Fixed point: a module may only be clear above the baseline (a newer advisory can affect the
+            // baseline itself), so the baseline is raised until every module lands on the same x.y.z line.
+            Map<Map<String,Object>,String> alignedByPlan = new java.util.IdentityHashMap<>();
+            for (int round = 0; !baseline.isEmpty() && round < 8; round++) {
+                String next = baseline;
+                alignedByPlan.clear();
+                for (var p : family) {
+                    List<Vulnerability> active = activeByPlan.get(p);
+                    List<String> released = releasedByPlan.get(p);
+                    Set<String> options = new LinkedHashSet<>(rangeCandidates(current, active, released));
+                    if (released == null) options.add(baseline);
+                    final String floor = baseline;
+                    String aligned = options.stream().filter(c -> MavenVersion.compare(c, floor) >= 0)
+                            .filter(c -> clearOf(c, active)).min(MavenVersion::compare).orElse("");
+                    alignedByPlan.put(p, aligned);
+                    if (!aligned.isEmpty() && MavenVersion.compare(line3(aligned), next) > 0) next = line3(aligned);
+                }
+                if (next.equals(baseline)) break;
+                baseline = next;
+            }
+            final String settled = baseline;
+            boolean consistent = !settled.isEmpty() && family.stream().allMatch(p ->
+                    !Json.string(alignedByPlan.get(p)).isEmpty() && line3(alignedByPlan.get(p)).equals(settled));
             for (var p : family) {
                 Map<String,Object> f = new LinkedHashMap<>();
                 f.put("groupId", group);
                 f.put("installedVersion", current);
                 f.put("affectedModules", modules);
                 f.put("otherModulesSameVersion", unaffected);
-                String aligned = "";
-                if (!baseline.isEmpty()) {
-                    List<Vulnerability> active = activeByPlan.get(p);
-                    List<String> released = releasedByPlan.get(p);
-                    Set<String> options = new LinkedHashSet<>(rangeCandidates(current, active, released));
-                    if (released == null) options.add(baseline);
-                    final String floor = baseline;
-                    aligned = options.stream().filter(c -> MavenVersion.compare(c, floor) >= 0)
-                            .filter(c -> clearOf(c, active)).min(MavenVersion::compare).orElse("");
-                }
+                String aligned = consistent ? alignedByPlan.get(p) : "";
                 f.put("familyTarget", aligned);
                 f.put("familyStayOnMajor", stayOnMajor);
                 f.put("familyChange", aligned.isEmpty() ? "" : MavenVersion.changeKind(current, aligned));
