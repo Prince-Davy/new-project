@@ -317,18 +317,30 @@ public final class ApiServer implements AutoCloseable {
                 default -> "";
             };
             if (resource.isEmpty()) { error(exchange, 404, "Not found"); return; }
-            Path file = root.resolve(resource).normalize();
-            if (!file.startsWith(root) || !Files.isRegularFile(file)) { error(exchange, 404, "Asset missing"); return; }
+            byte[] content = asset(resource);
+            if (content == null) { error(exchange, 404, "Asset missing"); return; }
             String type = resource.endsWith(".js") ? "application/javascript; charset=utf-8" :
                     resource.endsWith(".css") ? "text/css; charset=utf-8" :
                     resource.endsWith(".json") ? "application/json; charset=utf-8" : "text/html; charset=utf-8";
-            send(exchange, 200, type, Files.readAllBytes(file));
+            send(exchange, 200, type, content);
         } catch (IllegalArgumentException ex) {
             error(exchange, 400, safeMessage(ex));
         } catch (Exception ex) {
             System.err.println("Request failure: " + ex.getClass().getSimpleName());
             error(exchange, 500, "Internal server error");
         } finally { exchange.close(); }
+    }
+
+    /**
+     * A web asset from the fixed list above: from the sources folder when present (development), otherwise from the
+     * released jar, so java -jar legacyguard.jar works from any directory.
+     */
+    private byte[] asset(String resource) throws IOException {
+        Path file = root.resolve(resource).normalize();
+        if (file.startsWith(root) && Files.isRegularFile(file)) return Files.readAllBytes(file);
+        try (var in = ApiServer.class.getResourceAsStream("/" + resource)) {
+            return in == null ? null : in.readAllBytes();
+        }
     }
 
     private static String safeMessage(IllegalArgumentException ex) {

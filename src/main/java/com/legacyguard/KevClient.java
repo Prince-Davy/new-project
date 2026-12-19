@@ -45,8 +45,7 @@ public final class KevClient {
 
     /** Production instance: one local disk cache for all scans on this machine. */
     public KevClient() {
-        this(OFFICIAL, Path.of(System.getenv().getOrDefault("LEGACYGUARD_DATA_DIR", "data/scans"))
-                .toAbsolutePath().normalize().resolveSibling("kev-catalog-cache.json"), Clock.systemUTC(), true);
+        this(OFFICIAL, AppInfo.dataDir().resolveSibling("kev-catalog-cache.json"), Clock.systemUTC(), true);
     }
     /** Existing deterministic OSV tests do not require live CISA network access. */
     static KevClient disabled() { return new KevClient(OFFICIAL, Path.of("kev-disabled.json"), Clock.systemUTC(), false); }

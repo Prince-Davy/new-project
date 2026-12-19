@@ -60,8 +60,7 @@ public final class MavenCentralClient {
     private static java.nio.file.Path defaultCache() {
         String explicit = System.getenv().getOrDefault("LEGACYGUARD_MAVEN_CACHE_DIR", "");
         if (!explicit.isBlank()) return java.nio.file.Path.of(explicit).toAbsolutePath().normalize();
-        return java.nio.file.Path.of(System.getenv().getOrDefault("LEGACYGUARD_DATA_DIR", "data/scans"))
-                .toAbsolutePath().normalize().resolveSibling("maven-pom-cache");
+        return AppInfo.dataDir().resolveSibling("maven-pom-cache");
     }
     /** Deterministic tests and offline callers never contact Maven Central. */
     static MavenCentralClient disabled() { return new MavenCentralClient(OFFICIAL, Clock.systemUTC(), false, null); }

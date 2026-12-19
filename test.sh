@@ -23,3 +23,5 @@ java -ea -cp build/classes:build/test-classes com.legacyguard.LocalAccessExpiryT
 if command -v node >/dev/null 2>&1; then node --check web/app.js; node --check web/maven-evidence.js; node --check web/evidence-review.js; node --check web/access.js; node --check web/locale-fr.js; node --test web/app.test.cjs web/maven-evidence.test.cjs web/evidence-review.test.cjs web/access.test.cjs web/locale-fr.test.cjs; fi
 # Python V0.7 orchestration tests are stdlib-only; no Maven/source build is executed here.
 if command -v python3 >/dev/null 2>&1; then python3 -m unittest discover -s tests -p 'test_*.py' -v; fi
+# The released jar must run alone from any folder (needs the JDK jar tool and curl).
+if command -v jar >/dev/null 2>&1 && command -v curl >/dev/null 2>&1; then bash tests/jar-smoke.sh; fi
