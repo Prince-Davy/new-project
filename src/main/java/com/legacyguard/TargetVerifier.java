@@ -69,7 +69,7 @@ public final class TargetVerifier {
     }
 
     /** Adds a point range so that the advisory always covers the probed version, whatever OSV details said. */
-    private static Vulnerability atVersion(Vulnerability source, String component, String version, Vulnerability bare) {
+    static Vulnerability atVersion(Vulnerability source, String component, String version, Vulnerability bare) {
         Vulnerability base = source == null ? bare : source;
         List<AffectedRange> ranges = new ArrayList<>(base.affectedRanges());
         if (ranges.stream().noneMatch(r -> r.contains(version))) ranges.add(new AffectedRange(version, "", version));

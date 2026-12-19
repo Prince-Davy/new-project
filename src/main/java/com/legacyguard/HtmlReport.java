@@ -48,11 +48,42 @@ public final class HtmlReport {
         b.append("</tbody></table><div class='notice'>").append(escape(Json.string(boot.get("notice")))).append("</div>");
     }
 
+    /** New dependencies a block brings in and versions it moves as a side effect. */
+    static void appendIncoming(StringBuilder b, Map<String,Object> block) {
+        if (!Boolean.TRUE.equals(block.get("incomingChecked"))) return;
+        var incoming = Json.arrayOrEmpty(block.get("incoming"));
+        var shifted = Json.arrayOrEmpty(block.get("shifted"));
+        if (incoming.isEmpty() && shifted.isEmpty()) b.append("<p>Aucune nouvelle dépendance apportée par ces versions.</p>");
+        if (!incoming.isEmpty()) {
+            b.append("<p><strong>Nouvelles dépendances apportées :</strong></p><ul>");
+            for (Object raw : incoming) {
+                var i = Json.object(raw);
+                var ids = Json.arrayOrEmpty(i.get("advisoryIds"));
+                b.append("<li>").append(escape(Json.string(i.get("coordinate")))).append(' ').append(escape(Json.string(i.get("version"))))
+                 .append(", apportée par ").append(escape(Json.string(i.get("via")).replace('@', ' ')))
+                 .append(ids.isEmpty() ? " — aucun avis connu" : " — " + ids.size() + " avis : " + escape(String.join(", ", ids.stream().map(Json::string).toList())))
+                 .append("</li>");
+            }
+            b.append("</ul>");
+        }
+        if (!shifted.isEmpty()) {
+            b.append("<p><strong>Versions déplacées par effet de bord :</strong></p><ul>");
+            for (Object raw : shifted) {
+                var x = Json.object(raw);
+                b.append("<li>").append(escape(Json.string(x.get("coordinate")))).append(' ').append(escape(Json.string(x.get("from"))))
+                 .append(" → ").append(escape(Json.string(x.get("to")))).append("</li>");
+            }
+            b.append("</ul>");
+        }
+        if (!Boolean.TRUE.equals(block.get("incomingComplete")))
+            b.append("<p>Liste possiblement incomplète : certains POM publiés n'ont pas pu être lus pendant l'analyse.</p>");
+    }
+
     private static void appendOverrides(StringBuilder b, Map<String,Object> overrides) {
         if (!Boolean.TRUE.equals(overrides.get("available"))) return;
-        b.append("<h2>Correctifs prêts à copier</h2><p>Estimation fondée sur les avis OSV des versions installées et des versions "
-                + "cibles (contrôlées pendant l'analyse). Seules les nouvelles dépendances transitives qu'apporteront ces versions "
-                + "ne sont visibles qu'en relançant l'analyse. Compiler, tester et relancer l'analyse.</p>");
+        b.append("<h2>Correctifs prêts à copier</h2><p>Estimation fondée sur les avis OSV des versions installées, des versions "
+                + "cibles, des nouvelles dépendances qu'elles apportent et des versions qu'elles déplacent par effet de bord "
+                + "(POM publiés lus et contrôlés pendant l'analyse). Compiler, tester et relancer l'analyse.</p>");
         for (String mode : List.of("compatible", "extended")) {
             var block = Json.objectOrEmpty(overrides.get(mode));
             if (block.isEmpty()) continue;
@@ -63,6 +94,7 @@ public final class HtmlReport {
                 String text = Json.string(block.get(key));
                 if (!text.isBlank()) b.append("<pre>").append(escape(text)).append("</pre>");
             }
+            appendIncoming(b, block);
             var beyond = Json.arrayOrEmpty(block.get("beyondThisBlock"));
             if (!beyond.isEmpty()) {
                 b.append("<p><strong>Non inclus dans ce bloc :</strong></p><ul>");

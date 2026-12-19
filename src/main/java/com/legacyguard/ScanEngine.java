@@ -152,6 +152,7 @@ public final class ScanEngine {
                 new OsvCoverage(true, inventory.components().size(), confirmedQueries),
                 new OsvDiagnostics(true, List.copyOf(gaps)), kevEvidence, epssEvidence, releaseEvidence, bootEvidence);
         // Proposed versions are themselves checked on OSV, then targets are recomputed.
-        return verifyTargets ? TargetVerifier.verify(scan, osv) : scan;
+        // Then the dependencies those versions bring in are read from their published POMs and checked too.
+        return verifyTargets ? IncomingDependencies.check(TargetVerifier.verify(scan, osv), central, osv) : scan;
     }
 }

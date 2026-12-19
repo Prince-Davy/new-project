@@ -25,6 +25,8 @@ public final class PomPatcher {
         out.put("javaVersion", project.get("javaVersion"));
         out.put("predictedAdvisoriesAfter", project.get("predictedAdvisoriesAfter"));
         out.put("beyondThisBlock", project.get("beyondThisBlock"));
+        for (String key : List.of("incoming", "shifted", "incomingChecked", "incomingComplete", "predictedAdvisoryIds", "distinctAdvisories"))
+            if (project.containsKey(key)) out.put(key, project.get(key));
         return out;
     }
 }

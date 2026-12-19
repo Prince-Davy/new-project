@@ -468,19 +468,79 @@ public final class ScanModel {
      * a target is never recommended while it has its own known advisories. Each advisory's ranges always cover
      * the probed version (a point range is added when OSV details were missing or inconsistent).
      */
-    public record TargetEvidence(boolean available, String fetchedAt, List<String> probed, List<Vulnerability> advisories) {
+    /**
+     * A dependency that a proposed version brings into the project and that the SBOM does not contain yet
+     * (read from the published POM of {@code via}, an artifact@version moved by a copy-ready block or a Spring Boot line),
+     * with the advisories OSV knows for it.
+     */
+    public record Incoming(String coordinate, String version, String via, List<String> advisoryIds) {
+        public Incoming {
+            advisoryIds = List.copyOf(advisoryIds);
+            if (!MavenCentralClient.valid(coordinate) || !version.matches("[A-Za-z0-9_.\\-]{1,100}") || !validProbe(via))
+                throw new IllegalArgumentException("Invalid incoming dependency");
+            if (advisoryIds.size() > 500) throw new IllegalArgumentException("Too many advisories");
+            for (String id : advisoryIds) if (!id.matches("[A-Za-z0-9._:\\-]{1,100}")) throw new IllegalArgumentException("Invalid advisory id");
+        }
+        public Map<String,Object> toMap() {
+            return Map.of("coordinate", coordinate, "version", version, "via", via, "advisoryIds", advisoryIds);
+        }
+        static boolean validProbe(String value) {
+            int at = value == null ? -1 : value.lastIndexOf('@');
+            return at > 0 && MavenCentralClient.valid(value.substring(0, at)) && value.substring(at + 1).matches("[A-Za-z0-9_.\\-]{1,100}");
+        }
+    }
+
+    /**
+     * OSV advisories found on proposed target versions (coordinate@version probes), read at scan time so that
+     * a target is never recommended while it has its own known advisories. Each advisory's ranges always cover
+     * the probed version (a point range is added when OSV details were missing or inconsistent).
+     * {@code incoming}: dependencies the proposed versions bring in; {@code incomingComplete} is false when some
+     * POM could not be read or a version could not be resolved, so the list may miss some of them.
+     */
+    public record TargetEvidence(boolean available, String fetchedAt, List<String> probed, List<Vulnerability> advisories,
+                                 List<Incoming> incoming, Map<String, Map<String,String>> shifted,
+                                 boolean incomingChecked, boolean incomingComplete) {
         public TargetEvidence {
             probed = List.copyOf(probed);
             advisories = List.copyOf(advisories);
-            if (!available && (!fetchedAt.isBlank() || !probed.isEmpty() || !advisories.isEmpty()))
+            incoming = incoming == null ? List.of() : List.copyOf(incoming);
+            Map<String, Map<String,String>> copy = new LinkedHashMap<>();
+            if (shifted != null)
+                for (var e : shifted.entrySet()) {
+                    if (!e.getKey().equals("compatible") && !e.getKey().equals("extended")) throw new IllegalArgumentException("Unknown mode");
+                    for (var v : e.getValue().entrySet())
+                        if (!Incoming.validProbe(v.getKey() + "@" + v.getValue())) throw new IllegalArgumentException("Invalid shifted version");
+                    copy.put(e.getKey(), java.util.Collections.unmodifiableMap(new LinkedHashMap<>(e.getValue())));
+                }
+            shifted = java.util.Collections.unmodifiableMap(copy);
+            if (!available && (!fetchedAt.isBlank() || !probed.isEmpty() || !advisories.isEmpty() || !incoming.isEmpty()))
                 throw new IllegalArgumentException("Unverified target data must be empty");
-            if (probed.size() > 2_000 || advisories.size() > 5_000) throw new IllegalArgumentException("Too many target probes");
+            if (probed.size() > 2_000 || advisories.size() > 5_000 || incoming.size() > 500) throw new IllegalArgumentException("Too many target probes");
         }
+        public TargetEvidence(boolean available, String fetchedAt, List<String> probed, List<Vulnerability> advisories) {
+            this(available, fetchedAt, probed, advisories, List.of(), Map.of(), false, false);
+        }
+        /** Versions SBOM artifacts take as a side effect of a mode (Spring Boot properties, a moved artifact's POM). */
+        public Map<String,String> shiftedIn(String mode) { return shifted.getOrDefault(mode, Map.of()); }
         public static TargetEvidence unavailable() { return new TargetEvidence(false, "", List.of(), List.of()); }
         public boolean probed(String coordinate, String version) { return probed.contains(coordinate + "@" + version); }
+        public TargetEvidence withIncoming(List<Incoming> found, Map<String, Map<String,String>> shiftedByMode,
+                                           List<String> moreProbed, List<Vulnerability> moreAdvisories, boolean complete) {
+            List<String> allProbed = new ArrayList<>(probed);
+            for (String p : moreProbed) if (!allProbed.contains(p)) allProbed.add(p);
+            List<Vulnerability> allAdvisories = new ArrayList<>(advisories);
+            allAdvisories.addAll(moreAdvisories);
+            return new TargetEvidence(available, fetchedAt, allProbed, allAdvisories, found, shiftedByMode, true, complete);
+        }
         public Map<String,Object> toMap() {
-            return Map.of("available", available, "fetchedAt", fetchedAt, "probed", probed,
-                    "advisories", advisories.stream().map(Vulnerability::toMap).toList());
+            Map<String,Object> out = new LinkedHashMap<>();
+            out.put("available", available); out.put("fetchedAt", fetchedAt); out.put("probed", probed);
+            out.put("advisories", advisories.stream().map(Vulnerability::toMap).toList());
+            out.put("incoming", incoming.stream().map(Incoming::toMap).toList());
+            out.put("shifted", shifted);
+            out.put("incomingChecked", incomingChecked);
+            out.put("incomingComplete", incomingComplete);
+            return out;
         }
         public static TargetEvidence fromMap(Object input) {
             if (!(input instanceof Map<?,?> raw) || !Boolean.TRUE.equals(raw.get("available"))) return unavailable();
@@ -490,14 +550,26 @@ public final class ScanModel {
                 List<String> probed = new ArrayList<>();
                 for (Object p : Json.array(raw.get("probed"))) {
                     String value = Json.string(p);
-                    int at = value.lastIndexOf('@');
-                    if (at < 0 || !MavenCentralClient.valid(value.substring(0, at))
-                            || !value.substring(at + 1).matches("[A-Za-z0-9_.\\-]{1,100}")) return unavailable();
+                    if (!Incoming.validProbe(value)) return unavailable();
                     probed.add(value);
                 }
                 List<Vulnerability> advisories = new ArrayList<>();
                 for (Object a : Json.array(raw.get("advisories"))) advisories.add(Vulnerability.fromMap(Json.object(a)));
-                return new TargetEvidence(true, fetchedAt, probed, advisories);
+                List<Incoming> incoming = new ArrayList<>();
+                for (Object raw2 : Json.arrayOrEmpty(raw.get("incoming"))) {
+                    var m = Json.object(raw2);
+                    List<String> ids = new ArrayList<>();
+                    for (Object id : Json.arrayOrEmpty(m.get("advisoryIds"))) ids.add(Json.string(id));
+                    incoming.add(new Incoming(Json.string(m.get("coordinate")), Json.string(m.get("version")), Json.string(m.get("via")), ids));
+                }
+                Map<String, Map<String,String>> shifted = new LinkedHashMap<>();
+                for (var e : Json.objectOrEmpty(raw.get("shifted")).entrySet()) {
+                    Map<String,String> versions = new LinkedHashMap<>();
+                    for (var v : Json.object(e.getValue()).entrySet()) versions.put(v.getKey(), Json.string(v.getValue()));
+                    shifted.put(e.getKey(), versions);
+                }
+                return new TargetEvidence(true, fetchedAt, probed, advisories, incoming, shifted,
+                        Boolean.TRUE.equals(raw.get("incomingChecked")), Boolean.TRUE.equals(raw.get("incomingComplete")));
             } catch (RuntimeException ex) {
                 return unavailable();
             }

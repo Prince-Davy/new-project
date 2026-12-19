@@ -19,7 +19,10 @@ public final class PomModel {
 
     /** One &lt;dependency&gt; with the raw &lt;version&gt; text ("" when absent) and its version element. */
     public record Dependency(String groupId, String artifactId, String rawVersion, String scope, String type,
-                             Element element, Element version) {
+                             Element element, Element version, boolean optional) {
+        public Dependency(String groupId, String artifactId, String rawVersion, String scope, String type, Element element, Element version) {
+            this(groupId, artifactId, rawVersion, scope, type, element, version, false);
+        }
         public String coordinate() { return groupId + ":" + artifactId; }
     }
 
@@ -135,7 +138,7 @@ public final class PomModel {
         for (Element dep : all(containerPath + "/dependency")) {
             Element version = child(dep, "version").orElse(null);
             out.add(new Dependency(childText(dep, "groupId"), childText(dep, "artifactId"), content(version),
-                    childText(dep, "scope"), childText(dep, "type"), dep, version));
+                    childText(dep, "scope"), childText(dep, "type"), dep, version, "true".equals(childText(dep, "optional"))));
         }
         return out;
     }

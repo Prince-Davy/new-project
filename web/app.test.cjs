@@ -442,6 +442,22 @@ test('GitHub pull request result links the PR, explains no-op runs and escapes c
   assert.match(noop,/Rien à corriger sur la branche <code>main<\/code> de acme\/erp/);
 });
 
+test('incoming dependencies and side-effect versions are listed with their advisories, escaped', () => {
+  const e=environment();
+  const html=vm.runInContext(`incomingHtml(${JSON.stringify({incomingChecked:true,incomingComplete:false,
+    incoming:[{coordinate:'org.springframework.security:spring-security-crypto',version:'5.7.14',via:'org.springframework.security:spring-security-core@5.7.14',advisoryIds:['GHSA-mg83']},
+      {coordinate:'commons-io:commons-io',version:'2.16.1',via:'org.apache.commons:commons-compress@1.26.2',advisoryIds:[]}],
+    shifted:[{coordinate:'org.checkerframework:checker-qual',from:'3.5.0',to:'<b>3.55.1</b>'}]})})`, e.ctx);
+  assert.match(html,/Nouvelles dépendances apportées \(2\)/);
+  assert.match(html,/<strong>org\.springframework\.security:spring-security-crypto 5\.7\.14<\/strong>, apportée par org\.springframework\.security:spring-security-core 5\.7\.14 · <span class="kev-badge">1 avis : GHSA-mg83<\/span>/);
+  assert.match(html,/commons-io:commons-io 2\.16\.1<\/strong>, apportée par org\.apache\.commons:commons-compress 1\.26\.2 · aucun avis connu/);
+  assert.match(html,/Versions déplacées par effet de bord \(1\)/);
+  assert.match(html,/&lt;b&gt;3\.55\.1&lt;\/b&gt;/);
+  assert.match(html,/possiblement incomplète/);
+  assert.equal(vm.runInContext(`incomingHtml({incomingChecked:false})`, e.ctx), '');
+  assert.match(vm.runInContext(`incomingHtml({incomingChecked:true,incomingComplete:true,incoming:[],shifted:[]})`, e.ctx), /Aucune nouvelle dépendance/);
+});
+
 test('imported folder keeps pom.xml files only, relative to the project root, build output skipped', () => {
   const e=environment();
   const files=[{webkitRelativePath:'shop/pom.xml'},{webkitRelativePath:'shop/api/pom.xml'},{webkitRelativePath:'shop/api/target/classes/META-INF/maven/x/pom.xml'},

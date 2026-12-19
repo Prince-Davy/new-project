@@ -36,7 +36,8 @@ public final class CorpusBenchmark {
             "R12 Blocs prêts à copier : pas de montée majeure ni de module Spring Boot, versions publiées, XML Maven valide",
             "R13 Chaque version proposée (cible, bloc) a elle-même été contrôlée sur OSV",
             "R14 pom.xml corrigé : XML valide, ni rétrogradation ni montée majeure, section <build> intacte",
-            "R15 Projet multi-modules : chaque version déclarée dans un module atteint la cible du bloc, <build> intact partout");
+            "R15 Projet multi-modules : chaque version déclarée dans un module atteint la cible du bloc, <build> intact partout",
+            "R16 Nouvelles dépendances : étudiées sur chaque analyse complète, jamais déjà présentes dans le SBOM, comptées dans l'estimation");
 
     private static String line3(String v) {
         return MavenVersion.segment(v, 0) + "." + MavenVersion.segment(v, 1) + "." + MavenVersion.segment(v, 2);
@@ -279,6 +280,26 @@ public final class CorpusBenchmark {
         }
 
         if (!projectFiles.isEmpty() && Boolean.TRUE.equals(overrides.get("available"))) checkProject(scan, projectFiles, violations, notes);
+
+        // R16 Dependencies brought in by the proposed versions.
+        if (complete && Boolean.TRUE.equals(overrides.get("available"))) {
+            var evidence = scan.targetEvidence();
+            if (!evidence.incomingChecked()) violations.add("R16 nouvelles dépendances non étudiées");
+            java.util.Set<String> present = new java.util.HashSet<>();
+            for (var c : scan.components()) present.add(c.group() + ":" + c.name());
+            for (var i : evidence.incoming())
+                if (present.contains(i.coordinate())) violations.add("R16 " + i.coordinate() + " déjà présente, annoncée comme nouvelle");
+            for (String mode : List.of("compatible", "extended")) {
+                var block = Json.objectOrEmpty(overrides.get(mode));
+                var ids = new java.util.HashSet<>(Json.arrayOrEmpty(block.get("predictedAdvisoryIds")));
+                for (Object raw : Json.arrayOrEmpty(block.get("incoming")))
+                    for (Object id : Json.arrayOrEmpty(Json.object(raw).get("advisoryIds")))
+                        if (!ids.contains(id)) violations.add("R16 avis " + id + " d'une nouvelle dépendance absent de l'estimation (" + mode + ")");
+            }
+            if (!evidence.incomingComplete()) notes.add("R16 liste des nouvelles dépendances incomplète (POM publiés non lus)");
+            notes.add("nouvelles dépendances : " + evidence.incoming().size() + " ; effets de bord : compatible "
+                    + evidence.shiftedIn("compatible").size() + ", étendu " + evidence.shiftedIn("extended").size());
+        }
 
         if (complete) {
             var first = fingerprint(scan);

@@ -309,6 +309,21 @@ function springBootPanel(sb) {
   }).join('');
   return `<section class="boot-plan" aria-label="Options Spring Boot"><h5>Monter Spring Boot plutôt que chaque dépendance</h5><p>${escapeHtml(sb.summaryLine || '')}</p><div class="graph-table-wrap"><table class="graph-table"><thead><tr><th>Spring Boot</th><th>Changement</th><th>Avis corrigés</th><th>Restants (gérés par Boot)</th><th>Dépendances hors BOM</th><th>Migration</th></tr></thead><tbody>${rows}</tbody></table></div><p class="vuln-hint">${escapeHtml(sb.notice || '')}</p></section>`;
 }
+// Dependencies a block brings in, and versions it moves as a side effect (read from published POMs during the scan).
+function incomingHtml(b) {
+  if (!b || b.incomingChecked !== true) return '';
+  const incoming = Array.isArray(b.incoming) ? b.incoming : [], shifted = Array.isArray(b.shifted) ? b.shifted : [];
+  const via = v => escapeHtml(String(v || '').replace('@', ' '));
+  const rows = incoming.map(i => {
+    const ids = Array.isArray(i.advisoryIds) ? i.advisoryIds : [];
+    return `<li><strong>${escapeHtml(i.coordinate)} ${escapeHtml(i.version)}</strong>, apportée par ${via(i.via)}${ids.length ? ` · <span class="kev-badge">${ids.length} avis : ${escapeHtml(ids.join(', '))}</span>` : ' · aucun avis connu'}</li>`;
+  }).join('');
+  const moved = shifted.map(x => `<li>${escapeHtml(x.coordinate)} ${escapeHtml(x.from)} → <strong>${escapeHtml(x.to)}</strong></li>`).join('');
+  const caution = b.incomingComplete === true ? '' : '<p class="vuln-hint">Liste possiblement incomplète : certains POM publiés n\'ont pas pu être lus pendant l\'analyse.</p>';
+  if (!rows && !moved) return `<p class="vuln-hint">Aucune nouvelle dépendance apportée par ces versions.</p>${caution}`;
+  return `${rows ? `<h6>Nouvelles dépendances apportées (${incoming.length})</h6><ul class="beyond-list">${rows}</ul>` : ''}
+    ${moved ? `<h6>Versions déplacées par effet de bord (${shifted.length})</h6><ul class="beyond-list">${moved}</ul>` : ''}${caution}`;
+}
 // Copy-ready overrides: a compatible block (recommended) and an extended block (to test).
 function overridesPanel(o) {
   if (!o || o.available !== true) return '';
@@ -323,6 +338,7 @@ function overridesPanel(o) {
       <p class="vuln-hint">${escapeHtml(b.notice || '')}</p>
       <h6>Maven</h6>${code(key + '-maven', b.maven)}${code(key + '-maven-props', b.mavenProperties)}
       <h6>Gradle</h6>${code(key + '-gradle', b.gradle)}${code(key + '-gradle-props', b.gradleProperties)}
+      ${incomingHtml(b)}
       ${beyond ? `<h6>Non inclus dans ce bloc</h6><ul class="beyond-list">${beyond}</ul>` : ''}</details>`;
   };
   const pomForm = `<div class="pom-patch"><h6>Corriger directement votre projet Maven</h6>
@@ -342,7 +358,7 @@ function overridesPanel(o) {
       <button type="button" class="gh-pr-run" data-mode="extended">Ouvrir la PR (bloc étendu)</button></div>
       <div class="gh-pr-result" role="status" aria-live="polite"></div></details></div>`;
   return `<section class="override-plan" aria-label="Correctifs prêts à copier"><h5>Correctifs prêts à copier</h5>${pomForm}
-    <p class="vuln-hint">Estimation fondée sur les avis OSV des versions installées et des versions cibles (contrôlées pendant l'analyse). Seules les nouvelles dépendances transitives qu'apporteront ces versions ne sont visibles qu'en relançant l'analyse. Après application : compiler, tester et relancer l'analyse.</p>
+    <p class="vuln-hint">Estimation fondée sur les avis OSV des versions installées, des versions cibles, des nouvelles dépendances qu'elles apportent et des versions qu'elles déplacent par effet de bord (POM publiés lus et contrôlés pendant l'analyse). Après application : compiler, tester et relancer l'analyse.</p>
     ${block(o.compatible, 'ov-compatible', 'Bloc compatible avec la pile actuelle (recommandé)', true)}
     ${block(o.extended, 'ov-extended', 'Bloc étendu, à tester', false)}</section>`;
 }
@@ -381,6 +397,7 @@ function projectPatchResult(r) {
   const summary = `<strong>${changed.length} fichier(s) modifié(s)</strong> sur ${files.length} · ${list(r.changes).length} modification(s) · estimation après application : <strong>${Number(r.predictedAdvisoriesAfter) || 0} avis distincts</strong>${r.distinctAdvisories ? ' sur ' + (Number(r.distinctAdvisories) || 0) : ''}${r.javaVersion ? ' · Java ' + escapeHtml(r.javaVersion) + ' détecté' : ''}`;
   return `<p>${summary}</p>
     ${notes ? `<ul class="beyond-list">${notes}</ul>` : ''}
+    ${incomingHtml(r)}
     ${modules.length > 1 ? `<details class="pom-modules"><summary>${modules.length} pom.xml lus (parents et modules)</summary><ul>${tree}</ul></details>` : ''}
     <div class="graph-table-wrap"><table class="graph-table"><thead><tr><th>Fichier</th><th>Dépendance</th><th>Version</th><th>Modifiée via</th><th>Où</th></tr></thead><tbody>${changes}</tbody></table></div>
     ${changed.length ? `<div class="snippet"><button type="button" class="pom-download-patch">Télécharger le patch (git apply)</button> <button type="button" class="pom-copy-patch">Copier le patch</button>
