@@ -69,6 +69,8 @@ public final class Main {
             System.out.println("  --patch-pom pom.xml : writes pom.legacyguard.xml next to it.");
             System.out.println("  --patch-pom PROJECT_DIR : reads every pom.xml of a multi-module project and writes"
                     + " PROJECT_DIR/legacyguard.patch, to apply with: git apply legacyguard.patch");
+            System.out.println("  --github-pr owner/repo [--branch BASE] [--mode compatible|extended] [--ready] : opens a pull request"
+                    + " in the repository (token in LEGACYGUARD_GITHUB_TOKEN; draft unless --ready).");
             return;
         }
         ScanEngine engine = new ScanEngine();
@@ -79,6 +81,25 @@ public final class Main {
             boolean online = java.util.Arrays.asList(args).contains("--online");
             var scan = engine.scan(body, online);
             List<String> list = java.util.Arrays.asList(args);
+            int prAt = list.indexOf("--github-pr");
+            if (prAt >= 0) {
+                // Token only from the environment: never on the command line (shell history, process list).
+                if (prAt + 1 >= args.length) throw new IllegalArgumentException("Missing owner/repository after --github-pr");
+                String token = System.getenv().getOrDefault("LEGACYGUARD_GITHUB_TOKEN", "");
+                if (token.isBlank()) throw new IllegalArgumentException("Set LEGACYGUARD_GITHUB_TOKEN (fine-grained token: Contents and Pull requests, read and write)");
+                int branchAt = list.indexOf("--branch"), modeAt = list.indexOf("--mode");
+                var result = new GitHubPullRequest().open(scan, new GitHubPullRequest.Request(args[prAt + 1],
+                        branchAt >= 0 && branchAt + 1 < args.length ? args[branchAt + 1] : "",
+                        modeAt >= 0 && modeAt + 1 < args.length ? args[modeAt + 1] : "compatible", token, !list.contains("--ready")));
+                for (Object note : (List<?>) result.get("notes")) System.out.println("! " + note);
+                if ("NOTHING_TO_DO".equals(result.get("status")))
+                    System.out.println("Rien à corriger sur " + result.get("repository") + " (" + result.get("baseBranch") + ") : aucune branche créée.");
+                else System.out.println("Pull request #" + result.get("number") + " ouverte : " + result.get("url") + "\nBranche "
+                        + result.get("branch") + " → " + result.get("baseBranch") + ", " + result.get("filesChanged") + " pom.xml modifié(s), "
+                        + result.get("changes") + " modification(s). Estimation après fusion : " + result.get("predictedAdvisoriesAfter")
+                        + " avis distincts sur " + result.get("distinctAdvisories") + ".");
+                return;
+            }
             int pomAt = list.indexOf("--patch-pom");
             if (pomAt < 0) {
                 System.out.println(Json.stringify(scan.toMap(true)));

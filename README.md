@@ -94,6 +94,21 @@ API : `POST /api/v1/scans/{id}/project-patch?mode=compatible|extended`, corps `a
 
 Le corpus de référence vérifie la règle R14 sur les `pom.xml` de `benchmarks/poms/` et la règle R15 sur le projet multi-modules de `benchmarks/projects/` : aucune version déclarée dans un module ne reste sous la cible, `<build>` intact partout.
 
+## Ouvrir la pull request de correction directement sur GitHub
+
+Depuis l'écran (« Ouvrir directement une pull request GitHub », rôle REVIEWER ou ADMIN) ou en ligne de commande :
+
+```bash
+export LEGACYGUARD_GITHUB_TOKEN=github_pat_…   # jamais en argument (historique du shell, liste des processus)
+./run.sh --scan bom.cdx.json --online --github-pr acme/erp [--branch main] [--mode compatible|extended] [--ready]
+```
+
+Déroulé : lecture des `pom.xml` de la branche de base au commit exact (sans `target/`, `build/`, `node_modules/`…), filtre du réacteur Maven (pom racine et `<modules>`, profils compris : les jeux d'essai `src/test/resources/**/pom.xml` ne sont jamais modifiés), correction multi-modules, puis un arbre, un commit **au-dessus du commit lu**, une **nouvelle branche** `legacyguard/<mode>-<analyse>` (jamais écrasée : suffixe `-2`, `-3`… si elle existe) et une pull request en brouillon par défaut. La description liste chaque modification avec son fichier, l'estimation des avis restants, les points d'attention et la marche à suivre avant fusion.
+
+Sécurité : rien n'est poussé sur la branche de base ; le jeton (à granularité fine, limité au dépôt, droits *Contents* et *Pull requests* en écriture) sert à cette seule requête, n'est ni enregistré, ni journalisé, ni renvoyé, et n'est envoyé qu'à l'API GitHub configurée (`api.github.com`, ou `LEGACYGUARD_GITHUB_API` pour GitHub Enterprise, en https). Refus explicites, sans rien écrire : dépôt qui ne contient pas le projet analysé (aucun `pom.xml` avec l'artifactId du SBOM), `pom.xml` non UTF-8 (pour ne pas l'altérer), arbre trop volumineux pour l'API, jeton refusé ou droits insuffisants. Si les versions sont déjà au niveau du bloc, aucune branche n'est créée.
+
+API : `POST /api/v1/scans/{id}/github-pr`, corps JSON `{"repository":"acme/erp","baseBranch":"","mode":"compatible","token":"…","draft":true}`, en-tête CSRF requis.
+
 ## Préparation du pilote B2B — corrections de lisibilité et d'exhaustivité
 
 À la suite de l'audit indépendant du produit : correction de quatre blocages de démonstration **sans ajouter de fonctionnalité produit**. Détailler jusqu'à 400 avis distincts dans une enveloppe réseau bornée, compter les avis déjà trouvés dans les scans partiels, afficher les prochaines décisions en premier et distinguer un **seuil documentaire OSV** d'une version réellement vérifiée. Le code est encore un prototype local ; ne pas le présenter comme conforme CRA.

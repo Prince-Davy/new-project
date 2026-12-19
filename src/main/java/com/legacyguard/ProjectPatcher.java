@@ -92,16 +92,23 @@ public final class ProjectPatcher {
 
     /** Mode "compatible" or "extended" (see {@link OverrideSnippets}). */
     public static Map<String,Object> patch(List<PomFile> files, Scan scan, String mode) {
-        List<Module> modules = load(files);
+        List<String> notes = new ArrayList<>();
+        List<Module> modules = reactor(load(files), notes);
         var overrides = OverrideSnippets.forScan(scan);
         if (!Boolean.TRUE.equals(overrides.get("available"))) throw new IllegalArgumentException("Aucun correctif disponible pour cette analyse");
         boolean compatible = "compatible".equals(mode);
         var block = Json.objectOrEmpty(overrides.get(compatible ? "compatible" : "extended"));
         String bootParent = Json.string(overrides.get("springBootParent"));
 
-        List<String> notes = new ArrayList<>();
         link(modules, notes);
         List<Module> tops = tops(modules);
+        // The project analysed (SBOM metadata) must be one of these poms, otherwise the fix targets another project.
+        String analysed = scan.project() == null ? "" : scan.project().trim();
+        Boolean projectMatch = analysed.isEmpty() || analysed.equals("Imported SBOM") ? null
+                : modules.stream().anyMatch(m -> m.artifactId.equals(analysed));
+        if (Boolean.FALSE.equals(projectMatch))
+            notes.add("Aucun pom.xml fourni n'a l'artifactId « " + analysed + " » du projet analysé : vérifiez que ces fichiers"
+                    + " correspondent bien à l'analyse avant d'appliquer la correction.");
         List<Map<String,Object>> changes = new ArrayList<>();
 
         // 1. Spring Boot parent, or imported spring-boot-dependencies BOM.
@@ -210,6 +217,7 @@ public final class ProjectPatcher {
         out.put("modules", modules.stream().map(ProjectPatcher::describe).toList());
         out.put("predictedAdvisoriesAfter", block.get("predictedAdvisoriesAfter"));
         out.put("distinctAdvisories", overrides.get("distinctAdvisories"));
+        out.put("projectMatch", projectMatch);
         out.put("beyondThisBlock", block.get("beyondThisBlock"));
         return out;
     }
@@ -255,6 +263,40 @@ public final class ProjectPatcher {
         List<Module> out = new ArrayList<>(byPath.values());
         out.sort(Comparator.comparingInt((Module m) -> m.path.split("/").length).thenComparing(m -> m.path));
         return out;
+    }
+
+    /**
+     * The Maven reactor: with a root pom.xml, only the poms reachable through &lt;modules&gt; (profiles included), as
+     * Maven builds them; test fixtures such as src/test/resources/**&#47;pom.xml are left alone. Without a root pom,
+     * every pom outside a "src" folder.
+     */
+    private static List<Module> reactor(List<Module> modules, List<String> notes) {
+        Map<String,Module> byPath = new LinkedHashMap<>();
+        for (Module m : modules) byPath.put(m.path, m);
+        Set<String> kept = new LinkedHashSet<>();
+        Module root = byPath.get("pom.xml");
+        if (root != null) {
+            List<Module> todo = new ArrayList<>(List.of(root));
+            while (!todo.isEmpty()) {
+                Module m = todo.remove(0);
+                if (!kept.add(m.path)) continue;
+                List<Element> declared = new ArrayList<>(m.pom.all("project/modules/module"));
+                declared.addAll(m.pom.all("project/profiles/profile/modules/module"));
+                for (Element e : declared) {
+                    String target = resolve(m.dir, m.pom.content(e));
+                    if (target != null && byPath.containsKey(target)) todo.add(byPath.get(target));
+                }
+            }
+        } else {
+            for (Module m : modules) if (!List.of(m.path.split("/")).contains("src")) kept.add(m.path);
+            if (kept.isEmpty()) kept.addAll(byPath.keySet());
+        }
+        List<String> ignored = modules.stream().map(m -> m.path).filter(p -> !kept.contains(p)).toList();
+        if (!ignored.isEmpty())
+            notes.add(ignored.size() + " pom.xml hors du projet Maven ignoré(s), non modifié(s) (" + String.join(", ",
+                    ignored.subList(0, Math.min(3, ignored.size()))) + (ignored.size() > 3 ? "…" : "")
+                    + ") : ni modules du pom.xml racine, ni projets indépendants.");
+        return modules.stream().filter(m -> kept.contains(m.path)).toList();
     }
 
     /** Relative path, "/" separated, without "." or ".." segments, ending with pom.xml. */

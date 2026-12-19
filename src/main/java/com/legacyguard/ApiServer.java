@@ -26,6 +26,7 @@ public final class ApiServer implements AutoCloseable {
     private final MavenEvidenceStore mavenEvidenceStore;
     private final ScanEngine engine;
     private final CandidateVerifier candidateVerifier;
+    private volatile GitHubPullRequest github = new GitHubPullRequest();
     private final LocalAccess localAccess = new LocalAccess();
     private final Path root;
 
@@ -43,6 +44,8 @@ public final class ApiServer implements AutoCloseable {
         server.createContext("/", this::route);
     }
     public int port() { return server.getAddress().getPort(); }
+    /** Tests point the GitHub client at a local fake API. */
+    void githubForTests(GitHubPullRequest client) { this.github = client; }
     public void printAccessCodes() { System.out.println(localAccess.consoleHelp()); }
     String localCodeForTests(LocalAccess.Role role) { return localAccess.testCode(role); }
     public void start() { server.start(); }
@@ -89,7 +92,7 @@ public final class ApiServer implements AutoCloseable {
                 if (signed==null) { error(exchange,401,"Authentication required"); return; }
                 LocalAccess.Role required="GET".equals(method) ? LocalAccess.Role.VIEWER
                         : (path.equals("/api/v1/evidence-review") || path.endsWith("/verify-candidate") || path.endsWith("/pom-patch")
-                                || path.endsWith("/project-patch"))
+                                || path.endsWith("/project-patch") || path.endsWith("/github-pr"))
                             ? LocalAccess.Role.REVIEWER : LocalAccess.Role.ADMIN;
                 if (!signed.role().allows(required)) { error(exchange,403,"Insufficient local role"); return; }
                 if (!"GET".equals(method) && (!LocalAccess.sameOrigin(exchange,port()) || !LocalAccess.csrf(exchange,signed))) {
@@ -250,6 +253,27 @@ public final class ApiServer implements AutoCloseable {
                         json(exchange, 200, ProjectPatcher.patch(files, found.get(), mode));
                     } catch (IllegalArgumentException | IllegalStateException | ClassCastException ex) {
                         error(exchange, 400, ex.getMessage() == null ? "Requête invalide" : ex.getMessage());
+                    }
+                    return;
+                }
+                // Pull request in the client's GitHub repository. The token is used for this request only, never stored.
+                if (parts.length == 6 && "github-pr".equals(parts[5]) && method.equals("POST")) {
+                    var found = store.find(id);
+                    if (found.isEmpty()) { error(exchange, 404, "Scan not found"); return; }
+                    String type = String.valueOf(exchange.getRequestHeaders().getFirst("Content-Type")).toLowerCase();
+                    if (!type.startsWith("application/json")) { error(exchange, 415, "Content-Type must be application/json"); return; }
+                    byte[] bytes;
+                    try (InputStream input = exchange.getRequestBody()) { bytes = input.readNBytes(8 * 1024 + 1); }
+                    if (bytes.length > 8 * 1024) { error(exchange, 413, "Request exceeds the size limit"); return; }
+                    try {
+                        var body = Json.object(Json.parse(new String(bytes, StandardCharsets.UTF_8)));
+                        var request = new GitHubPullRequest.Request(Json.string(body.get("repository")), Json.string(body.get("baseBranch")),
+                                Json.string(body.get("mode")), Json.string(body.get("token")), !Boolean.FALSE.equals(body.get("draft")));
+                        json(exchange, 200, github.open(found.get(), request));
+                    } catch (GitHubPullRequest.GitHubException ex) {
+                        error(exchange, ex.status, ex.getMessage());
+                    } catch (IllegalArgumentException | ClassCastException ex) {
+                        error(exchange, 400, "Requête invalide");
                     }
                     return;
                 }

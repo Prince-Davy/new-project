@@ -226,3 +226,5 @@ tr.boot-highlight td{background:rgba(124,92,255,.12)}
 .pom-file-diff{margin:8px 0}
 .pom-file-diff summary,.pom-modules summary{cursor:pointer}
 .pom-diff .diff-file{color:#e8c46c;font-weight:600}
+.github-pr{margin-top:14px;padding-top:10px;border-top:1px dashed #2f5d50}
+.github-pr summary{cursor:pointer;font-weight:600}
