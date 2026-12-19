@@ -161,7 +161,19 @@ public final class Main {
             System.out.println("LegacyGuard " + AppInfo.version());
             return;
         }
+        if (args.length > 0 && "init".equals(args[0])) {
+            List<String> list = java.util.Arrays.asList(args);
+            String dir = args.length > 1 && !args[1].startsWith("--") ? args[1] : ".";
+            int modeAt = list.indexOf("--mode");
+            String mode = modeAt >= 0 && modeAt + 1 < args.length ? args[modeAt + 1] : "compatible";
+            if (!List.of("compatible", "extended").contains(mode)) throw new IllegalArgumentException("--mode : compatible ou extended");
+            ProjectInit.execute(Path.of(dir), mode, !list.contains("--offline"), System.out::println);
+            return;
+        }
         if (args.length > 0 && "--help".equals(args[0])) {
+            System.out.println("Usage: java -jar legacyguard.jar init [PROJECT_DIR] [--mode compatible|extended] [--offline]");
+            System.out.println("  init : generates the CycloneDX SBOM of a Maven or Gradle project (no project file edited), analyses it"
+                    + " online, saves it for the web interface and writes PROJECT_DIR/legacyguard.patch.");
             System.out.println("Usage: java ... com.legacyguard.Main [--server PORT] | --scan SBOM|PROJECT_DIR [--online]"
                     + " [--patch-pom pom.xml|PROJECT_DIR [--mode compatible|extended] [--out FILE]]");
             System.out.println("  --patch-pom pom.xml : writes pom.legacyguard.xml next to it.");
@@ -207,7 +219,7 @@ public final class Main {
                 if ("NOTHING_TO_DO".equals(result.get("status")))
                     System.out.println("Rien à corriger sur " + result.get("repository") + " (" + result.get("baseBranch") + ") : aucune branche créée.");
                 else System.out.println("Pull request #" + result.get("number") + " ouverte : " + result.get("url") + "\nBranche "
-                        + result.get("branch") + " → " + result.get("baseBranch") + ", " + result.get("filesChanged") + " pom.xml modifié(s), "
+                        + result.get("branch") + " → " + result.get("baseBranch") + ", " + result.get("filesChanged") + " fichier(s) de build modifié(s), "
                         + result.get("changes") + " modification(s). Estimation après fusion : " + result.get("predictedAdvisoriesAfter")
                         + " avis distincts sur " + result.get("distinctAdvisories") + ".");
                 return;

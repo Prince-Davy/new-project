@@ -197,6 +197,29 @@ public final class GradlePatcherTests {
         ok(GradlePatcher.wellFormed("a { b(\"}\") /* { */ }") && !GradlePatcher.wellFormed("a { b("), "braces in strings and comments ignored");
     }
 
+    /** Blocks written on one line (common in small or old scripts): additions go inside the block, never after it. */
+    private static void oneLineBlocks() throws Exception {
+        String deps = "plugins { id 'java' }\nrepositories { mavenCentral() }\ndependencies { implementation 'com.google.guava:guava:29.0-jre' }\n";
+        var input = List.of(new PomFile("build.gradle", deps));
+        var result = ProjectPatcher.patch(input, OverrideSnippetsTests.sample(), "compatible");
+        String out = patched(result).get("build.gradle");
+        ok(out.startsWith("plugins { id 'java' }\nrepositories { mavenCentral() }\ndependencies { implementation 'com.google.guava:guava:29.0-jre'\n    constraints {\n")
+                && out.endsWith("    }\n}\n"), "constraints inside a one-line dependencies block:\n" + out);
+        ProjectPatcherTests.gitApply(input, (String) result.get("patch"), patched(result));
+
+        String existing = "plugins { id 'java' }\ndependencies {\n  implementation 'com.google.guava:guava:29.0-jre'\n  constraints { implementation 'org.slf4j:slf4j-api:1.7.36' }\n}\n";
+        String out2 = patched(ProjectPatcher.patch(List.of(new PomFile("build.gradle", existing)), OverrideSnippetsTests.sample(), "compatible")).get("build.gradle");
+        ok(out2.contains("  constraints { implementation 'org.slf4j:slf4j-api:1.7.36'\n    implementation('ch.qos.logback:logback-core:1.2.13')")
+                && out2.endsWith("\n}\n}\n"), "added to a one-line constraints block:\n" + out2);
+
+        String managed = "plugins { id 'java'; id 'io.spring.dependency-management' version '1.1.7' }\ndependencyManagement { imports { mavenBom 'x:y:1' } }\n"
+                + "dependencies { implementation 'com.google.guava:guava:29.0-jre' }\n";
+        String out3 = patched(ProjectPatcher.patch(List.of(new PomFile("build.gradle", managed)), OverrideSnippetsTests.sample(), "compatible")).get("build.gradle");
+        ok(out3.contains("dependencyManagement { imports { mavenBom 'x:y:1' }\n    dependencies {\n        dependency 'org.apache.tomcat.embed:tomcat-embed-el:9.0.125'")
+                && out3.contains("    }\n}\ndependencies { implementation"), "added inside a one-line dependencyManagement block:\n" + out3);
+        for (String text : List.of(out, out2, out3)) ok(GradlePatcher.wellFormed(text) && !text.contains(" \n"), "balanced, no trailing spaces");
+    }
+
     /** A clean analysis is a result (nothing to fix), not an error; an offline one asks for an online analysis. */
     private static void nothingToFix() throws Exception {
         var map = new java.util.LinkedHashMap<String,Object>(OverrideSnippetsTests.sample().toMap(true));
@@ -238,6 +261,7 @@ public final class GradlePatcherTests {
     }
 
     public static void main(String[] args) throws Exception {
+        oneLineBlocks();
         nothingToFix();
         sbomDiscovery();
         kotlinMultiProject();

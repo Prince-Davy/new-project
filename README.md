@@ -16,6 +16,31 @@ java -jar legacyguard-X.Y.Z.jar --scan bom.cdx.json --online
 java -jar legacyguard-X.Y.Z.jar --version
 ```
 
+### En une commande : `init`
+
+À la racine d'un projet Maven ou Gradle :
+
+```bash
+java -jar legacyguard-X.Y.Z.jar init            # [DOSSIER] [--mode compatible|extended] [--offline]
+git apply legacyguard.patch                     # puis ./gradlew build ou mvn verify
+```
+
+`init` reconnaît Maven ou Gradle, génère le SBOM **sans modifier le projet** (Maven : plugin CycloneDX appelé par ses coordonnées ; Gradle : plugin ajouté par un script d'initialisation pour cette seule commande, version adaptée au Gradle du projet : 3.x à partir de 8.4, 2.x pour 8.0–8.3, 1.x avant), l'analyse en ligne, l'enregistre pour l'interface web et écrit `legacyguard.patch`.
+
+Il lève seul les blocages courants :
+
+| Situation | Ce que fait `init` |
+|---|---|
+| `JAVA_HOME` absent ou pointant vers un dossier supprimé | utilise la Java qui exécute LegacyGuard, pour cette commande |
+| Téléchargement de Gradle par le wrapper trop lent (coupure à 10 s) | télécharge l'archive lui-même (délai d'une minute, reprise après coupure, empreinte SHA-256 vérifiée) et la range là où le wrapper la cherche |
+| Gradle ancien qui ne tourne pas sur la Java installée (ex. Gradle 7.6 sur Java 21) | cherche un JDK compatible sur le poste (`~/.jdks` d'IntelliJ, SDKMAN, Adoptium, Corretto, Zulu, `/usr/lib/jvm`…) et l'utilise |
+| Ancien plugin CycloneDX exigeant group et version | valeurs provisoires pour cette commande seulement |
+| Plugin CycloneDX déjà déclaré par le projet | l'utilise tel quel |
+
+Sinon, il explique la cause en une phrase avec la marche à suivre : téléchargement verrouillé par l'IDE, JDK de la toolchain manquant, proxy d'entreprise, dépôts inaccessibles, dépendances qui ne se résolvent pas, wrapper incomplet, Maven absent. Le journal complet du build est conservé dans `~/.legacyguard/logs/`. Un `legacyguard.patch` d'une exécution précédente est signalé.
+
+### Étape par étape
+
 Générer le SBOM CycloneDX du projet à analyser :
 
 ```bash
