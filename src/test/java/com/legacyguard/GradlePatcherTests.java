@@ -197,7 +197,49 @@ public final class GradlePatcherTests {
         ok(GradlePatcher.wellFormed("a { b(\"}\") /* { */ }") && !GradlePatcher.wellFormed("a { b("), "braces in strings and comments ignored");
     }
 
+    /** A clean analysis is a result (nothing to fix), not an error; an offline one asks for an online analysis. */
+    private static void nothingToFix() throws Exception {
+        var map = new java.util.LinkedHashMap<String,Object>(OverrideSnippetsTests.sample().toMap(true));
+        map.put("vulnerabilities", List.of());
+        var clean = ProjectPatcher.patch(kotlinProject(), ScanModel.Scan.fromMap(map), "compatible");
+        ok(Boolean.TRUE.equals(clean.get("nothingToFix")) && "".equals(clean.get("patch")) && "gradle".equals(clean.get("buildSystem")),
+                "clean project: empty patch, Gradle recognised: " + clean);
+        ok(clean.get("notes").toString().contains("Aucune faille connue") && patched(clean).isEmpty(), "reason given, no file changed");
+        var maven = PomPatcher.patch(ProjectPatcherTests.ROOT, ScanModel.Scan.fromMap(map), "compatible");
+        ok(ProjectPatcherTests.ROOT.equals(maven.get("patchedPom")) && "".equals(maven.get("diff")), "single pom.xml left as is");
+        map.put("status", "NOT_CHECKED");
+        rejected(kotlinProject(), ScanModel.Scan.fromMap(map), "relancez l'analyse avec --online");
+    }
+
+    /** --scan PROJECT_DIR finds the SBOM the build wrote (Spring Boot names it application.cdx.json), the newest first. */
+    private static void sbomDiscovery() throws Exception {
+        java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("lg-sbom");
+        try {
+            ok(Main.findSbom(dir).isEmpty(), "nothing found in an empty folder");
+            java.nio.file.Path old = dir.resolve("target/bom.json"), boot = dir.resolve("build/reports/cyclonedx/application.cdx.json");
+            java.nio.file.Files.createDirectories(old.getParent());
+            java.nio.file.Files.createDirectories(boot.getParent());
+            java.nio.file.Files.writeString(old, "{}");
+            java.nio.file.Files.writeString(boot, "{}");
+            java.nio.file.Files.setLastModifiedTime(old, java.nio.file.attribute.FileTime.fromMillis(1_000_000L));
+            ok(Main.findSbom(dir).orElseThrow().equals(boot.normalize()), "most recent SBOM chosen: " + Main.findSbom(dir));
+        } finally {
+            try (var walk = java.nio.file.Files.walk(dir)) { walk.sorted(java.util.Comparator.reverseOrder()).forEach(x -> x.toFile().delete()); }
+        }
+    }
+
+    private static void rejected(List<PomFile> files, ScanModel.Scan scan, String expected) {
+        try {
+            ProjectPatcher.patch(files, scan, "compatible");
+            throw new AssertionError("accepted");
+        } catch (IllegalArgumentException ex) {
+            ok(ex.getMessage().contains(expected), "message « " + ex.getMessage() + " » should contain « " + expected + " »");
+        }
+    }
+
     public static void main(String[] args) throws Exception {
+        nothingToFix();
+        sbomDiscovery();
         kotlinMultiProject();
         groovyCrlf();
         plainJava();

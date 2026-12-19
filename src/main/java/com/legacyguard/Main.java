@@ -59,6 +59,11 @@ public final class Main {
                 || target.getFileName().toString().endsWith(".gradle.kts"))
             throw new IllegalArgumentException("--out must not overwrite a build file");
         var result = ProjectPatcher.patch(files, scan, mode);
+        if (Boolean.TRUE.equals(result.get("nothingToFix"))) {
+            for (Object note : (List<?>) result.get("notes")) System.out.println(note);
+            System.out.println("Aucun patch écrit : le projet n'a pas besoin d'être modifié.");
+            return;
+        }
         Files.writeString(target, (String) result.get("patch"), StandardCharsets.UTF_8);
         System.out.println(result.get("patch"));
         boolean gradle = "gradle".equals(result.get("buildSystem"));
@@ -99,7 +104,56 @@ public final class Main {
         }
     }
 
+    /**
+     * Command line entry point: an expected problem (missing file, invalid option or file, network refusal) is reported
+     * in one readable sentence with what to do next, exit code 1, instead of a Java stack trace.
+     */
     public static void main(String[] args) throws Exception {
+        try {
+            run(args);
+        } catch (java.nio.file.NoSuchFileException ex) {
+            System.err.println("Erreur : fichier ou dossier introuvable : " + ex.getFile());
+            if (String.valueOf(ex.getFile()).toLowerCase(java.util.Locale.ROOT).endsWith(".json")) {
+                var found = findSbom(Path.of("."));
+                System.err.println(found.isPresent() ? "SBOM trouvé dans ce dossier : " + found.get() + " (ou passez --scan .)" : SBOM_HINT);
+            }
+            System.exit(1);
+        } catch (java.nio.file.AccessDeniedException ex) {
+            System.err.println("Erreur : accès refusé : " + ex.getFile());
+            System.exit(1);
+        } catch (java.nio.charset.MalformedInputException ex) {
+            System.err.println("Erreur : fichier illisible, il doit être encodé en UTF-8.");
+            System.exit(1);
+        } catch (IllegalArgumentException | IllegalStateException | GitHubPullRequest.GitHubException ex) {
+            System.err.println("Erreur : " + ex.getMessage());
+            System.exit(1);
+        }
+    }
+
+    /** Where Maven, Gradle and Spring Boot builds write their CycloneDX SBOM, relative to the project folder. */
+    static final List<String> SBOM_LOCATIONS = List.of(
+            "build/reports/cyclonedx/application.cdx.json", "build/reports/cyclonedx/bom.json", "build/reports/application.cdx.json",
+            "build/reports/bom.json", "build/reports/cyclonedx-direct/bom.json",
+            "target/classes/META-INF/sbom/application.cdx.json", "target/application.cdx.json", "target/bom.json",
+            "bom.json", "sbom.json", "bom.cdx.json", "sbom.cdx.json");
+
+    /** The most recently written SBOM among the usual build locations of a project folder. */
+    static java.util.Optional<Path> findSbom(Path project) {
+        return SBOM_LOCATIONS.stream().map(project::resolve).filter(Files::isRegularFile)
+                .max(java.util.Comparator.comparingLong(p -> {
+                    try { return Files.getLastModifiedTime(p).toMillis(); } catch (java.io.IOException ex) { return 0L; }
+                }))
+                .map(Path::normalize);
+    }
+
+    static final String SBOM_HINT = """
+            Générez d'abord le SBOM CycloneDX du projet, puis passez son chemin à --scan :
+              Maven  : mvn org.cyclonedx:cyclonedx-maven-plugin:2.9.3:makeAggregateBom -DoutputFormat=json   → target/bom.json
+              Gradle : ajoutez id("org.cyclonedx.bom") version "3.6.1" dans plugins { }, puis ./gradlew cyclonedxBom
+                       → build/reports/cyclonedx/bom.json (application.cdx.json avec Spring Boot)
+            Ou passez simplement le dossier du projet : --scan . (le SBOM le plus récent est retrouvé)""";
+
+    static void run(String[] args) throws Exception {
         // JSON and messages are always UTF-8, whatever the terminal or CI locale (no "vuln?rabilit?s").
         System.setOut(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true, outputCharset()));
         System.setErr(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.err), true, outputCharset()));
@@ -108,7 +162,7 @@ public final class Main {
             return;
         }
         if (args.length > 0 && "--help".equals(args[0])) {
-            System.out.println("Usage: java ... com.legacyguard.Main [--server PORT] | --scan FILE [--online]"
+            System.out.println("Usage: java ... com.legacyguard.Main [--server PORT] | --scan SBOM|PROJECT_DIR [--online]"
                     + " [--patch-pom pom.xml|PROJECT_DIR [--mode compatible|extended] [--out FILE]]");
             System.out.println("  --patch-pom pom.xml : writes pom.legacyguard.xml next to it.");
             System.out.println("  --patch-pom PROJECT_DIR : reads every build file of a Maven (pom.xml) or Gradle (build.gradle(.kts),"
@@ -121,7 +175,13 @@ public final class Main {
         ScanEngine engine = new ScanEngine();
         if (args.length > 0 && "--scan".equals(args[0])) {
             if (args.length < 2) throw new IllegalArgumentException("Missing CycloneDX SBOM file path");
-            String body = Files.readString(Path.of(args[1]), StandardCharsets.UTF_8);
+            Path sbom = Path.of(args[1]);
+            if (Files.isDirectory(sbom)) {
+                // A project folder: the most recent CycloneDX SBOM its build wrote (Maven, Gradle, Spring Boot).
+                sbom = findSbom(sbom).orElseThrow(() -> new IllegalArgumentException("Aucun SBOM CycloneDX trouvé dans " + args[1] + "\n" + SBOM_HINT));
+                System.err.println("SBOM utilisé : " + sbom);
+            }
+            String body = Files.readString(sbom, StandardCharsets.UTF_8);
             if (body.getBytes(StandardCharsets.UTF_8).length > 2 * 1024 * 1024) throw new IllegalArgumentException("SBOM exceeds 2 MiB");
             boolean online = java.util.Arrays.asList(args).contains("--online");
             var scan = engine.scan(body, online);
@@ -170,6 +230,11 @@ public final class Main {
             if (out.toAbsolutePath().normalize().equals(pom.toAbsolutePath().normalize()))
                 throw new IllegalArgumentException("--out must not overwrite the original pom.xml");
             var result = PomPatcher.patch(Files.readString(pom, StandardCharsets.UTF_8), scan, mode);
+            if (((List<?>) result.get("changes")).isEmpty() && String.valueOf(result.get("diff")).isEmpty()) {
+                for (Object note : (List<?>) result.get("notes")) System.out.println(note);
+                System.out.println("Aucun fichier écrit : le pom.xml n'a pas besoin d'être modifié.");
+                return;
+            }
             Files.writeString(out, (String) result.get("patchedPom"), StandardCharsets.UTF_8);
             System.out.println(result.get("diff"));
             for (Object change : (List<?>) result.get("changes")) {

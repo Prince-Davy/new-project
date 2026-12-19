@@ -16,6 +16,17 @@ java -jar legacyguard-X.Y.Z.jar --scan bom.cdx.json --online
 java -jar legacyguard-X.Y.Z.jar --version
 ```
 
+Générer le SBOM CycloneDX du projet à analyser :
+
+```bash
+# Maven (mvnw.cmd ou mvn sous Windows)
+./mvnw org.cyclonedx:cyclonedx-maven-plugin:2.9.3:makeAggregateBom -DoutputFormat=json     # → target/bom.json
+# Gradle : ajouter id("org.cyclonedx.bom") version "3.6.1" dans plugins { }, puis (gradlew.bat sous Windows)
+./gradlew cyclonedxBom                                                                      # → build/reports/cyclonedx/bom.json (application.cdx.json avec Spring Boot)
+```
+
+Puis, à la racine du projet : `java -jar legacyguard-X.Y.Z.jar --scan . --online --patch-pom .` retrouve le SBOM le plus récent écrit par le build (Maven, Gradle, Spring Boot) et écrit `legacyguard.patch`, à appliquer avec `git apply legacyguard.patch`. Si l'analyse ne trouve aucune faille, ou aucune version corrigée applicable, aucun patch n'est écrit et la raison est affichée. Les erreurs prévisibles (fichier introuvable, analyse hors ligne, option invalide) s'affichent en une phrase, code de sortie 1.
+
 Le jar (≈ 350 Ko, aucune dépendance) contient l'application, l'interface web et le SBOM de démonstration ; il se lance depuis n'importe quel dossier. Les analyses et caches sont rangés dans `~/.legacyguard` (ou `LEGACYGUARD_DATA_DIR`), jamais à côté du jar.
 
 Publier une version : `git tag vX.Y.Z && git push origin vX.Y.Z`. Le workflow **Publication** relance les tests (dont `tests/jar-smoke.sh`, qui lance le jar seul depuis un dossier vide), construit le jar avec `./package.sh`, vérifie son empreinte et sa version, puis crée la Release GitHub avec les notes générées.
