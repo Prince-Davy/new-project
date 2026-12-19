@@ -11,6 +11,10 @@ cd "$WORK/run"
 J=(java -Duser.home="$HOMEDIR" -jar "$JAR")
 [[ "$("${J[@]}" --version)" == "LegacyGuard 0.0.0-smoke" ]] || { echo "JAR: version"; exit 1; }
 "${J[@]}" --scan "$OLDPWD/samples/demo-sbom.json" | grep -q '"components"' || { echo "JAR: offline scan"; exit 1; }
+# A missing SBOM is a readable error with the commands that generate one, exit code 1, no Java stack trace.
+set +e; missing="$("${J[@]}" --scan build/reports/bom.json --online 2>&1)"; code=$?; set -e
+[[ $code == 1 && "$missing" == *"fichier ou dossier introuvable"* && "$missing" == *"cyclonedxBom"* && "$missing" != *"Exception in thread"* ]] \
+  || { echo "JAR: missing SBOM error ($code): $missing"; exit 1; }
 "${J[@]}" --server 0 > "$WORK/server.log" 2>&1 & PID=$!
 for _ in $(seq 1 50); do grep -q "running on" "$WORK/server.log" 2>/dev/null && break; sleep 0.2; done
 PORT="$(grep -o 'running on http://127.0.0.1:[0-9]*' "$WORK/server.log" | grep -o '[0-9]*$')"

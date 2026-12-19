@@ -99,7 +99,35 @@ public final class Main {
         }
     }
 
+    /**
+     * Command line entry point: an expected problem (missing file, invalid option or file, network refusal) is reported
+     * in one readable sentence with what to do next, exit code 1, instead of a Java stack trace.
+     */
     public static void main(String[] args) throws Exception {
+        try {
+            run(args);
+        } catch (java.nio.file.NoSuchFileException ex) {
+            System.err.println("Erreur : fichier ou dossier introuvable : " + ex.getFile());
+            if (String.valueOf(ex.getFile()).toLowerCase(java.util.Locale.ROOT).endsWith(".json")) System.err.println(SBOM_HINT);
+            System.exit(1);
+        } catch (java.nio.file.AccessDeniedException ex) {
+            System.err.println("Erreur : accès refusé : " + ex.getFile());
+            System.exit(1);
+        } catch (java.nio.charset.MalformedInputException ex) {
+            System.err.println("Erreur : fichier illisible, il doit être encodé en UTF-8.");
+            System.exit(1);
+        } catch (IllegalArgumentException | IllegalStateException | GitHubPullRequest.GitHubException ex) {
+            System.err.println("Erreur : " + ex.getMessage());
+            System.exit(1);
+        }
+    }
+
+    static final String SBOM_HINT = """
+            Générez d'abord le SBOM CycloneDX du projet, puis passez son chemin à --scan :
+              Maven  : mvn org.cyclonedx:cyclonedx-maven-plugin:2.9.3:makeAggregateBom -DoutputFormat=json   → target/bom.json
+              Gradle : ajoutez id("org.cyclonedx.bom") version "3.6.1" dans plugins { }, puis ./gradlew cyclonedxBom   → build/reports/cyclonedx/bom.json""";
+
+    static void run(String[] args) throws Exception {
         // JSON and messages are always UTF-8, whatever the terminal or CI locale (no "vuln?rabilit?s").
         System.setOut(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true, outputCharset()));
         System.setErr(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.err), true, outputCharset()));
