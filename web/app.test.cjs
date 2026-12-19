@@ -406,6 +406,20 @@ test('overrides panel shows both blocks with copy buttons and escapes the snippe
   assert.equal(vm.runInContext('overridesPanel({available:false})', e.ctx), '');
 });
 
+test('pom patch result lists changes, colours the diff and escapes the pom', () => {
+  const e=environment();
+  const r={changes:[{coordinate:'org.springframework.boot:spring-boot-starter-parent',from:'2.5.0',to:'2.7.18',how:'PARENT',where:'version du parent Spring Boot'}],
+    notes:['Java 11 déclaré'],javaVersion:'11',predictedAdvisoriesAfter:76,
+    diff:'--- a/pom.xml\n+++ b/pom.xml\n@@ -1,1 +1,1 @@\n-<version>2.5.0</version>\n+<version>2.7.18</version>',
+    patchedPom:'<project><script>x</script></project>'};
+  const html=vm.runInContext(`pomPatchResult(${JSON.stringify(r)})`, e.ctx);
+  assert.match(html,/<strong>1 modification\(s\)<\/strong> · estimation après application : <strong>76 avis<\/strong> · Java 11 détecté/);
+  assert.match(html,/parent Spring Boot/);
+  assert.match(html,/<span class="diff-del">-&lt;version&gt;2\.5\.0&lt;\/version&gt;<\/span>/);
+  assert.match(html,/<span class="diff-add">\+&lt;version&gt;2\.7\.18&lt;\/version&gt;<\/span>/);
+  assert.doesNotMatch(html,/<script>/);
+});
+
 test('historic or offline scans do not fabricate a negative CISA KEV result', () => {
   const e=environment();
   e.ctx.sample={...reports[0],kevEvidence:{available:false,fetchedAt:'',catalogDate:'',matchedCves:{}},

@@ -62,6 +62,31 @@ Les **dépendances directes déclarées avec une version** dans `<dependencies>`
 
 **Limites :** l'estimation repose sur les avis OSV des versions installées et des versions cibles ; les nouvelles dépendances transitives ne sont visibles qu'en relançant l'analyse. Une dépendance déjà déclarée dans votre `dependencyManagement` doit être modifiée à cet endroit. Compiler, tester et relancer l'analyse.
 
+## Corriger directement un pom.xml
+
+Après une analyse en ligne, importez le `pom.xml` du projet (écran « Corriger directement votre pom.xml », rôle REVIEWER ou ADMIN) ou passez-le en ligne de commande :
+
+```bash
+./run.sh --scan bom.cdx.json --online --patch-pom pom.xml [--mode compatible|extended] [--out pom.corrige.xml]
+```
+
+LegacyGuard modifie chaque version **là où elle est écrite**, sans réécrire le fichier :
+
+| Cas rencontré | Correction |
+| --- | --- |
+| parent `spring-boot-starter-parent` ou BOM `spring-boot-dependencies` importé | montée de la version du parent ou du BOM |
+| version gérée par Spring Boot (`logback.version`, `tomcat.version`…) | propriété Spring Boot modifiée ou ajoutée |
+| version déclarée via `${propriété}` du projet | la propriété du projet est modifiée |
+| version littérale dans `<dependencies>` | la version est remplacée |
+| entrée existante de `<dependencyManagement>` | la version est remplacée |
+| dépendance transitive non gérée | nouvelle entrée de `<dependencyManagement>` (section créée si besoin) |
+
+Garanties : commentaires, mise en forme et section `<build>` (plugins) conservés ; aucune rétrogradation ; aucune montée majeure en mode compatible ; `<!DOCTYPE>` et entités refusés ; fichier limité à 2 Mo, traité en mémoire et jamais enregistré côté serveur. La réponse contient le pom corrigé, un diff unifié, la liste des modifications (dépendance, version, mécanisme, emplacement), les alertes (propriété partagée, projet multi-module, Java < 17) et l'estimation du nombre d'avis restants. En CLI, le résultat est écrit dans `pom.legacyguard.xml` ; le fichier d'origine n'est jamais écrasé.
+
+API : `POST /api/v1/scans/{id}/pom-patch?mode=compatible|extended`, corps `application/xml`, en-tête CSRF requis.
+
+Le corpus de référence (`benchmarks/poms/`) vérifie la règle R14 sur chaque projet Maven : XML valide, ni rétrogradation ni montée majeure, `<build>` intact.
+
 ## Préparation du pilote B2B — corrections de lisibilité et d'exhaustivité
 
 À la suite de l'audit indépendant du produit : correction de quatre blocages de démonstration **sans ajouter de fonctionnalité produit**. Détailler jusqu'à 400 avis distincts dans une enveloppe réseau bornée, compter les avis déjà trouvés dans les scans partiels, afficher les prochaines décisions en premier et distinguer un **seuil documentaire OSV** d'une version réellement vérifiée. Le code est encore un prototype local ; ne pas le présenter comme conforme CRA.

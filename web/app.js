@@ -325,10 +325,33 @@ function overridesPanel(o) {
       <h6>Gradle</h6>${code(key + '-gradle', b.gradle)}${code(key + '-gradle-props', b.gradleProperties)}
       ${beyond ? `<h6>Non inclus dans ce bloc</h6><ul class="beyond-list">${beyond}</ul>` : ''}</details>`;
   };
-  return `<section class="override-plan" aria-label="Correctifs prêts à copier"><h5>Correctifs prêts à copier</h5>
+  const pomForm = `<div class="pom-patch"><h6>Corriger directement votre pom.xml</h6>
+      <p class="vuln-hint">Importez le pom.xml du projet : chaque version est modifiée là où elle est écrite (parent Spring Boot, propriété, dépendance, dependencyManagement), le reste du fichier est conservé. Le fichier est traité en mémoire, jamais enregistré.</p>
+      <input type="file" class="pom-file" accept=".xml,application/xml,text/xml" aria-label="pom.xml du projet">
+      <button type="button" class="pom-patch-run" data-mode="compatible">Corriger avec le bloc compatible</button>
+      <button type="button" class="pom-patch-run" data-mode="extended">Corriger avec le bloc étendu</button>
+      <div class="pom-patch-result" role="status" aria-live="polite"></div></div>`;
+  return `<section class="override-plan" aria-label="Correctifs prêts à copier"><h5>Correctifs prêts à copier</h5>${pomForm}
     <p class="vuln-hint">Estimation fondée sur les avis OSV des versions installées et des versions cibles (contrôlées pendant l'analyse). Seules les nouvelles dépendances transitives qu'apporteront ces versions ne sont visibles qu'en relançant l'analyse. Après application : compiler, tester et relancer l'analyse.</p>
     ${block(o.compatible, 'ov-compatible', 'Bloc compatible avec la pile actuelle (recommandé)', true)}
     ${block(o.extended, 'ov-extended', 'Bloc étendu, à tester', false)}</section>`;
+}
+// Result of /pom-patch: changes, notes, coloured diff, download and copy of the patched pom.xml.
+function pomPatchResult(r) {
+  const how = {PARENT:'parent Spring Boot', BOOT_PROPERTY:'propriété Spring Boot', PROJECT_PROPERTY:'propriété du projet',
+    DECLARED_VERSION:'version déclarée', DEPENDENCY_MANAGEMENT_ADDED:'ajout dependencyManagement'};
+  const changes = (Array.isArray(r.changes) ? r.changes : []).map(c =>
+    `<tr><td>${escapeHtml(c.coordinate)}</td><td>${escapeHtml(c.from)} → <strong>${escapeHtml(c.to)}</strong></td><td>${escapeHtml(how[c.how] || c.how)}</td><td><small>${escapeHtml(c.where)}</small></td></tr>`).join('');
+  const notes = (Array.isArray(r.notes) ? r.notes : []).map(n => `<li>${escapeHtml(n)}</li>`).join('');
+  const diff = String(r.diff || '').split('\n').map(line => {
+    const kind = line.startsWith('+') && !line.startsWith('+++') ? 'diff-add' : line.startsWith('-') && !line.startsWith('---') ? 'diff-del' : line.startsWith('@@') ? 'diff-hunk' : '';
+    return `<span class="${kind}">${escapeHtml(line)}</span>`;
+  }).join('\n');
+  return `<p><strong>${(Array.isArray(r.changes) ? r.changes.length : 0)} modification(s)</strong> · estimation après application : <strong>${Number(r.predictedAdvisoriesAfter) || 0} avis</strong>${r.javaVersion ? ' · Java ' + escapeHtml(r.javaVersion) + ' détecté' : ''}</p>
+    ${notes ? `<ul class="beyond-list">${notes}</ul>` : ''}
+    <div class="graph-table-wrap"><table class="graph-table"><thead><tr><th>Dépendance</th><th>Version</th><th>Modifiée via</th><th>Où</th></tr></thead><tbody>${changes}</tbody></table></div>
+    <div class="snippet"><button type="button" class="pom-download">Télécharger le pom.xml corrigé</button> <button type="button" class="copy-snippet" data-copy="pom-patched-text">Copier</button>
+    <pre class="pom-diff"><code>${diff}</code></pre><pre hidden><code id="pom-patched-text">${escapeHtml(r.patchedPom || '')}</code></pre></div>`;
 }
 function pilotTopActions(s) {
   const values = [];
@@ -447,6 +470,7 @@ function renderDetail(s) {
   }
   if (typeof window !== 'undefined' && window.LegacyGuardAuth && !window.LegacyGuardAuth.can('REVIEWER')) {
     detail.querySelectorAll('.verify-candidate').forEach(button=>{button.disabled=true;button.title='Rôle validateur requis';});
+    detail.querySelectorAll('.pom-patch-run').forEach(button=>{button.disabled=true;button.title='Rôle validateur requis';});
   }
   if (typeof window !== 'undefined' && window.LegacyGuardMavenEvidence) {
     window.LegacyGuardMavenEvidence.mount(s.id, s.project);
@@ -473,6 +497,34 @@ function renderDetail(s) {
     el('vuln-severity').addEventListener('change', filter);
     filter();
   }
+  detail.querySelectorAll('.pom-patch-run').forEach(button => {
+    button.addEventListener('click', async () => {
+      const box = button.closest('.pom-patch');
+      const output = box.querySelector('.pom-patch-result');
+      const file = box.querySelector('.pom-file').files[0];
+      if (!file) { output.textContent = 'Choisissez d’abord le pom.xml du projet.'; return; }
+      if (file.size > 2 * 1024 * 1024) { output.textContent = 'pom.xml trop volumineux (2 Mo maximum).'; return; }
+      output.textContent = 'Correction en cours…';
+      try {
+        const result = await request(`${api}/${encodeURIComponent(s.id)}/pom-patch?mode=${encodeURIComponent(button.dataset.mode)}`,
+          {method: 'POST', headers: {'Content-Type': 'application/xml'}, body: await file.text()});
+        output.innerHTML = pomPatchResult(result);
+        output.querySelector('.pom-download')?.addEventListener('click', () => {
+          const url = URL.createObjectURL(new Blob([result.patchedPom], {type: 'application/xml'}));
+          const link = document.createElement('a');
+          link.href = url; link.download = 'pom.xml'; link.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        });
+        output.querySelectorAll('.copy-snippet').forEach(copy => copy.addEventListener('click', async () => {
+          try { await navigator.clipboard.writeText(result.patchedPom); copy.textContent = 'Copié'; }
+          catch { copy.textContent = 'Copie impossible'; }
+          setTimeout(() => { copy.textContent = 'Copier'; }, 2000);
+        }));
+      } catch (error) {
+        output.textContent = error.message;
+      }
+    });
+  });
   detail.querySelectorAll('.copy-snippet').forEach(button => {
     button.addEventListener('click', async () => {
       const code = document.getElementById(button.dataset.copy);

@@ -202,6 +202,11 @@ button:disabled{opacity:.5;cursor:not-allowed!important}
 /* CISA KEV is evidence of exploitation in the wild, not an attack on this application. */
 .candidate-threshold.major strong{color:#ffb38a}
 .vuln-hint.family{border-left:3px solid #7c5cff;padding-left:8px}
+.pom-patch{margin:10px 0 14px;padding:12px;border:1px dashed #2f5d50;border-radius:10px}
+.pom-patch button{margin:6px 6px 0 0}
+.pom-diff .diff-add{color:#7ee2a8}
+.pom-diff .diff-del{color:#ff9a9a}
+.pom-diff .diff-hunk{color:#8fb7ff}
 .override-plan{margin:12px 0 18px;padding:14px;border:1px solid #2f5d50;border-radius:12px}
 .override-plan h5{margin:0 0 6px;font-size:14px}
 .override-plan h6{margin:12px 0 4px;font-size:12px;text-transform:uppercase;letter-spacing:.04em;opacity:.8}

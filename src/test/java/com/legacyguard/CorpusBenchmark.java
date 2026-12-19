@@ -34,7 +34,8 @@ public final class CorpusBenchmark {
             "R9 Plan Spring Boot disponible dès que Spring Boot est détecté",
             "R10 Déterminisme : deux analyses donnent les mêmes cibles",
             "R12 Blocs prêts à copier : pas de montée majeure ni de module Spring Boot, versions publiées, XML Maven valide",
-            "R13 Chaque version proposée (cible, bloc) a elle-même été contrôlée sur OSV");
+            "R13 Chaque version proposée (cible, bloc) a elle-même été contrôlée sur OSV",
+            "R14 pom.xml corrigé : XML valide, ni rétrogradation ni montée majeure, section <build> intacte");
 
     private static String line3(String v) {
         return MavenVersion.segment(v, 0) + "." + MavenVersion.segment(v, 1) + "." + MavenVersion.segment(v, 2);
@@ -63,7 +64,9 @@ public final class CorpusBenchmark {
         return out;
     }
 
-    static Result check(String project, String sbom, ScanEngine engine) {
+    static Result check(String project, String sbom, ScanEngine engine) { return check(project, sbom, null, engine); }
+
+    static Result check(String project, String sbom, String pom, ScanEngine engine) {
         List<String> violations = new ArrayList<>(), notes = new ArrayList<>();
         long start = System.nanoTime();
         Scan scan = engine.scan(sbom, true);
@@ -183,6 +186,31 @@ public final class CorpusBenchmark {
                     + " (sur " + overrides.get("distinctAdvisories") + ")");
         }
 
+        if (pom != null && Boolean.TRUE.equals(overrides.get("available"))) {
+            for (String mode : List.of("compatible", "extended")) {
+                try {
+                    var result = PomPatcher.patch(pom, scan, mode);
+                    String patched = (String) result.get("patchedPom");
+                    var factory = javax.xml.parsers.DocumentBuilderFactory.newInstance();
+                    factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+                    factory.newDocumentBuilder().parse(new java.io.ByteArrayInputStream(patched.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+                    for (Object raw : Json.arrayOrEmpty(result.get("changes"))) {
+                        var c = Json.object(raw);
+                        String from = Json.string(c.get("from")), to = Json.string(c.get("to"));
+                        if (!from.isBlank() && MavenVersion.compare(to, from) < 0) violations.add("R14 rétrogradation (" + mode + ") : " + c);
+                        if (!from.isBlank() && "MAJOR".equals(MavenVersion.changeKind(from, to))) violations.add("R14 montée majeure (" + mode + ") : " + c);
+                    }
+                    var before = PomModel.parse(pom); var after = PomModel.parse(patched);
+                    String buildBefore = before.first("project/build").map(e -> pom.substring(e.start(), e.end())).orElse("");
+                    String buildAfter = after.first("project/build").map(e -> patched.substring(e.start(), e.end())).orElse("");
+                    if (!buildBefore.equals(buildAfter)) violations.add("R14 section <build> modifiée (" + mode + ")");
+                    if ("compatible".equals(mode)) notes.add("pom.xml corrigé : " + Json.arrayOrEmpty(result.get("changes")).size() + " modification(s)");
+                } catch (Exception ex) {
+                    violations.add("R14 correction du pom.xml impossible (" + mode + ") : " + ex.getMessage());
+                }
+            }
+        }
+
         if (complete) {
             var first = fingerprint(scan);
             var second = fingerprint(engine.scan(sbom, true));
@@ -209,7 +237,8 @@ public final class CorpusBenchmark {
         List<Result> results = new ArrayList<>();
         for (Path file : files) {
             String project = file.getFileName().toString().replace(".cdx.json", "");
-            results.add(check(project, Files.readString(file), engine));
+            Path pomFile = dir.resolveSibling("poms").resolve(project + ".pom.xml");
+            results.add(check(project, Files.readString(file), Files.isRegularFile(pomFile) ? Files.readString(pomFile) : null, engine));
             System.err.println("… " + project + " analysé");
         }
         StringBuilder md = new StringBuilder("# Corpus de référence LegacyGuard\n\n");

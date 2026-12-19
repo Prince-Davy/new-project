@@ -180,12 +180,16 @@ public final class OverrideSnippets {
         Map<String,Object> out = new LinkedHashMap<>();
         out.put("hasContent", !entries.isEmpty());
         out.put("mode", extended ? "EXTENDED_TO_TEST" : "COMPATIBLE_WITH_CURRENT_STACK");
+        final Map<String,String> verifiedProperties = properties;
+        out.put("bootProperties", properties);
         out.put("entries", entries.values().stream().map(e -> {
             Map<String,Object> m = new LinkedHashMap<>();
             m.put("coordinate", e.coordinate()); m.put("from", e.from()); m.put("to", e.to()); m.put("change", e.change());
             m.put("remainingAdvisories", e.remaining()); m.put("publishedOnMavenCentral", e.published()); m.put("familySibling", e.sibling());
             m.put("explicitVersionInDependencies", e.explicitVersion());
             m.put("checkedOnOsv", e.checkedOnOsv());
+            String property = reference == null ? null : reference.properties().get(e.coordinate());
+            m.put("bootProperty", property != null && verifiedProperties.containsKey(property) ? property : "");
             return m;
         }).toList());
         out.put("beyondThisBlock", beyond);
