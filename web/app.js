@@ -279,7 +279,8 @@ function remediationTarget(p) {
     return `<p class="candidate-threshold">${escapeHtml(p.targetNote || 'Seuil commun non déterminable à partir des métadonnées OSV : revue humaine nécessaire.')}</p>`;
   }
   const change = CHANGE_LABELS[p.recommendedChange] || 'changement à qualifier';
-  const published = p.releaseCheck === 'MAVEN_CENTRAL' ? 'publiée sur Maven Central' : 'existence sur Maven Central non vérifiée';
+  const published = (p.releaseCheck === 'MAVEN_CENTRAL' ? 'publiée sur Maven Central' : 'existence sur Maven Central non vérifiée')
+    + (p.targetCheckedOnOsv ? ' · contrôlée sur OSV' : '');
   let html = `<p class="candidate-threshold${p.majorUpgradeRequired ? ' major' : ''}">Version cible : <strong>${escapeHtml(target)}</strong> · ${escapeHtml(change)} · ${escapeHtml(published)} · hors de toutes les plages affectées des avis connus. ${verify(target, 'Contrôler sur OSV')}</p>`;
   if (p.targetNote) html += `<p class="vuln-hint">${escapeHtml(p.targetNote)}</p>`;
   const best = p.bestOnCurrentMajor || {};
@@ -325,7 +326,7 @@ function overridesPanel(o) {
       ${beyond ? `<h6>Non inclus dans ce bloc</h6><ul class="beyond-list">${beyond}</ul>` : ''}</details>`;
   };
   return `<section class="override-plan" aria-label="Correctifs prêts à copier"><h5>Correctifs prêts à copier</h5>
-    <p class="vuln-hint">Estimation fondée sur les avis connus pour les versions installées : de nouveaux avis peuvent viser les versions cibles. Après application, compiler, tester et relancer l'analyse.</p>
+    <p class="vuln-hint">Estimation fondée sur les avis OSV des versions installées et des versions cibles (contrôlées pendant l'analyse). Seules les nouvelles dépendances transitives qu'apporteront ces versions ne sont visibles qu'en relançant l'analyse. Après application : compiler, tester et relancer l'analyse.</p>
     ${block(o.compatible, 'ov-compatible', 'Bloc compatible avec la pile actuelle (recommandé)', true)}
     ${block(o.extended, 'ov-extended', 'Bloc étendu, à tester', false)}</section>`;
 }

@@ -50,8 +50,9 @@ public final class HtmlReport {
 
     private static void appendOverrides(StringBuilder b, Map<String,Object> overrides) {
         if (!Boolean.TRUE.equals(overrides.get("available"))) return;
-        b.append("<h2>Correctifs prêts à copier</h2><p>Estimation fondée sur les avis connus pour les versions installées : "
-                + "de nouveaux avis peuvent viser les versions cibles. Compiler, tester et relancer l'analyse.</p>");
+        b.append("<h2>Correctifs prêts à copier</h2><p>Estimation fondée sur les avis OSV des versions installées et des versions "
+                + "cibles (contrôlées pendant l'analyse). Seules les nouvelles dépendances transitives qu'apporteront ces versions "
+                + "ne sont visibles qu'en relançant l'analyse. Compiler, tester et relancer l'analyse.</p>");
         for (String mode : List.of("compatible", "extended")) {
             var block = Json.objectOrEmpty(overrides.get(mode));
             if (block.isEmpty()) continue;
@@ -231,7 +232,9 @@ public final class HtmlReport {
             if ("RANGES_CLEAR_FOR_KNOWN_ADVISORIES".equals(Json.string(item.get("minimumCommonCandidateStatus")))) {
                 description = "Cible : " + common + " (" + changeLabel(Json.string(item.get("recommendedChange"))) + ", "
                         + ("MAVEN_CENTRAL".equals(Json.string(item.get("releaseCheck"))) ? "publiée sur Maven Central"
-                           : "existence non vérifiée") + "). " + Json.string(item.get("targetNote"));
+                           : "existence non vérifiée")
+                        + (Boolean.TRUE.equals(item.get("targetCheckedOnOsv")) ? ", contrôlée sur OSV" : "") + "). "
+                        + Json.string(item.get("targetNote"));
                 var best = Json.objectOrEmpty(item.get("bestOnCurrentMajor"));
                 if (!best.isEmpty()) description += " Pour rester sur la version majeure : " + Json.string(best.get("version"))
                         + " (" + Json.arrayOrEmpty(best.get("remainingAdvisories")).size() + " avis resteraient ouverts).";

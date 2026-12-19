@@ -228,6 +228,52 @@ public final class OsvClient {
         return new Result(List.copyOf(output), checked, warnings.toString(), List.copyOf(gaps));
     }
 
+    /**
+     * OSV details for advisories already found (e.g. on target versions): same bounds as a scan
+     * (400 distinct advisories, 4 workers, 45 s). An advisory whose details cannot be read is returned as is.
+     */
+    public List<Vulnerability> enrich(List<Vulnerability> found) {
+        if (found.isEmpty()) return List.of();
+        var distinct = new LinkedHashSet<String>();
+        for (Vulnerability v : found) if (SAFE_ID.matcher(v.id()).matches()) distinct.add(v.id());
+        ExecutorService pool = Executors.newFixedThreadPool(DETAIL_WORKERS);
+        Map<String,Future<Map<String,Object>>> lookups = new LinkedHashMap<>();
+        long deadline = System.nanoTime() + DETAILS_BUDGET_NANOS;
+        try {
+            for (String id : distinct) {
+                if (lookups.size() >= MAX_DETAILS) break;
+                lookups.put(id, pool.submit(() -> {
+                    try { return getDetail(id); }
+                    catch (IOException | InterruptedException | IllegalArgumentException ex) {
+                        if (ex instanceof InterruptedException) Thread.currentThread().interrupt();
+                        return Map.of();
+                    }
+                }));
+            }
+            List<Vulnerability> out = new ArrayList<>();
+            for (Vulnerability v : found) {
+                Map<String,Object> detail = Map.of();
+                Future<Map<String,Object>> task = lookups.get(v.id());
+                if (task != null && !Thread.currentThread().isInterrupted()) {
+                    try {
+                        long remaining = deadline - System.nanoTime();
+                        if (remaining > 0) detail = task.get(remaining, TimeUnit.NANOSECONDS);
+                    } catch (InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                    } catch (TimeoutException | ExecutionException ex) {
+                        // keep the bare advisory
+                    }
+                }
+                try { out.add(detail.isEmpty() ? v : OsvEnrichment.enrich(v, detail)); }
+                catch (IllegalArgumentException ex) { out.add(v); }
+            }
+            return List.copyOf(out);
+        } finally {
+            for (Future<?> task : lookups.values()) task.cancel(true);
+            pool.shutdownNow();
+        }
+    }
+
     private Map<String,Object> postJson(Object value) throws IOException, InterruptedException {
         HttpRequest request = HttpRequest.newBuilder(endpoint)
                 .timeout(Duration.ofSeconds(20)).header("Content-Type", "application/json")

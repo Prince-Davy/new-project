@@ -33,7 +33,8 @@ public final class CorpusBenchmark {
             "R8 Toutes les familles CISA KEV présentes dans « Les prochaines décisions »",
             "R9 Plan Spring Boot disponible dès que Spring Boot est détecté",
             "R10 Déterminisme : deux analyses donnent les mêmes cibles",
-            "R12 Blocs prêts à copier : pas de montée majeure ni de module Spring Boot, versions publiées, XML Maven valide");
+            "R12 Blocs prêts à copier : pas de montée majeure ni de module Spring Boot, versions publiées, XML Maven valide",
+            "R13 Chaque version proposée (cible, bloc) a elle-même été contrôlée sur OSV");
 
     private static String line3(String v) {
         return MavenVersion.segment(v, 0) + "." + MavenVersion.segment(v, 1) + "." + MavenVersion.segment(v, 2);
@@ -78,6 +79,7 @@ public final class CorpusBenchmark {
         Map<String, List<Vulnerability>> active = new LinkedHashMap<>();
         for (Vulnerability v : scan.vulnerabilities())
             if (!v.withdrawn()) active.computeIfAbsent(v.component() + "@" + v.version(), k -> new ArrayList<>()).add(v);
+        active.replaceAll((key, list) -> RemediationPlanner.known(scan, list.get(0).component(), list));
 
         var plans = plans(scan);
         int targets = 0, majors = 0;
@@ -97,6 +99,8 @@ public final class CorpusBenchmark {
                 continue;
             }
             targets++;
+            if (complete && scan.targetEvidence().available() && !Boolean.TRUE.equals(p.get("targetCheckedOnOsv")))
+                violations.add("R13 cible non contrôlée sur OSV : " + where);
             List<String> published = scan.releaseEvidence().versions().get(component);
             if ("MAVEN_CENTRAL".equals(p.get("releaseCheck")) && (published == null || !published.contains(target)))
                 violations.add("R3 cible non publiée : " + where);
@@ -157,6 +161,8 @@ public final class CorpusBenchmark {
                     String where = mode + " " + coordinate + " " + from + " → " + to;
                     if ("MAJOR".equals(MavenVersion.changeKind(from, to))) violations.add("R12 montée majeure dans le bloc : " + where);
                     if (coordinate.startsWith("org.springframework.boot:")) violations.add("R12 module Spring Boot surchargé : " + where);
+                    if (complete && scan.targetEvidence().available() && !Boolean.TRUE.equals(e.get("checkedOnOsv")))
+                        violations.add("R13 version du bloc non contrôlée sur OSV : " + where);
                     List<String> published = scan.releaseEvidence().versions().get(coordinate);
                     if (published != null && !published.contains(to)) violations.add("R12 version non publiée : " + where);
                     if (coordinate.startsWith("ch.qos.logback:") && MavenVersion.compare(from, "1.3") < 0 && MavenVersion.compare(to, "1.3") >= 0)
