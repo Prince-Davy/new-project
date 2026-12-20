@@ -386,24 +386,30 @@ public final class ProjectPatcherTests {
         }
     }
 
-    /** Engine side of the 2.3 decision view contract: the fixture the web tests use is exactly what the engine returns. */
-    static void bootParentUnplaced() throws Exception {
-        Map<String,Object> fixture = Json.object(Json.parse(Files.readString(Path.of("tests/fixtures/boot-parent-unplaced.json"), StandardCharsets.UTF_8)));
+    /** Engine side of the 2.3 decision view contract: the fixtures the web tests use are exactly what the engine returns. */
+    static void engineFixtures() throws Exception {
         var scan = OverrideSnippetsTests.sample();
-        Map<String,Object> out = ProjectPatcher.patch(List.of(new PomFile("pom.xml", Json.string(fixture.get("pom")))), scan, "compatible");
-        Map<String,Object> expected = Json.object(fixture.get("patch"));
         Map<String,Object> overrides = OverrideSnippets.forScan(scan);
-        ok(Boolean.TRUE.equals(out.get("estimateAdjusted")) && ((List<?>) out.get("unplacedCorrections")).isEmpty(),
-                "Spring Boot parent not placed: adjusted estimate with no unplaced coordinate " + out.get("unplacedCorrections"));
-        ok(((Number) out.get("predictedAdvisoriesAfter")).longValue() > ((Number) Json.object(overrides.get("compatible")).get("predictedAdvisoriesAfter")).longValue(),
-                "produced patch leaves more advisories than the theoretical block");
-        for (String key : List.of("predictedAdvisoriesAfter", "estimateAdjusted", "unplacedCorrections", "notes", "changes", "projectMatch", "analysisComplete"))
-            ok(Json.stringify(out.get(key)).equals(Json.stringify(expected.get(key))), "fixture field " + key + " matches the engine: " + Json.stringify(out.get(key)));
-        ok(Json.stringify(overrides).equals(Json.stringify(fixture.get("overrides"))), "fixture overrides block matches the engine");
+        long theory = ((Number) Json.object(overrides.get("compatible")).get("predictedAdvisoriesAfter")).longValue();
+        for (String name : List.of("boot-parent-unplaced", "env-properties-unplaced")) {
+            Map<String,Object> fixture = Json.object(Json.parse(Files.readString(Path.of("tests/fixtures/" + name + ".json"), StandardCharsets.UTF_8)));
+            Map<String,Object> out = ProjectPatcher.patch(List.of(new PomFile("pom.xml", Json.string(fixture.get("pom")))), scan, "compatible");
+            Map<String,Object> expected = Json.object(fixture.get("patch"));
+            ok(Boolean.TRUE.equals(out.get("estimateAdjusted")) && ((Number) out.get("predictedAdvisoriesAfter")).longValue() > theory,
+                    name + ": adjusted estimate above the theoretical block");
+            for (String key : List.of("predictedAdvisoriesAfter", "estimateAdjusted", "unplacedCorrections", "notes", "changes", "projectMatch", "analysisComplete"))
+                ok(Json.stringify(out.get(key)).equals(Json.stringify(expected.get(key))), name + ": fixture field " + key + " matches the engine: " + Json.stringify(out.get(key)));
+            ok(Json.stringify(overrides).equals(Json.stringify(fixture.get("overrides"))), name + ": fixture overrides block matches the engine");
+        }
+        Map<String,Object> boot = Json.object(Json.object(Json.parse(Files.readString(Path.of("tests/fixtures/boot-parent-unplaced.json"), StandardCharsets.UTF_8))).get("patch"));
+        ok(((List<?>) boot.get("unplacedCorrections")).isEmpty(), "Spring Boot parent case: no unplaced coordinate, the parent is what is missing");
+        Map<String,Object> env = Json.object(Json.object(Json.parse(Files.readString(Path.of("tests/fixtures/env-properties-unplaced.json"), StandardCharsets.UTF_8))).get("patch"));
+        ok(((List<?>) env.get("unplacedCorrections")).contains("org.apache.tomcat.embed:tomcat-embed-core")
+                && Json.stringify(env.get("changes")).contains("tomcat-embed-el"), "env case: tomcat.version split between a placed and an unplaced component");
     }
 
     public static void main(String[] args) throws Exception {
-        bootParentUnplaced();
+        engineFixtures();
         api();
         multiModule();
         partialUploads();

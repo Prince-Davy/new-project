@@ -1,5 +1,5 @@
 {
- "_comment": "Produit par le moteur (ProjectPatcher.patch) sur OverrideSnippetsTests.sample() et un pom.xml du projet « overrides » sans parent Spring Boot. Vérifié par ProjectPatcherTests.bootParentUnplaced() ; utilisé par web/decision.test.cjs.",
+ "_comment": "Produit par le moteur (ProjectPatcher.patch) sur OverrideSnippetsTests.sample() et un pom.xml du projet « overrides » sans parent Spring Boot. Vérifié par ProjectPatcherTests.engineFixtures() ; utilisé par web/decision.test.cjs.",
  "pom": "<project><modelVersion>4.0.0</modelVersion><groupId>g</groupId><artifactId>overrides</artifactId><version>1</version><dependencies><dependency><groupId>com.google.guava</groupId><artifactId>guava</artifactId><version>29.0-jre</version></dependency></dependencies></project>",
  "overrides": {
   "available": true,

@@ -60,15 +60,17 @@ function decisionGroups(s, mode = 'compatible', patch = null) {
   const entries = Array.isArray(block?.entries) ? block.entries : [];
   const entryOf = new Map(entries.map(e => [String(e.coordinate), e]));
   const groups = new Map();
-  const add = (c, file, location) => {
+  // A correction the patch could not place never shares an action with placed ones, even under the same Spring Boot property:
+  // otherwise the action would claim the advisories of a component the patch leaves unchanged.
+  const add = (c, file, location, unplaced = false) => {
     const coordinate = String(c.coordinate || '');
     const entry = entryOf.get(coordinate);
     const parent = c.how === 'PARENT';
-    const key = parent ? 'parent' : entry?.bootProperty ? 'property:' + entry.bootProperty : 'coordinate:' + coordinate;
+    const key = (unplaced ? 'unplaced|' : '') + (parent ? 'parent' : entry?.bootProperty ? 'property:' + entry.bootProperty : 'coordinate:' + coordinate);
     const id = key + '|' + c.from + '|' + c.to;
     if (!groups.has(id)) groups.set(id, {id, title: parent ? 'Parent Spring Boot' : decisionTitle(entry?.bootProperty || coordinate),
       detail: parent ? 'spring-boot-starter-parent' : entry?.bootProperty || coordinate.split(':').pop(),
-      from: String(c.from || ''), to: String(c.to || ''), parent, coordinates: new Set(), files: new Map(), entries: [], kind: ''});
+      from: String(c.from || ''), to: String(c.to || ''), parent, unplaced, coordinates: new Set(), files: new Map(), entries: [], kind: ''});
     const g = groups.get(id);
     g.coordinates.add(coordinate);
     if (entry && !g.entries.includes(entry)) g.entries.push(entry);
@@ -87,13 +89,11 @@ function decisionGroups(s, mode = 'compatible', patch = null) {
     // What the block planned but the patch could not place stays visible as an action, marked as not placed.
     const missing = decisionMissing(s, patch);
     if (missing.parent)
-      add({coordinate: 'org.springframework.boot:spring-boot-starter-parent', from: s.springBootVersion || 'non détecté', to: missing.parent, how: 'PARENT'}, '', '');
+      add({coordinate: 'org.springframework.boot:spring-boot-starter-parent', from: s.springBootVersion || 'non détecté', to: missing.parent, how: 'PARENT'}, '', '', true);
     for (const coordinate of missing.corrections) {
       const e = entryOf.get(coordinate);
-      if (e) add({coordinate, from: e.from, to: e.to}, '', '');
+      if (e) add({coordinate, from: e.from, to: e.to}, '', '', true);
     }
-    for (const g of groups.values())
-      if (!g.files.size && (g.parent ? missing.parent : [...g.coordinates].every(c => missing.corrections.includes(c)))) g.unplaced = true;
   } else {
     const target = s?.remediationPlan?.overrides?.springBootParent;
     if (target && s.springBootVersion && target !== s.springBootVersion)
@@ -113,7 +113,8 @@ function decisionSignals(group, s) {
   const epss = vulns.map(v => typeof epssFor === 'function' ? epssFor(v, s.epssEvidence)?.epss : null).filter(x => typeof x === 'number');
   const ids = new Set(vulns.map(v => String(v.id)));
   let fixed = null;
-  if (group.entries.length && ids.size) {
+  // Not in the patch: nothing is corrected by it, whatever the block planned.
+  if (group.entries.length && ids.size && !group.unplaced) {
     const remaining = new Set(group.entries.flatMap(e => Array.isArray(e.remainingAdvisories) ? e.remainingAdvisories.map(String) : []));
     fixed = [...ids].filter(id => !remaining.has(id)).length;
   }
@@ -123,7 +124,8 @@ function decisionSignals(group, s) {
     severity: scores.length ? Math.max(...scores) : null,
     epss: epss.length ? Math.max(...epss) : null,
     fixed,
-    advisories: ids.size
+    advisories: ids.size,
+    open: group.unplaced ? ids.size : null
   };
 }
 
@@ -140,7 +142,12 @@ function decisionActions(s, mode = 'compatible', patch = null) {
   const groups = decisionGroups(s, mode, patch);
   // Two actions must never share a name: same artifact name in different groups gets its group id.
   const count = new Map();
-  for (const g of groups) count.set(g.title, (count.get(g.title) || 0) + 1);
+  const tally = () => { count.clear(); for (const g of groups) count.set(g.title, (count.get(g.title) || 0) + 1); };
+  tally();
+  // The part of a property left out of the patch is named by its artifacts (« Tomcat · tomcat-embed-core »).
+  for (const g of groups) if (g.unplaced && !g.parent && count.get(g.title) > 1)
+    g.title += ' · ' + [...g.coordinates].map(c => c.split(':').pop()).join(', ');
+  tally();
   for (const g of groups) if (count.get(g.title) > 1 && g.coordinates.size === 1 && !g.parent) {
     const coordinate = [...g.coordinates][0];
     g.title += ' (' + coordinate.split(':')[0] + ')';
@@ -161,7 +168,8 @@ function decisionState(s, patch = null) {
 
 function decisionActionRow(a, index) {
   const facts = [a.kevCves.join(', '), a.severity != null ? 'CVSS ' + String(a.severity).replace('.', ',') : '',
-    a.epss != null ? 'EPSS ' + decisionPercent(a.epss, 1) : '', a.fixed != null ? a.fixed + ' avis corrigé' + (a.fixed > 1 ? 's' : '') : ''].filter(Boolean);
+    a.epss != null ? 'EPSS ' + decisionPercent(a.epss, 1) : '', a.fixed != null ? a.fixed + ' avis corrigé' + (a.fixed > 1 ? 's' : '') : '',
+    a.open ? a.open + ' avis non corrigé' + (a.open > 1 ? 's' : '') + ' par le patch' : ''].filter(Boolean);
   const files = [...a.files.entries()].sort((x, y) => x[0].split('/').length - y[0].split('/').length || x[0].localeCompare(y[0]));
   const filesCell = a.unplaced
     ? '<b>Non placé</b><small>absent du patch produit : à faire à la main</small>'

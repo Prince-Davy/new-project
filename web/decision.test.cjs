@@ -173,7 +173,7 @@ test('report layout: decision first, patch import only when corrections exist, f
 // ---- Contre-audit de la PR n° 39 : un test de non-régression par défaut ----
 
 // Same shape as the engine's report for OverrideSnippetsTests.sample(); overrides and patch come from the engine itself
-// (tests/fixtures/boot-parent-unplaced.json, checked against the engine by ProjectPatcherTests.bootParentUnplaced).
+// (tests/fixtures/boot-parent-unplaced.json, checked against the engine by ProjectPatcherTests.engineFixtures).
 const engineFixture = JSON.parse(fs.readFileSync(__dirname + '/../tests/fixtures/boot-parent-unplaced.json', 'utf8'));
 function sampleReport() {
   const v = (id, component, version) => ({id, component, version, aliases: [], withdrawn: false, cvssBaseScore: 7.5});
@@ -305,4 +305,46 @@ test('n° 4 — preuves du pipeline (PetClinic, SHA-256) repliées dans Avancé,
   assert.match(page.slice(folded, page.indexOf('>', folded) + 1), /^<details class="advanced-tools" id="advanced-tools">$/, 'fermé par défaut');
   assert.ok(page.indexOf('</details>', panel) > panel, 'le panneau est à l’intérieur de la section repliée');
   for (const hook of ['evidence-zip', 'evidence-sha', 'evidence-ack', 'evidence-import-button', 'evidence-result']) assert.match(page, new RegExp(hook));
+});
+
+// ---- Contre-audit de cc5a3d9 : propriétés ${env.…} non modifiables (réponse réelle du moteur) ----
+const envFixture = JSON.parse(fs.readFileSync(__dirname + '/../tests/fixtures/env-properties-unplaced.json', 'utf8'));
+const actionRows = (html) => html.split('<details class="action"').slice(1).map(row => row.slice(0, row.indexOf('</summary>')));
+
+test('n° 5 — action non placée : jamais « avis corrigé », avis restés ouverts affichés', () => {
+  const ctx = load();
+  const html = run(ctx, 'decisionHtml(s, p, "compatible")', {s: {...sampleReport(), springBootVersion: '2.5.0'}, p: envFixture.patch});
+  const unplaced = actionRows(html).filter(r => r.includes('<b>Non placé</b>'));
+  assert.ok(unplaced.length >= 2, 'logback et tomcat-embed-core sont marqués non placés');
+  for (const row of unplaced) {
+    assert.doesNotMatch(row, /avis corrigé/, 'une action absente du patch ne corrige rien');
+    assert.match(row, /\d+ avis non corrigés? par le patch/);
+  }
+  assert.ok(unplaced.some(r => r.includes('<b>Logback</b>')));
+});
+
+test('n° 5 — composant placé et composant non placé : jamais dans la même action, même sous une propriété Spring Boot commune', () => {
+  const ctx = load();
+  const s = {...sampleReport(), springBootVersion: '2.5.0'};
+  // Real engine data: tomcat-embed-el placed in pom.xml, tomcat-embed-core left out.
+  let rows = actionRows(run(ctx, 'decisionHtml(s, p, "compatible")', {s, p: envFixture.patch})).filter(r => /Tomcat/.test(r));
+  assert.equal(rows.length, 2);
+  assert.match(rows.find(r => !r.includes('Non placé')), /<code>pom\.xml<\/code>/);
+  assert.match(rows.find(r => r.includes('Non placé')), /1 avis non corrigé par le patch/);
+  // Same data where both artifacts are governed by tomcat.version: still two actions, the left-out part named by its artifact.
+  const shared = JSON.parse(JSON.stringify(envFixture.overrides));
+  for (const e of shared.compatible.entries) if (e.coordinate.startsWith('org.apache.tomcat.embed:')) e.bootProperty = 'tomcat.version';
+  const html = run(ctx, 'decisionHtml(s, p, "compatible")', {s: {...s, remediationPlan: {overrides: shared}}, p: envFixture.patch});
+  rows = actionRows(html).filter(r => /Tomcat/.test(r));
+  assert.equal(rows.length, 2, 'tomcat.version scindée : partie placée / partie non placée');
+  const placed = rows.find(r => !r.includes('Non placé')), left = rows.find(r => r.includes('Non placé'));
+  assert.match(placed, /<b>Tomcat<\/b>/);
+  assert.match(placed, /<code>pom\.xml<\/code>/);
+  assert.doesNotMatch(placed, /avis corrigé/, 'tomcat-embed-el n’a aucun avis : l’avis de tomcat-embed-core n’est pas revendiqué');
+  assert.match(left, /<b>Tomcat · tomcat-embed-core<\/b>/);
+  assert.match(left, /1 avis non corrigé par le patch/);
+  assert.doesNotMatch(left, /avis corrigé(?! par)/);
+  // Headline stays the engine figure; the left-out corrections are named.
+  assert.match(html, new RegExp(`<h2>${envFixture.patch.predictedAdvisoriesAfter} avis restants`));
+  assert.match(html, /2 corrections du bloc ne figurent pas dans le patch \(ch\.qos\.logback:logback-core, org\.apache\.tomcat\.embed:tomcat-embed-core\)/);
 });
