@@ -254,7 +254,7 @@ tr.boot-highlight td{background:rgba(124,92,255,.12)}
 .decision-view progress.bar::-webkit-progress-bar{background:#303753;border-radius:6px}
 .decision-view progress.bar::-webkit-progress-value{background:currentColor;border-radius:6px}
 .decision-view progress.bar::-moz-progress-bar{background:currentColor;border-radius:6px}
-.decision-view progress.before{color:#8494b8}.decision-view progress.compatible{color:#a88bff}.decision-view progress.extended{color:#71d4be}
+.decision-view progress.before{color:#8494b8}.decision-view progress.compatible{color:#a88bff}.decision-view progress.extended{color:#71d4be}.decision-view progress.produced{color:#f7b76b}
 .decision-patch .pom-patch button,.decision-patch .gh-pr-run{border:0;border-radius:9px;padding:10px 14px;font-weight:650;font-size:12px;background:#c7b6ff;color:#18152c;margin:4px 6px 4px 0}
 .decision-patch .pom-patch button[data-mode=extended]{background:#2b364a;color:#dfe6f5}
 .decision-patch .pom-patch{border:0;padding:0}
@@ -301,3 +301,10 @@ tr.boot-highlight td{background:rgba(124,92,255,.12)}
 @media(max-width:850px){.decision-hero,.decision-hero.clean{grid-template-columns:1fr;gap:18px}.decision-view .action summary{grid-template-columns:26px minmax(0,1fr) minmax(0,1fr);gap:9px}.decision-view .group{grid-column:2/4}.decision-view .versions{grid-column:2}.decision-view .files{grid-column:3}.decision-view .pair{grid-template-columns:1fr}}
 @media(max-width:530px){.decision-view .action summary{grid-template-columns:24px 1fr}.decision-view .group,.decision-view .versions,.decision-view .files{grid-column:2}.decision-view .circle{border:0;box-shadow:none;background:none;width:100%;height:auto;border-radius:0;text-align:left;display:flex;justify-content:space-between;align-items:center;padding-top:10px}}
 @media print{.decision-patch,.report-actions{display:none}.decision-hero,.decision-view article,.decision-view details,.decision-view .banner,.decision-view .explain{background:#fff;color:#161c28}}
+
+/* 2.3: tools kept out of the main path, folded by default (pipeline evidence, import for a partial analysis). */
+.advanced-tools{margin-top:19px;border:1px solid #263147;background:#131b2b;border-radius:13px}
+.advanced-tools>summary{cursor:pointer;padding:16px 22px;font-size:12px;font-weight:750;color:#b8c5db}
+.advanced-tools>.evidence-review-panel{margin-top:0;border:0;border-top:1px solid #263147;border-radius:0 0 13px 13px}
+.partial-import{border:1px solid #6b5432;background:#2a2620;border-radius:10px;padding:12px 14px;margin:14px 0}
+.partial-import>summary{cursor:pointer;font-weight:750;font-size:12px}

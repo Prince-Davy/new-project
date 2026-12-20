@@ -39,6 +39,16 @@ function decisionTitle(key) {
   return words.map(w => /^[0-9]/.test(w) ? w : w.charAt(0).toUpperCase() + w.slice(1)).join(' ') || String(key);
 }
 
+// Same rule as the engine (ProjectPatcher.reconcile): the Spring Boot parent target counts as missing when the block plans it
+// and no PARENT change was placed; unplaced corrections are listed by the engine itself.
+function decisionMissing(s, patch) {
+  const target = String(s?.remediationPlan?.overrides?.springBootParent || '');
+  const changes = Array.isArray(patch?.changes) ? patch.changes : [];
+  const parent = target && target !== String(s?.springBootVersion || '') && !changes.some(c => c.how === 'PARENT') ? target : '';
+  const corrections = Array.isArray(patch?.unplacedCorrections) ? patch.unplacedCorrections.map(String).filter(Boolean) : [];
+  return {parent, corrections};
+}
+
 function decisionBlock(s, mode) {
   const o = s?.remediationPlan?.overrides;
   return o && o.available === true ? (o[mode] || null) : null;
@@ -74,6 +84,16 @@ function decisionGroups(s, mode = 'compatible', patch = null) {
       const property = /PROPERTY$/.test(String(c.how)) ? (String(c.where || '').match(/<([^<>]+)>/) || [])[1] : '';
       add(c, String(c.file || ''), [DECISION_HOW[c.how] || c.how, property].filter(Boolean).join(' · '));
     }
+    // What the block planned but the patch could not place stays visible as an action, marked as not placed.
+    const missing = decisionMissing(s, patch);
+    if (missing.parent)
+      add({coordinate: 'org.springframework.boot:spring-boot-starter-parent', from: s.springBootVersion || 'non détecté', to: missing.parent, how: 'PARENT'}, '', '');
+    for (const coordinate of missing.corrections) {
+      const e = entryOf.get(coordinate);
+      if (e) add({coordinate, from: e.from, to: e.to}, '', '');
+    }
+    for (const g of groups.values())
+      if (!g.files.size && (g.parent ? missing.parent : [...g.coordinates].every(c => missing.corrections.includes(c)))) g.unplaced = true;
   } else {
     const target = s?.remediationPlan?.overrides?.springBootParent;
     if (target && s.springBootVersion && target !== s.springBootVersion)
@@ -143,7 +163,9 @@ function decisionActionRow(a, index) {
   const facts = [a.kevCves.join(', '), a.severity != null ? 'CVSS ' + String(a.severity).replace('.', ',') : '',
     a.epss != null ? 'EPSS ' + decisionPercent(a.epss, 1) : '', a.fixed != null ? a.fixed + ' avis corrigé' + (a.fixed > 1 ? 's' : '') : ''].filter(Boolean);
   const files = [...a.files.entries()].sort((x, y) => x[0].split('/').length - y[0].split('/').length || x[0].localeCompare(y[0]));
-  const filesCell = files.length
+  const filesCell = a.unplaced
+    ? '<b>Non placé</b><small>absent du patch produit : à faire à la main</small>'
+    : files.length
     ? `<b>${files.length} fichier${files.length > 1 ? 's' : ''}</b>${files.map(([p]) => `<code>${decisionEsc(p)}</code>`).join('')}`
     : '<b>Fichiers</b><small>connus après import du projet</small>';
   const explain = files.length ? files.map(([p, where]) => `<div><code>${decisionEsc(p)}</code><span>${decisionEsc([...where].join(' · '))}</span></div>`).join('')
@@ -189,24 +211,44 @@ function decisionHtml(s, patch = null, mode = 'compatible') {
   const all = decisionInt(o.distinctAdvisories) || distinct;
   const compatible = decisionBlock(s, 'compatible'), extended = decisionBlock(s, 'extended');
   const current = patch && Array.isArray(patch.changes) ? patch : null;
-  const after = decisionInt(current ? current.predictedAdvisoriesAfter : decisionBlock(s, mode)?.predictedAdvisoriesAfter);
+  const theory = decisionBlock(s, mode);
+  const theoretical = decisionInt(theory?.predictedAdvisoriesAfter);
+  // Once a project is imported, the headline is the patch actually produced; the block figures stay labelled as theoretical.
+  const after = current ? decisionInt(current.predictedAdvisoriesAfter) : theoretical;
   const adjusted = current?.estimateAdjusted === true;
-  const unplaced = Array.isArray(current?.unplacedCorrections) ? current.unplacedCorrections : [];
+  const missing = current ? decisionMissing(s, current) : {parent: '', corrections: []};
+  const modeName = mode === 'extended' ? 'étendu' : 'compatible';
   // <progress> rather than inline widths: the page's Content-Security-Policy forbids inline styles.
-  const bar = (label, value, tone) => `<span>${label}<b>${value} avis${label === 'Avant correction' ? '' : ' · −' + decisionPercent(all - value, all)}</b></span><progress class="bar ${tone}" max="${all}" value="${value}" aria-label="${decisionEsc(label)} : ${value} avis sur ${all}">${value}/${all}</progress>`;
+  const bar = (label, value, tone) => `<span>${decisionEsc(label)}<b>${value} avis${tone === 'before' ? '' : ' · −' + decisionPercent(all - value, all)}</b></span><progress class="bar ${tone}" max="${all}" value="${value}" aria-label="${decisionEsc(label)} : ${value} avis sur ${all}">${value}/${all}</progress>`;
   const actions = decisionActions(s, mode, current);
   const filesChanged = current ? (current.files || []).filter(f => f.changed).length : null;
-  const note = adjusted
-    ? `${unplaced.length} correction(s) ne figurent pas dans le patch (${unplaced.slice(0, 4).join(', ')}${unplaced.length > 4 ? '…' : ''}) : leurs avis restent comptés.`
-    : current ? 'Les corrections prévues figurent toutes dans les fichiers du patch. Le résultat reste à mesurer après compilation et nouvelle analyse.'
-    : 'Estimation du bloc de correction. Importez le dossier du projet pour obtenir le patch réel, ses fichiers et une estimation ajustée si besoin.';
+  const shown = missing.corrections.slice(0, 4).join(', ') + (missing.corrections.length > 4 ? '…' : '');
+  const notes = [];
+  if (current && missing.parent)
+    notes.push(`La montée du parent Spring Boot vers ${missing.parent} n’a pas pu être placée dans les fichiers importés (parent absent ou version non littérale). Les avis des dépendances qu’elle devait corriger restent comptés.`);
+  if (current && missing.corrections.length)
+    notes.push(missing.corrections.length > 1
+      ? `${missing.corrections.length} corrections du bloc ne figurent pas dans le patch (${shown}) : leurs avis restent comptés.`
+      : `1 correction du bloc ne figure pas dans le patch (${shown}) : ses avis restent comptés.`);
+  if (adjusted && !notes.length)
+    notes.push('Une partie des corrections prévues ne figure pas dans le patch produit : leurs avis restent comptés.');
+  if (adjusted)
+    notes.push(`Estimation théorique du bloc ${modeName} : ${theoretical} avis restants ; patch réellement produit : ${after}.`);
+  else if (current)
+    notes.push('Les corrections prévues figurent toutes dans les fichiers du patch. Le résultat reste à mesurer après compilation et nouvelle analyse.');
+  else
+    notes.push('Estimation théorique du bloc de correction. Importez le dossier du projet pour obtenir le patch réel, ses fichiers et une estimation ajustée si besoin.');
+  const theoryBars = (compatible ? bar('Estimation théorique · compatible', decisionInt(compatible.predictedAdvisoriesAfter), 'compatible') : '')
+    + (extended ? bar('Estimation théorique · étendu', decisionInt(extended.predictedAdvisoriesAfter), 'extended') : '');
+  const bars = bar('Avant correction', all, 'before') + (current ? bar(`Patch produit · ${modeName}`, after, 'produced') : '') + theoryBars;
+  const eyebrow = current ? `Patch produit · mode ${modeName}${adjusted ? ' · estimation ajustée' : ''}` : `Estimation théorique · patch ${modeName}`;
   const top = actions.slice(0, DECISION_TOP).map(decisionActionRow).join('');
   const rest = actions.slice(DECISION_TOP).map((a, i) => decisionActionRow(a, i + DECISION_TOP)).join('');
   const first = actions[0];
   return `<div class="decision-view" data-state="${state}"><span class="badge amber">${adjusted ? 'Estimation ajustée' : 'Correctifs à examiner'}</span>
-    <section class="decision-hero"><div><div class="eyebrow">${adjusted ? 'Estimation ajustée' : 'Estimation du patch ' + (mode === 'extended' ? 'étendu' : 'compatible')}</div><h2>${after} avis restants <span>sur ${all}</span></h2>
-    <p>${all - after} avis distincts de moins après application, soit une baisse estimée de <b>${decisionPercent(all - after, all)}</b>.</p><p class="note">${decisionEsc(note)}</p></div>
-    <div class="numbers">${bar('Avant correction', all, 'before')}${compatible ? bar('Compatible', decisionInt(compatible.predictedAdvisoriesAfter), 'compatible') : ''}${extended ? bar('Étendu', decisionInt(extended.predictedAdvisoriesAfter), 'extended') : ''}
+    <section class="decision-hero"><div><div class="eyebrow">${decisionEsc(eyebrow)}</div><h2>${after} avis restants <span>sur ${all}</span></h2>
+    <p>${all - after} avis distincts de moins après application, soit une baisse estimée de <b>${decisionPercent(all - after, all)}</b>.</p>${notes.map(n => `<p class="note">${decisionEsc(n)}</p>`).join('')}</div>
+    <div class="numbers">${bars}
     ${filesChanged != null ? `<p class="comparison">Patch produit : ${filesChanged} fichier(s) modifié(s) sur ${(current.files || []).length}.</p>` : ''}</div></section>
     <div class="sub"><h3>${Math.min(DECISION_TOP, actions.length)} action${actions.length > 1 ? 's' : ''} à examiner</h3><p>${total} composants · ${(s.vulnerabilities || []).length} occurrences · ${all} avis distincts</p></div>
     ${first ? `<div class="notice"><b>Commencez par ${decisionEsc(first.title)}${first.kev === 1 ? ' (exploitation observée)' : ''}.</b>Classement calculé : exploitation observée (CISA KEV), puis gravité CVSS maximale, score EPSS maximal et nombre d’avis corrigés ; les valeurs inconnues passent après.</div>` : ''}
@@ -214,4 +256,4 @@ function decisionHtml(s, patch = null, mode = 'compatible') {
     <details><summary>Comment les actions sont-elles classées ?</summary><div><p>Chaque action regroupe ce qui change ensemble : une propriété Spring Boot et toutes les dépendances qu’elle gouverne, le parent, ou une dépendance. Les fichiers viennent du patch réellement produit.</p><p>« Exploitation observée » signale une CVE du catalogue CISA KEV : une exploitation documentée dans la nature, pas une attaque sur ce projet. Le type de version (corrective, mineure, majeure) est calculé à partir des numéros et ne prédit pas l’effort de test.</p></div></details></div>`;
 }
 
-if (typeof module !== 'undefined') module.exports = {decisionKind, decisionTitle, decisionGroups, decisionActions, decisionState, decisionHtml};
+if (typeof module !== 'undefined') module.exports = {decisionMissing, decisionKind, decisionTitle, decisionGroups, decisionActions, decisionState, decisionHtml};

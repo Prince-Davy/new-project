@@ -117,7 +117,7 @@ test('adjusted state: estimate of the patch actually produced, corrections left 
   assert.match(html, /data-state="adjusted"/);
   assert.match(html, /Estimation ajustée/);
   assert.match(html, /5 avis restants <span>sur 8<\/span>/);
-  assert.match(html, /1 correction\(s\) ne figurent pas dans le patch \(g.d:lib\)/);
+  assert.match(html, /1 correction du bloc ne figure pas dans le patch \(g.d:lib\) : ses avis restent comptés/);
 });
 
 test('clean state: N / N verified, no correction', () => {
@@ -168,4 +168,141 @@ test('report layout: decision first, patch import only when corrections exist, f
   assert.ok(html.indexOf('report-actions') > html.indexOf('</details>'), 'exports stay visible');
   const clean = render(report({vulnerabilities: [], osvCoverage: {available: true, total: 40, queried: 40}}));
   assert.doesNotMatch(clean, /class="decision-patch"/, 'no project import when nothing is to fix');
+});
+
+// ---- Contre-audit de la PR n° 39 : un test de non-régression par défaut ----
+
+// Same shape as the engine's report for OverrideSnippetsTests.sample(); overrides and patch come from the engine itself
+// (tests/fixtures/boot-parent-unplaced.json, checked against the engine by ProjectPatcherTests.bootParentUnplaced).
+const engineFixture = JSON.parse(fs.readFileSync(__dirname + '/../tests/fixtures/boot-parent-unplaced.json', 'utf8'));
+function sampleReport() {
+  const v = (id, component, version) => ({id, component, version, aliases: [], withdrawn: false, cvssBaseScore: 7.5});
+  return {id: '55555555-5555-4555-8555-555555555555', project: 'overrides', status: 'CHECKED', componentCount: 40, springBootVersion: '2.5.0',
+    createdAt: '2026-12-19T00:00:00Z', vulnerabilityCount: 6,
+    vulnerabilities: [v('GHSA-t1', 'org.apache.tomcat.embed:tomcat-embed-core', '9.0.46'), v('GHSA-l1', 'ch.qos.logback:logback-core', '1.2.3'),
+      v('GHSA-l2', 'ch.qos.logback:logback-core', '1.2.3'), v('GHSA-b1', 'org.springframework.boot:spring-boot', '2.5.0'),
+      v('GHSA-g1', 'com.google.guava:guava', '29.0-jre'), v('GHSA-j1', 'com.fasterxml.jackson.core:jackson-databind', '2.12.3')],
+    remediationPlan: {overrides: engineFixture.overrides}, recommendations: [], warnings: []};
+}
+
+test('n° 1 — parent Spring Boot non placé (moteur réel) : patch produit et estimation théorique distingués, aucun message vide', () => {
+  const ctx = load();
+  const s = sampleReport(), p = engineFixture.patch;
+  const theory = engineFixture.overrides.compatible.predictedAdvisoriesAfter, produced = p.predictedAdvisoriesAfter;
+  const all = engineFixture.overrides.distinctAdvisories;
+  assert.ok(produced > theory && p.estimateAdjusted === true && p.unplacedCorrections.length === 0, 'premises of the engine case');
+  const html = run(ctx, 'decisionHtml(s, p, "compatible")', {s, p});
+  assert.match(html, /data-state="adjusted"/);
+  assert.match(html, /Patch produit · mode compatible · estimation ajustée/);
+  assert.match(html, new RegExp(`<h2>${produced} avis restants <span>sur ${all}</span>`));
+  // Headline, its percentage and the « produced » bar are the same scenario.
+  const pct = run(ctx, `decisionPercent(${all - produced}, ${all})`);
+  assert.ok(html.includes(`baisse estimée de <b>${pct}</b>`));
+  assert.ok(html.includes(`<span>Patch produit · compatible<b>${produced} avis · −${pct}</b></span><progress class="bar produced" max="${all}" value="${produced}"`));
+  // The block figures remain, labelled as theoretical, never as the result.
+  assert.ok(html.includes(`<span>Estimation théorique · compatible<b>${theory} avis`));
+  assert.doesNotMatch(html, /<span>Compatible<b>/);
+  assert.match(html, /La montée du parent Spring Boot vers 2\.7\.18 n’a pas pu être placée dans les fichiers importés/);
+  assert.ok(html.includes(`Estimation théorique du bloc compatible : ${theory} avis restants ; patch réellement produit : ${produced}.`));
+  assert.doesNotMatch(html, /\(\)/);
+  assert.doesNotMatch(html, /\b0 correction/);
+  // The parent stays an action, marked as not placed instead of disappearing.
+  assert.match(html, /<b>Parent Spring Boot<\/b>[\s\S]*?2\.5\.0 <span>→<\/span> <b>2\.7\.18<\/b>[\s\S]*?<b>Non placé<\/b>/);
+});
+
+test('n° 1 — sans import, les chiffres sont présentés comme une estimation théorique', () => {
+  const ctx = load();
+  const html = run(ctx, 'decisionHtml(s)', {s: sampleReport()});
+  assert.match(html, /Estimation théorique · patch compatible/);
+  assert.doesNotMatch(html, /Patch produit/);
+  assert.doesNotMatch(html, /Non placé/);
+});
+
+// Minimal DOM: every render of the detail panel creates a new decision area and new patch buttons, as the browser does.
+function liveApp(responses) {
+  const nodes = new Map(), pending = [];
+  const node = (id) => ({id, innerHTML: '', textContent: '', value: '', dataset: {}, files: [], addEventListener() {},
+    querySelector() { return null; }, querySelectorAll() { return []; }, scrollIntoView() {}});
+  let buttons = [];
+  const detail = node('detail-panel');
+  let html = '';
+  Object.defineProperty(detail, 'innerHTML', {get: () => html, set(value) {
+    html = value;
+    const area = node('decision-area');
+    area.innerHTML = (value.match(/<div class="decision-view" data-state="[a-z]+">/) || [''])[0] + 'rendu-initial:' + (value.match(/class="detail-project">([^<]*)</) || [])[1];
+    nodes.set('decision-area', area);
+    const output = node('pom-patch-result');
+    const box = {querySelector: (sel) => sel === '.pom-patch-result' ? output : sel === '.pom-dir' ? {files: []}
+      : sel === '.pom-file' ? {files: [{size: 20, text: async () => '<project></project>'}]} : null};
+    buttons = ['compatible', 'extended'].map(mode => ({dataset: {mode}, closest: () => box, output,
+      addEventListener(event, callback) { this.click = callback; }}));
+  }});
+  detail.querySelectorAll = (sel) => sel === '.pom-patch-run' ? buttons : [];
+  nodes.set('detail-panel', detail);
+  const ctx = vm.createContext({console, Blob, Date, String, Map, Number, encodeURIComponent, setTimeout: () => 0, clearTimeout() {},
+    document: {getElementById: id => { if (!nodes.has(id)) nodes.set(id, node(id)); return nodes.get(id); }, addEventListener() {}},
+    sessionStorage: {getItem: () => null, setItem() {}, removeItem() {}},
+    fetch: (path) => new Promise(resolve => pending.push({path, resolve: (body) => resolve({ok: true, status: 200, json: async () => body})}))});
+  vm.runInContext(fs.readFileSync(__dirname + '/decision.js', 'utf8') + '\n' + fs.readFileSync(__dirname + '/app.js', 'utf8'), ctx);
+  const open = (s) => { ctx.__s = s; vm.runInContext('selected = __s; renderDetail(selected);', ctx); return buttons; };
+  const settle = () => new Promise(resolve => setImmediate(resolve));
+  return {ctx, open, pending, settle, area: () => nodes.get('decision-area')};
+}
+
+test('n° 2 — une réponse de patch arrivée après l’ouverture d’un autre rapport est ignorée', async () => {
+  const app = liveApp();
+  const a = sampleReport(), b = {...sampleReport(), id: '66666666-6666-4666-8666-666666666666', project: 'demo'};
+  const [compatibleA] = app.open(a);
+  compatibleA.click();
+  await app.settle();
+  assert.equal(app.pending.length, 1);
+  assert.match(app.pending[0].path, /55555555-5555-4555-8555-555555555555\/project-patch\?mode=compatible/);
+  app.open(b);
+  const before = app.area().innerHTML;
+  assert.match(before, /rendu-initial:demo/);
+  app.pending[0].resolve(engineFixture.patch);
+  await app.settle(); await app.settle();
+  assert.equal(app.area().innerHTML, before, 'la synthèse de demo n’est pas remplacée par celle du rapport précédent');
+  assert.doesNotMatch(app.area().innerHTML, /Patch produit/);
+  assert.match(compatibleA.output.textContent, /Correction en cours/, 'le résultat obsolète n’est pas affiché non plus');
+});
+
+test('n° 2 — compatible puis étendu, réponses dans l’ordre inverse : seule la dernière demande s’affiche', async () => {
+  const app = liveApp();
+  const [compatible, extended] = app.open(sampleReport());
+  compatible.click(); await app.settle();
+  extended.click(); await app.settle();
+  assert.deepEqual(app.pending.map(r => r.path.split('mode=')[1]), ['compatible', 'extended']);
+  app.pending[1].resolve({...engineFixture.patch, mode: 'extended', estimateAdjusted: false, predictedAdvisoriesAfter: 2});
+  await app.settle(); await app.settle();
+  assert.match(app.area().innerHTML, /Patch produit · mode étendu/);
+  const shown = app.area().innerHTML;
+  app.pending[0].resolve(engineFixture.patch);
+  await app.settle(); await app.settle();
+  assert.equal(app.area().innerHTML, shown, 'la réponse compatible, plus ancienne, n’écrase pas le résultat étendu');
+});
+
+test('n° 3 — analyse partielle avec correctifs : import du projet et PR GitHub conservés dans Avancé, avec avertissement', () => {
+  const app = liveApp();
+  const s = {...sampleReport(), status: 'PARTIAL', osvCoverage: {available: true, total: 40, queried: 31}};
+  app.open(s);
+  const html = app.ctx.document.getElementById('detail-panel').innerHTML;
+  assert.match(html, /data-state="partial"/);
+  assert.doesNotMatch(html, /class="decision-patch"/, 'pas présenté comme la décision principale');
+  const advanced = html.slice(html.indexOf('<details class="advanced-report"'));
+  assert.match(advanced, /^<details class="advanced-report"><summary>Avancé[\s\S]*?<details class="partial-import">/);
+  assert.match(advanced, /Analyse incomplète : le patch ne corrige que les avis trouvés sur les dépendances interrogées/);
+  assert.match(advanced, /class="pom-patch-run" data-mode="compatible"/);
+  assert.match(advanced, /class="gh-pr-run"/);
+});
+
+test('n° 4 — preuves du pipeline (PetClinic, SHA-256) repliées dans Avancé, après les rapports', () => {
+  const page = fs.readFileSync(__dirname + '/index.html', 'utf8');
+  const reports = page.indexOf('<section class="content-grid">');
+  const folded = page.indexOf('<details class="advanced-tools"');
+  const panel = page.indexOf('id="evidence-review-panel"');
+  assert.ok(reports > 0 && folded > reports && panel > folded, 'ordre : rapports, puis Avancé, puis le panneau');
+  assert.match(page.slice(folded, page.indexOf('>', folded) + 1), /^<details class="advanced-tools" id="advanced-tools">$/, 'fermé par défaut');
+  assert.ok(page.indexOf('</details>', panel) > panel, 'le panneau est à l’intérieur de la section repliée');
+  for (const hook of ['evidence-zip', 'evidence-sha', 'evidence-ack', 'evidence-import-button', 'evidence-result']) assert.match(page, new RegExp(hook));
 });
