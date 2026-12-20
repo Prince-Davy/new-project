@@ -95,7 +95,7 @@ public final class LaunchTests {
         for (int code : new int[] {0, 3}) {
             List<String> said = new ArrayList<>();
             List<URI> opened = new ArrayList<>();
-            ApiServer server = Main.serveAfterInit(code, said::add, uri -> opened.add(uri));
+            ApiServer server = Main.serveAfterInit(code, "scan-" + code, said::add, uri -> opened.add(uri));
             try {
                 String text = String.join("\n", said);
                 ok(opened.size() == 1, "browser asked once");
@@ -105,7 +105,8 @@ public final class LaunchTests {
                 for (LocalAccess.Role role : LocalAccess.Role.values())
                     ok(!uri.toString().contains(server.localCodeForTests(role)) && text.contains(server.localCodeForTests(role)),
                             "codes printed in the terminal, never in the address");
-                ok(text.contains("Navigateur ouvert sur " + uri) && text.contains("VALIDATEUR"), text);
+                ok(text.contains("Ouverture du navigateur demandée. Si aucune fenêtre ne s'ouvre, ouvrez " + uri) && text.contains("VALIDATEUR")
+                        && !text.contains("Navigateur ouvert"), text);
                 ok(code == 3 == text.contains("Analyse incomplète (code 3)"), "code " + code + ": " + text);
                 var response = HttpClient.newBuilder().proxy(java.net.ProxySelector.of(null)).build()
                         .send(HttpRequest.newBuilder(uri.resolve("/api/v1/health")).build(), HttpResponse.BodyHandlers.ofString());
@@ -115,7 +116,7 @@ public final class LaunchTests {
             }
         }
         List<String> said = new ArrayList<>();
-        ApiServer server = Main.serveAfterInit(0, said::add, uri -> false);
+        ApiServer server = Main.serveAfterInit(0, "scan-x", said::add, uri -> false);
         server.close();
         ok(String.join("\n", said).contains("Ouvrez http://127.0.0.1:" + server.port() + "/ dans votre navigateur"), "no browser: address printed");
         for (String refused : List.of("http://127.0.0.1:8080/?code=abc", "http://example.com/", "file:///etc/passwd")) {
@@ -127,6 +128,87 @@ public final class LaunchTests {
         String help = Main.help();
         ok(help.contains("--open") && help.contains(Launch.command("--server", "0")) && help.contains("LegacyGuard " + AppInfo.version())
                 && !help.contains("Usage:") && !help.contains("legacyguard.jar "), help);
+    }
+
+    /** Contre-audit 1: init arguments in any order, one project folder, unknown options refused before anything runs. */
+    static void initArguments() {
+        record Case(String line, String dir, String mode, boolean offline, boolean force, boolean open) {}
+        for (Case c : List.of(
+                new Case("init", ".", "compatible", false, false, false),
+                new Case("init --open|C:\\Projet B|--offline", "C:\\Projet B", "compatible", true, false, true),
+                new Case("init|/tmp/Projet B|--open", "/tmp/Projet B", "compatible", false, false, true),
+                new Case("init|--mode|extended|proj|--force", "proj", "extended", false, true, false),
+                new Case("init|--offline|--mode|compatible|--open|proj", "proj", "compatible", true, false, true))) {
+            Main.InitArgs a = Main.InitArgs.parse(c.line().replace("init --open|", "init|--open|").split("\\|"));
+            ok(a.dir().equals(Path.of(c.dir())) && a.mode().equals(c.mode()) && a.offline() == c.offline() && a.force() == c.force()
+                    && a.open() == c.open(), c.line() + " -> " + a);
+        }
+        for (String[] bad : List.of(new String[] {"init", "A", "B"}, new String[] {"init", "--opne"}, new String[] {"init", "--mode"},
+                new String[] {"init", "--mode", "fast", "A"}, new String[] {"init", "Projet", "B", "--open"})) {
+            try {
+                Main.InitArgs.parse(bad);
+                throw new AssertionError("accepted " + String.join(" ", bad));
+            } catch (IllegalArgumentException ex) {
+                ok(!ex.getMessage().isBlank(), String.join(" ", bad));
+            }
+        }
+    }
+
+    /** Contre-audit 3: a launcher that fails at once is not reported as an opened browser. */
+    static void browserLauncher() throws Exception {
+        URI uri = URI.create("http://127.0.0.1:4321/");
+        Path bin = Files.createTempDirectory("lg-xdg");
+        Path xdg = bin.resolve("xdg-open");
+        Files.writeString(xdg, "#!/bin/sh\nexit 1\n");
+        xdg.toFile().setExecutable(true);
+        java.util.Map<String,String> env = java.util.Map.of("PATH", bin.toString(), "DISPLAY", ":0");
+        if (!Launch.windows()) {
+            ok(!Launch.openBrowser(uri, "Linux", env), "launcher failing with exit 1: not opened");
+            Files.writeString(xdg, "#!/bin/sh\nexit 0\n");
+            ok(Launch.openBrowser(uri, "Linux", env), "launcher accepted the address: asked");
+            Files.writeString(xdg, "#!/bin/sh\nsleep 5\n");
+            ok(Launch.openBrowser(uri, "Linux", env), "launcher still running after 2 s: asked");
+        }
+        ok(!Launch.openBrowser(uri, "Linux", java.util.Map.of("PATH", bin.toString())), "no graphical session: nothing launched");
+        ok(!Launch.openBrowser(uri, "Linux", java.util.Map.of("PATH", "/nonexistent", "DISPLAY", ":0")), "no xdg-open: nothing launched");
+        ok(!Launch.openBrowser(uri, "Windows 11", java.util.Map.of("LEGACYGUARD_NO_BROWSER", "1")), "LEGACYGUARD_NO_BROWSER=1");
+        try {
+            Launch.openBrowser(URI.create("http://127.0.0.1:4321/#scan"), "Linux", env);
+            throw new AssertionError("opened an address with a fragment");
+        } catch (IllegalArgumentException expected) { /* bare address only */ }
+    }
+
+    /** Contre-audit 2: the server hands the report id of the run to the signed-in page only, never in the address. */
+    static void launchReport(Path data) throws Exception {
+        ApiServer server = Main.serveAfterInit(0, "rapport-B", s -> {}, uri -> false);
+        try {
+            String base = "http://127.0.0.1:" + server.port();
+            HttpClient client = HttpClient.newBuilder().proxy(java.net.ProxySelector.of(null)).build();
+            var anonymous = client.send(HttpRequest.newBuilder(URI.create(base + "/api/v1/session")).build(), HttpResponse.BodyHandlers.ofString());
+            ok(anonymous.statusCode() == 401 && !anonymous.body().contains("rapport-B"), "not given before sign-in: " + anonymous.body());
+            var login = client.send(HttpRequest.newBuilder(URI.create(base + "/api/v1/session"))
+                    .header("Content-Type", "application/json").header("Origin", base)
+                    .POST(HttpRequest.BodyPublishers.ofString("{\"role\":\"REVIEWER\",\"code\":\""
+                            + server.localCodeForTests(LocalAccess.Role.REVIEWER) + "\"}")).build(), HttpResponse.BodyHandlers.ofString());
+            ok(login.statusCode() == 200 && login.body().contains("\"launchScan\":\"rapport-B\""), login.body());
+            String cookie = login.headers().firstValue("Set-Cookie").orElseThrow().split(";")[0];
+            var again = client.send(HttpRequest.newBuilder(URI.create(base + "/api/v1/session")).header("Cookie", cookie).build(),
+                    HttpResponse.BodyHandlers.ofString());
+            ok(again.statusCode() == 200 && again.body().contains("\"launchScan\":\"rapport-B\""), again.body());
+        } finally {
+            server.close();
+        }
+        ApiServer plain = Launch.startServer(0, data);
+        try {
+            String base = "http://127.0.0.1:" + plain.port();
+            var login = HttpClient.newBuilder().proxy(java.net.ProxySelector.of(null)).build().send(HttpRequest.newBuilder(URI.create(base + "/api/v1/session"))
+                    .header("Content-Type", "application/json").header("Origin", base)
+                    .POST(HttpRequest.BodyPublishers.ofString("{\"role\":\"VIEWER\",\"code\":\""
+                            + plain.localCodeForTests(LocalAccess.Role.VIEWER) + "\"}")).build(), HttpResponse.BodyHandlers.ofString());
+            ok(login.statusCode() == 200 && !login.body().contains("launchScan"), "plain --server: no launch report " + login.body());
+        } finally {
+            plain.close();
+        }
     }
 
     /** 5. No stale version (« V1.2 », « V1.4 »...), jar name or fixed port in what people read: Java strings and web screens. */
@@ -160,6 +242,9 @@ public final class LaunchTests {
         commands();
         ports(data);
         openAfterInit();
+        initArguments();
+        browserLauncher();
+        launchReport(data);
         noStaleVersions();
         System.out.println("PASS: launch (version, copyable commands with spaces, busy port with free suggestion, 127.0.0.1 only, init --open, no stale version)");
     }

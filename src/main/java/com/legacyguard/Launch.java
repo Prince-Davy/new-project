@@ -103,35 +103,46 @@ final class Launch {
     static URI url(ApiServer server) { return URI.create("http://" + LOOPBACK + ":" + server.port() + "/"); }
 
     /**
-     * Opens the address in the default browser when this machine has one: Windows, macOS, or Linux with a graphical
-     * session. LEGACYGUARD_NO_BROWSER=1 turns it off. Returns false when nothing was opened (the address is printed).
+     * Asks the default browser to open the address when this machine has one: Windows, macOS, or Linux with a graphical
+     * session. LEGACYGUARD_NO_BROWSER=1 turns it off. True means « asked »: the launcher started and did not fail at once;
+     * nobody can know whether a window really appeared, so the address is always printed with it.
      */
     static boolean openBrowser(URI uri) {
-        if (!"http".equals(uri.getScheme()) || !LOOPBACK.equals(uri.getHost()) || uri.getRawQuery() != null)
+        return openBrowser(uri, System.getProperty("os.name", ""), System.getenv());
+    }
+
+    static boolean openBrowser(URI uri, String osName, java.util.Map<String,String> env) {
+        if (!"http".equals(uri.getScheme()) || !LOOPBACK.equals(uri.getHost()) || uri.getRawQuery() != null || uri.getRawFragment() != null)
             throw new IllegalArgumentException("only the local address, without parameters, is opened");
-        if ("1".equals(System.getenv("LEGACYGUARD_NO_BROWSER"))) return false;
-        String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+        if ("1".equals(env.get("LEGACYGUARD_NO_BROWSER"))) return false;
+        String os = osName.toLowerCase(Locale.ROOT);
         try {
-            if (os.startsWith("windows")) return start("rundll32", "url.dll,FileProtocolHandler", uri.toString());
-            if (os.contains("mac")) return start("open", uri.toString());
-            boolean graphical = !System.getenv().getOrDefault("DISPLAY", "").isBlank()
-                    || !System.getenv().getOrDefault("WAYLAND_DISPLAY", "").isBlank();
-            return graphical && onPath("xdg-open") && start("xdg-open", uri.toString());
+            if (os.startsWith("windows")) return launched("rundll32", "url.dll,FileProtocolHandler", uri.toString());
+            if (os.contains("mac")) return launched("open", uri.toString());
+            boolean graphical = !env.getOrDefault("DISPLAY", "").isBlank() || !env.getOrDefault("WAYLAND_DISPLAY", "").isBlank();
+            Optional<Path> xdg = onPath("xdg-open", env.getOrDefault("PATH", ""));
+            return graphical && xdg.isPresent() && launched(xdg.get().toString(), uri.toString());
         } catch (IOException ex) {
             return false;
         }
     }
 
-    private static boolean start(String... command) throws IOException {
-        new ProcessBuilder(command).redirectOutput(ProcessBuilder.Redirect.DISCARD)
+    /** Started, and not failed within 2 s (launchers hand the address over and exit 0, or fail at once). */
+    private static boolean launched(String... command) throws IOException {
+        Process process = new ProcessBuilder(command).redirectOutput(ProcessBuilder.Redirect.DISCARD)
                 .redirectError(ProcessBuilder.Redirect.DISCARD).start();
-        return true;
+        try {
+            return !process.waitFor(2, java.util.concurrent.TimeUnit.SECONDS) || process.exitValue() == 0;
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            return true;
+        }
     }
 
-    private static boolean onPath(String program) {
+    private static Optional<Path> onPath(String program, String path) {
         Predicate<Path> runnable = p -> Files.isRegularFile(p) && Files.isExecutable(p);
-        for (String dir : System.getenv().getOrDefault("PATH", "").split(java.io.File.pathSeparator))
-            if (!dir.isBlank() && runnable.test(Path.of(dir, program))) return true;
-        return false;
+        for (String dir : path.split(java.io.File.pathSeparator))
+            if (!dir.isBlank() && runnable.test(Path.of(dir, program))) return Optional.of(Path.of(dir, program));
+        return Optional.empty();
     }
 }

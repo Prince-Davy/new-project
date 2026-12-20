@@ -41,26 +41,43 @@ kill "$PID"; wait "$PID" 2>/dev/null || true; PID=""
 mkdir -p "$WORK/Mes outils" && cp "$JAR" "$WORK/Mes outils/legacyguard.jar"
 S=(java -Duser.home="$HOMEDIR" -jar "$WORK/Mes outils/legacyguard.jar")
 "${S[@]}" --help | grep -qF "java -jar \"$WORK/Mes outils/legacyguard.jar\" --server 0" || { echo "JAR: --help command with spaces"; "${S[@]}" --help; exit 1; }
+# Maven offline, launched from another folder: refused before anything runs (a stand-in wrapper proves it, no Maven needed),
+# and the fallback command names that project's own SBOM by absolute path.
 mkdir -p "$WORK/maven proj" && printf '<project><modelVersion>4.0.0</modelVersion><groupId>g</groupId><artifactId>a</artifactId><version>1</version></project>\n' > "$WORK/maven proj/pom.xml"
+printf '#!/bin/sh\ntouch "%s/maven-ran"\nexit 9\n' "$WORK" > "$WORK/maven proj/mvnw" && chmod +x "$WORK/maven proj/mvnw"
 set +e; offline="$("${S[@]}" init "$WORK/maven proj" --offline 2>&1)"; code=$?; set -e
-[[ $code == 1 && "$offline" == *"java -jar \"$WORK/Mes outils/legacyguard.jar\" --scan target/bom.json"* ]] \
-  || { echo "JAR: init offline Maven command ($code): $offline"; exit 1; }
+[[ $code == 1 && "$offline" == *"java -jar \"$WORK/Mes outils/legacyguard.jar\" --scan \"$WORK/maven proj/target/bom.json\""* \
+   && ! -e "$WORK/maven-ran" ]] || { echo "JAR: init offline Maven command ($code): $offline"; exit 1; }
 
-# init --open: analyses (offline here, Gradle stub), then serves the report on a free 127.0.0.1 port, no browser in CI.
-mkdir -p "$WORK/gradle proj" && cd "$WORK/gradle proj"
-printf "rootProject.name = 'demo'\n" > settings.gradle
-printf "plugins { id 'java' }\n" > build.gradle
-# Each run writes a new SBOM (a new run marker), as a real build does.
-printf '#!/bin/sh\nmkdir -p build/reports/cyclonedx\nprintf '"'"'{"smokeRun":"%%s",'"'"' "$$" > build/reports/cyclonedx/bom.json\ntail -c +2 "%s" >> build/reports/cyclonedx/bom.json\n' "$REPO/samples/demo-sbom.json" > gradlew && chmod +x gradlew
-LEGACYGUARD_NO_BROWSER=1 "${S[@]}" init --offline --open > "$WORK/open.log" 2>&1 & PID=$!
+# init --open, launched from project A with project B's folder after the option: B is analysed (its stand-in Gradle runs,
+# A's never), then its report is served on a free 127.0.0.1 port; no browser in CI.
+for p in "projet A" "projet B"; do
+  mkdir -p "$WORK/$p" && cd "$WORK/$p"
+  printf "rootProject.name = '%s'\n" "${p// /-}" > settings.gradle
+  printf "plugins { id 'java' }\n" > build.gradle
+  # Each run writes a new SBOM (a new run marker), as a real build does, and leaves a trace of which project ran.
+  printf '#!/bin/sh\ntouch "%s/ran-%s"\nmkdir -p build/reports/cyclonedx\nprintf '"'"'{"smokeRun":"%%s",'"'"' "$$" > build/reports/cyclonedx/bom.json\ntail -c +2 "%s" >> build/reports/cyclonedx/bom.json\n' "$WORK" "${p// /-}" "$REPO/samples/demo-sbom.json" > gradlew && chmod +x gradlew
+done
+cd "$WORK/projet A"
+LEGACYGUARD_NO_BROWSER=1 "${S[@]}" init --open "$WORK/projet B" --offline > "$WORK/open.log" 2>&1 & PID=$!
 for _ in $(seq 1 100); do grep -q "dans votre navigateur" "$WORK/open.log" 2>/dev/null && break; sleep 0.2; done
-OPORT="$(grep -o 'démarré : http://127.0.0.1:[0-9]*' "$WORK/open.log" | grep -o '[0-9]*$')"
+OPORT="$(grep -o 'démarré : http://127.0.0.1:[0-9]*' "$WORK/open.log" | grep -o '[0-9]*$' || true)"
 [[ -n "$OPORT" ]] && grep -qF "Ouvrez http://127.0.0.1:$OPORT/ dans votre navigateur" "$WORK/open.log" \
-  && grep -q "L'interface web s'ouvre à la fin de l'analyse." "$WORK/open.log" || { echo "JAR: init --open"; cat "$WORK/open.log"; exit 1; }
+  && grep -qF "projet Gradle : $WORK/projet B" "$WORK/open.log" && grep -q "L'interface web s'ouvre à la fin de l'analyse." "$WORK/open.log" \
+  || { echo "JAR: init --open"; cat "$WORK/open.log"; exit 1; }
+[[ -e "$WORK/ran-projet-B" && ! -e "$WORK/ran-projet-A" ]] || { echo "JAR: wrong project built: $(ls "$WORK" | grep ran-)"; exit 1; }
 code="$(curl -s -o /dev/null -w '%{http_code}' --noproxy 127.0.0.1 "http://127.0.0.1:$OPORT/api/v1/health")"
 [[ "$code" == 200 ]] || { echo "JAR: init --open server -> $code"; exit 1; }
 grep -Eq "127\.0\.0\.1:$OPORT/[?#]" "$WORK/open.log" && { echo "JAR: parameters in the address"; exit 1; }
 kill "$PID"; wait "$PID" 2>/dev/null || true; PID=""
+# Two project folders, or an unknown option: refused before any build.
+set +e; two="$("${S[@]}" init "$WORK/projet A" "$WORK/projet B" 2>&1)"; code=$?; set -e
+[[ $code == 1 && "$two" == *"un seul dossier de projet"* && ! -e "$WORK/ran-projet-A" ]] || { echo "JAR: two folders ($code): $two"; exit 1; }
+# The report cannot be saved: init --open stops with exit code 1 instead of serving another report.
+printf 'not a folder' > "$WORK/not-a-folder"
+set +e; unsaved="$(LEGACYGUARD_DATA_DIR="$WORK/not-a-folder" LEGACYGUARD_NO_BROWSER=1 "${S[@]}" init --open "$WORK/projet B" --offline 2>&1)"; code=$?; set -e
+[[ $code == 1 && "$unsaved" == *"analyse non enregistrée"* && "$unsaved" == *"pour ne pas présenter un autre rapport"* \
+   && "$unsaved" != *"démarré : "* ]] || { echo "JAR: unsaved report with --open ($code): $unsaved"; exit 1; }
 cd "$WORK/run"
 [[ -z "$(ls -A "$WORK/run")" ]] || { echo "JAR: files written next to the jar: $(ls -A "$WORK/run")"; exit 1; }
-echo "PASS: released jar (version, offline scan, embedded web interface and demo, data under ~/.legacyguard, busy port, paths with spaces, init --open)"
+echo "PASS: released jar (version, offline scan, embedded web interface and demo, data under ~/.legacyguard, busy port, paths with spaces, init --open on the requested project and report)"

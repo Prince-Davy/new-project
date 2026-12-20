@@ -60,5 +60,5 @@
     session=null;
     window.location.reload();
   }
-  window.LegacyGuardAuth={start,withAuth,can,applyRoleUI,logout,expired,getRole:()=>session?.role||null};
+  window.LegacyGuardAuth={start,withAuth,can,applyRoleUI,logout,expired,getRole:()=>session?.role||null,getLaunchScan:()=>session?.launchScan||null};
 })();

@@ -348,3 +348,64 @@ test('n° 5 — composant placé et composant non placé : jamais dans la même 
   assert.match(html, new RegExp(`<h2>${envFixture.patch.predictedAdvisoriesAfter} avis restants`));
   assert.match(html, /2 corrections du bloc ne figurent pas dans le patch \(ch\.qos\.logback:logback-core, org\.apache\.tomcat\.embed:tomcat-embed-core\)/);
 });
+
+// ---- 2.3.1, contre-audit n° 2 : après init --open, le rapport de cette analyse, jamais un autre ----
+function launchApp({launch, remembered, scans}) {
+  const nodes = new Map();
+  const node = (id) => ({id, innerHTML: '', textContent: '', value: '', dataset: {}, files: [], classList: {add() {}, remove() {}, toggle() {}},
+    addEventListener() {}, querySelector() { return null; }, querySelectorAll() { return []; }, scrollIntoView() {}});
+  const requested = [];
+  const byId = new Map(scans.map(s => [s.id, s]));
+  const respond = (path) => {
+    requested.push(path);
+    if (path === '/api/v1/scans') return scans.map(({id, project, createdAt, status}) => ({id, project, createdAt, status}));
+    const m = path.match(/^\/api\/v1\/scans\/([^/]+)(\/compare)?$/);
+    if (m && m[2]) return {comparable: false};
+    if (m && byId.has(decodeURIComponent(m[1]))) return byId.get(decodeURIComponent(m[1]));
+    return {error: 'not found'};
+  };
+  const store = new Map(remembered ? [['legacyguard:selectedScanId', remembered]] : []);
+  const window = {LegacyGuardAuth: {getLaunchScan: () => launch, withAuth: (o) => o, can: () => true, expired() {}}};
+  const ctx = vm.createContext({console, Blob, Date, String, Map, Number, encodeURIComponent, decodeURIComponent, setTimeout: () => 0, clearTimeout() {}, window,
+    document: {getElementById: id => { if (!nodes.has(id)) nodes.set(id, node(id)); return nodes.get(id); }, addEventListener() {}, createElement: () => node('x')},
+    sessionStorage: {getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k)},
+    fetch: async (path) => { const body = respond(path); return {ok: !body.error, status: body.error ? 404 : 200, json: async () => body}; }});
+  vm.runInContext(fs.readFileSync(__dirname + '/decision.js', 'utf8') + '\n' + fs.readFileSync(__dirname + '/app.js', 'utf8'), ctx);
+  return {ctx, requested, panel: () => nodes.get('detail-panel').innerHTML, selectedId: () => vm.runInContext('selected?.id ?? null', ctx), store};
+}
+const launchReport = (id, project, createdAt) => ({...sampleReport(), id, project, createdAt});
+
+test('n° 2 — init --open : le rapport de cette analyse est sélectionné, même si une analyse plus récente ou mémorisée existe', async () => {
+  const B = launchReport('bbbbbbbb-0000-4000-8000-00000000000b', 'projet-b', '2026-12-20T10:00:00Z');
+  const A = launchReport('aaaaaaaa-0000-4000-8000-00000000000a', 'projet-a', '2026-12-20T11:00:00Z');
+  const app = launchApp({launch: B.id, remembered: A.id, scans: [A, B]});
+  await vm.runInContext('refresh()', app.ctx);
+  assert.equal(app.selectedId(), B.id);
+  assert.ok(!app.requested.includes(`/api/v1/scans/${A.id}`), 'le rapport A n’est jamais chargé');
+  // Later refreshes keep the person's own choice: the launch report is only the first selection.
+  await vm.runInContext(`openScan('${A.id}', false)`, app.ctx);
+  await vm.runInContext('refresh()', app.ctx);
+  assert.equal(app.selectedId(), A.id);
+});
+
+test('n° 2 — init --open : rapport introuvable, aucun autre rapport affiché à sa place', async () => {
+  const A = launchReport('aaaaaaaa-0000-4000-8000-00000000000a', 'projet-a', '2026-12-20T11:00:00Z');
+  const app = launchApp({launch: 'bbbbbbbb-0000-4000-8000-00000000000b', remembered: A.id, scans: [A]});
+  await vm.runInContext('refresh()', app.ctx);
+  assert.equal(app.selectedId(), null);
+  assert.match(app.panel(), /Le rapport de cette analyse est introuvable/);
+  assert.match(app.panel(), /aucun autre rapport n’est affiché à sa place/);
+  assert.ok(!app.requested.some(p => p.startsWith(`/api/v1/scans/${A.id}`)), 'pas de substitution par A');
+  assert.equal(app.store.has('legacyguard:selectedScanId'), false);
+});
+
+test('n° 2 — sans init --open, la sélection habituelle est inchangée (mémorisée, sinon la plus récente)', async () => {
+  const B = launchReport('bbbbbbbb-0000-4000-8000-00000000000b', 'projet-b', '2026-12-20T10:00:00Z');
+  const A = launchReport('aaaaaaaa-0000-4000-8000-00000000000a', 'projet-a', '2026-12-20T11:00:00Z');
+  let app = launchApp({launch: null, remembered: B.id, scans: [A, B]});
+  await vm.runInContext('refresh()', app.ctx);
+  assert.equal(app.selectedId(), B.id);
+  app = launchApp({launch: null, remembered: null, scans: [A, B]});
+  await vm.runInContext('refresh()', app.ctx);
+  assert.equal(app.selectedId(), A.id);
+});

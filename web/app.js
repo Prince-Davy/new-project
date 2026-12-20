@@ -718,10 +718,25 @@ async function showComparison(id) {
 function showEmptyDetail() {
   el('detail-panel').innerHTML = '<div class="panel-title"><div><span class="eyebrow dark">DÉTAIL DE L’ANALYSE</span><h3>Détail du rapport</h3></div></div><div class="detail-empty"><div class="empty-icon">⬡</div><h4>Aucun rapport sélectionné</h4><p>Choisissez une analyse pour afficher son état, ses recommandations et son inventaire.</p></div>';
 }
+// init --open: the report of that very run is shown first; if it is missing, nothing else is shown in its place.
+let launchPending = true;
+function launchScanId() {
+  return typeof window !== 'undefined' && window.LegacyGuardAuth?.getLaunchScan ? window.LegacyGuardAuth.getLaunchScan() : null;
+}
+function showLaunchMissing(id) {
+  el('detail-panel').innerHTML = `<div class="panel-title"><div><span class="eyebrow dark">DÉTAIL DE L’ANALYSE</span><h3>Rapport introuvable</h3></div></div><div class="detail-empty"><div class="empty-icon">⬡</div><h4>Le rapport de cette analyse est introuvable</h4><p>Le rapport produit par <code>init --open</code> (${escapeHtml(id)}) n’est pas dans la liste : aucun autre rapport n’est affiché à sa place. Relancez <code>init</code>, ou choisissez explicitement une analyse dans la liste.</p></div>`;
+}
 async function refresh() {
   try {
     scans = await request(api);
     renderSummary(); renderList();
+    const launch = launchPending ? launchScanId() : null;
+    launchPending = false;
+    if (launch && !selected) {
+      if (scans.some((s) => s.id === launch)) await openScan(launch, false);
+      else { rememberSelection(null); showLaunchMissing(launch); }
+      return;
+    }
     const id = selected?.id || rememberedSelection();
     const next = scans.find((s) => s.id === id) || scans[0];
     if (next) {

@@ -331,7 +331,8 @@ public final class ProjectInitTests {
                 ProjectInit.execute(maven, "compatible", false, s -> {});
                 throw new AssertionError("Maven run offline");
             } catch (IllegalStateException ex) {
-                ok(ex.getMessage().contains("Mode hors ligne impossible pour un projet Maven") && ex.getMessage().contains("--scan target/bom.json"), ex.getMessage());
+                ok(ex.getMessage().contains("Mode hors ligne impossible pour un projet Maven")
+                        && ex.getMessage().contains(Launch.command("--scan", maven.toAbsolutePath().normalize().resolve("target").resolve("bom.json").toString())), ex.getMessage());
             }
             ok(!Files.exists(maven.resolve("ran")), "nothing launched: the Maven wrapper cannot download anything");
             ok(ProjectInit.diagnose("[ERROR] Failed to execute goal org.cyclonedx:cyclonedx-maven-plugin:2.9.3:makeAggregateBom (default-cli) on project mw: Goal requires online mode for execution but Maven is currently offline.",
@@ -373,8 +374,27 @@ public final class ProjectInitTests {
                 int partialCode = ProjectInit.execute(project, "compatible", true, true, open, s -> {}, (sbom, live) -> incomplete);
                 ok(partialCode == 3, "--open=" + open + ": incomplete analysis keeps exit code 3, got " + partialCode);
             }
-            ok(!ProjectInit.OFFLINE_MAVEN.contains("legacyguard.jar") && ProjectInit.OFFLINE_MAVEN.contains(Launch.command("--scan", "target/bom.json")),
-                    "Maven offline message gives the real command: " + ProjectInit.OFFLINE_MAVEN);
+            // The report saved by this run is the one --open shows; when saving fails there is no id, and nothing is shown.
+            var saved = ProjectInit.run(project, "compatible", true, true, true, s -> {}, (sbom, live) -> OverrideSnippetsTests.sample());
+            ok(saved.code() == 0 && saved.scanId() != null && Files.isRegularFile(AppInfo.dataDir().resolve(saved.scanId() + ".json")),
+                    "saved report id " + saved);
+            Path data = AppInfo.dataDir();
+            Path moved = data.resolveSibling(data.getFileName() + ".moved");
+            Files.move(data, moved);
+            Files.writeString(data, "not a folder");
+            try {
+                List<String> said = new ArrayList<>();
+                var failed = ProjectInit.run(project, "compatible", true, true, true, said::add, (sbom, live) -> OverrideSnippetsTests.sample());
+                ok(failed.scanId() == null && String.join("\n", said).contains("analyse non enregistrée"), "save failure: no id " + failed);
+            } finally {
+                Files.delete(data);
+                Files.move(moved, data);
+            }
+            Files.deleteIfExists(project.resolve("legacyguard.patch"));
+            // Maven offline: the fallback command names the requested project's own SBOM, by absolute path.
+            Path spaced = project.resolve("projet maven");
+            ok(ProjectInit.offlineMaven(spaced).contains(Launch.command("--scan", spaced.toAbsolutePath().normalize().resolve("target").resolve("bom.json").toString()))
+                    && !ProjectInit.offlineMaven(spaced).contains("--scan target/bom.json"), ProjectInit.offlineMaven(spaced));
         } finally {
             delete(project);
         }
