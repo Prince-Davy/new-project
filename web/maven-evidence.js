@@ -201,8 +201,11 @@
         <button type="button" class="maven-import-button">Importer le diagnostic Maven</button>
         <div class="maven-import-status" role="status" aria-live="polite"></div>
         <div class="maven-result"></div>`;
+      // Inside the advanced section of the 2.3 report, otherwise just before the export buttons.
+      const advanced=body.querySelector('.advanced-report > div');
       const actions=body.querySelector('.report-actions');
-      if(actions) body.insertBefore(section,actions);
+      if(advanced) advanced.append(section);
+      else if(actions) body.insertBefore(section,actions);
       else body.append(section);
     }
     const action=section.querySelector('.maven-import-button');

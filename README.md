@@ -66,6 +66,17 @@ Le jar (≈ 350 Ko, aucune dépendance) contient l'application, l'interface web 
 
 Publier une version : `git tag vX.Y.Z && git push origin vX.Y.Z`. Le workflow **Publication** relance les tests (dont `tests/jar-smoke.sh`, qui lance le jar seul depuis un dossier vide), construit le jar avec `./package.sh`, vérifie son empreinte et sa version, puis crée la Release GitHub avec les notes générées.
 
+## Rapport 2.3 : la décision d'abord
+
+En haut de chaque rapport, l'interface répond à « que faire en premier ? », à partir des seules données de l'analyse et, dès que le dossier du projet est importé, du patch réellement produit (aucun chiffre écrit en dur) :
+
+- **Estimation** : avis restants après le patch compatible et étendu, sur le total d'avis distincts ; « estimation ajustée » quand une correction n'a pas pu être placée dans les fichiers, avec la liste.
+- **Actions à examiner** : regroupées par ce qui change ensemble (une propriété Spring Boot et toutes les dépendances qu'elle gouverne, le parent, ou une dépendance), avec versions actuelle et cible, type de montée (corrective, mineure, majeure), et, après import du projet, les fichiers et l'endroit modifié dans chacun.
+- **Classement calculé** : exploitation observée (CISA KEV), puis gravité CVSS maximale, score EPSS maximal, nombre d'avis corrigés ; valeurs inconnues après les connues ; à égalité, plus de fichiers, puis le parent, puis l'ordre alphabétique. Les cinq premières actions sont affichées, les autres repliées.
+- **États** : projet à corriger, estimation ajustée, projet sans faille (N/N vérifiées), analyse incomplète (jamais présentée comme une validation), hors ligne (nombre d'avis inconnu), projet importé différent de l'analyse (téléchargement désactivé), avis sans correctif automatique.
+
+L'import du dossier du projet et la pull request GitHub sont sous « Examiner le patch ». Tous les écrans précédents (indicateurs, avis détaillés, correctifs à copier, graphe, preuves Maven) restent disponibles dans « Avancé », et les exports en bas du rapport.
+
 ## Priorité CISA KEV dans les analyses OSV (pilote)
 
 Lorsqu'une recherche OSV en ligne retourne une CVE (comme identifiant ou alias d'un avis GHSA), LegacyGuard peut la rapprocher du **catalogue CISA Known Exploited Vulnerabilities**. Le flux JSON CISA public est téléchargé sans transmettre de SBOM, de code ni de nom de dépendance ; le fichier est mis en cache sur ce poste pendant **24 heures** dans `data/kev-catalog-cache.json` (ou à côté du répertoire défini par `LEGACYGUARD_DATA_DIR`). Les CVE listées sont distinguées en tête du rapport et dans le CSV.
