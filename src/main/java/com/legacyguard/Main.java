@@ -171,8 +171,8 @@ public final class Main {
 
     static void run(String[] args) throws Exception {
         // JSON and messages are always UTF-8, whatever the terminal or CI locale (no "vuln?rabilit?s").
-        System.setOut(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true, outputCharset()));
-        System.setErr(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.err), true, outputCharset()));
+        System.setOut(ConsoleText.stream(new java.io.FileOutputStream(java.io.FileDescriptor.out), outputCharset()));
+        System.setErr(ConsoleText.stream(new java.io.FileOutputStream(java.io.FileDescriptor.err), outputCharset()));
         if (args.length > 0 && "--version".equals(args[0])) {
             System.out.println("LegacyGuard " + AppInfo.version());
             return;
