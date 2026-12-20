@@ -1,0 +1,249 @@
+{
+ "_comment": "Produit par le moteur (ProjectPatcher.patch) sur OverrideSnippetsTests.sample() et un pom.xml dont logback.version et tomcat.version valent ${env.…} (non modifiables). Vérifié par ProjectPatcherTests.engineFixtures() ; utilisé par web/decision.test.cjs.",
+ "pom": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-parent</artifactId><version>2.5.0</version></parent><groupId>g</groupId><artifactId>overrides</artifactId><version>1</version><properties><logback.version>${env.LB_VERSION}</logback.version><tomcat.version>${env.TOMCAT_VERSION}</tomcat.version></properties><dependencies><dependency><groupId>com.google.guava</groupId><artifactId>guava</artifactId><version>29.0-jre</version></dependency></dependencies></project>",
+ "overrides": {
+  "available": true,
+  "springBootParent": "2.7.18",
+  "compatible": {
+   "hasContent": true,
+   "mode": "COMPATIBLE_WITH_CURRENT_STACK",
+   "bootProperties": {
+    "logback.version": "1.2.13",
+    "tomcat.version": "9.0.125"
+   },
+   "entries": [
+    {
+     "coordinate": "ch.qos.logback:logback-core",
+     "from": "1.2.3",
+     "to": "1.2.13",
+     "change": "PATCH",
+     "remainingAdvisories": [
+      "GHSA-l2"
+     ],
+     "publishedOnMavenCentral": true,
+     "familySibling": false,
+     "explicitVersionInDependencies": false,
+     "checkedOnOsv": false,
+     "bootProperty": "logback.version"
+    },
+    {
+     "coordinate": "org.apache.tomcat.embed:tomcat-embed-core",
+     "from": "9.0.46",
+     "to": "9.0.125",
+     "change": "PATCH",
+     "remainingAdvisories": [],
+     "publishedOnMavenCentral": true,
+     "familySibling": false,
+     "explicitVersionInDependencies": false,
+     "checkedOnOsv": false,
+     "bootProperty": "tomcat.version"
+    },
+    {
+     "coordinate": "org.apache.tomcat.embed:tomcat-embed-el",
+     "from": "9.0.46",
+     "to": "9.0.125",
+     "change": "PATCH",
+     "remainingAdvisories": [],
+     "publishedOnMavenCentral": true,
+     "familySibling": true,
+     "explicitVersionInDependencies": false,
+     "checkedOnOsv": false,
+     "bootProperty": ""
+    }
+   ],
+   "beyondThisBlock": [
+    {
+     "family": "ch.qos.logback 1.2.3",
+     "modules": [
+      "ch.qos.logback:logback-core"
+     ],
+     "fullTarget": "1.5.19",
+     "note": "1 avis resteraient ouverts avec 1.2.13 ; correction complète : logback 1.3+ exige SLF4J 2 et Java 11 (incompatible avec Spring Boot 2.x)."
+    },
+    {
+     "family": "com.fasterxml.jackson.core 2.12.3",
+     "modules": [
+      "com.fasterxml.jackson.core:jackson-databind"
+     ],
+     "fullTarget": "2.15.0",
+     "note": "Aucune version compatible ne réduit les avis connus : au-delà de la ligne 2.13.x gérée par Spring Boot 2.7.18."
+    },
+    {
+     "family": "com.google.guava 29.0-jre",
+     "modules": [
+      "com.google.guava:guava"
+     ],
+     "fullTarget": "32.0.0-jre",
+     "note": "Aucune version compatible ne réduit les avis connus : montée de version majeure nécessaire."
+    },
+    {
+     "family": "org.springframework.boot 2.5.0",
+     "modules": [
+      "org.springframework.boot:spring-boot"
+     ],
+     "fullTarget": "2.5.15",
+     "note": "Modules Spring Boot : couverts par la montée du parent vers 2.7.18."
+    }
+   ],
+   "maven": "<!-- LegacyGuard : correctifs compatibles avec la pile actuelle (analyse 55555555) -->\n<!-- 1. Monter Spring Boot dans la même version majeure : -->\n<parent>\n  <groupId>org.springframework.boot</groupId>\n  <artifactId>spring-boot-starter-parent</artifactId>\n  <version>2.7.18</version>\n</parent>\n<!-- (ou la version de spring-boot-dependencies si vous l'importez en BOM) -->\n\n<!-- 2. Surcharges : -->\n<!-- Les entrées déclarées ici priment sur le parent et les BOM importés. -->\n<dependencyManagement>\n  <dependencies>\n    <!-- ch.qos.logback:logback-core 1.2.3 → 1.2.13 (PATCH, 1 avis connu(s) restant(s)) -->\n    <dependency>\n      <groupId>ch.qos.logback</groupId>\n      <artifactId>logback-core</artifactId>\n      <version>1.2.13</version>\n    </dependency>\n    <!-- org.apache.tomcat.embed:tomcat-embed-core 9.0.46 → 9.0.125 (PATCH, 0 avis connu(s) restant(s)) -->\n    <dependency>\n      <groupId>org.apache.tomcat.embed</groupId>\n      <artifactId>tomcat-embed-core</artifactId>\n      <version>9.0.125</version>\n    </dependency>\n    <!-- org.apache.tomcat.embed:tomcat-embed-el 9.0.46 → 9.0.125 (PATCH, module de la même famille) -->\n    <dependency>\n      <groupId>org.apache.tomcat.embed</groupId>\n      <artifactId>tomcat-embed-el</artifactId>\n      <version>9.0.125</version>\n    </dependency>\n  </dependencies>\n</dependencyManagement>\n",
+   "mavenProperties": "<!-- Alternative si le projet hérite de spring-boot-starter-parent : surcharger les propriétés -->\n<properties>\n  <logback.version>1.2.13</logback.version>\n  <tomcat.version>9.0.125</tomcat.version>\n</properties>\n",
+   "gradle": "// LegacyGuard : correctifs compatibles avec la pile actuelle\n// 1. Monter le plugin Spring Boot dans la même version majeure :\n//    id 'org.springframework.boot' version '2.7.18'\n// 2. Surcharges :\n// Avec le plugin io.spring.dependency-management (projets Spring Boot) :\ndependencyManagement {\n    dependencies {\n        dependency 'ch.qos.logback:logback-core:1.2.13' // ch.qos.logback:logback-core 1.2.3 → 1.2.13 (PATCH, 1 avis connu(s) restant(s))\n        dependency 'org.apache.tomcat.embed:tomcat-embed-core:9.0.125' // org.apache.tomcat.embed:tomcat-embed-core 9.0.46 → 9.0.125 (PATCH, 0 avis connu(s) restant(s))\n        dependency 'org.apache.tomcat.embed:tomcat-embed-el:9.0.125' // org.apache.tomcat.embed:tomcat-embed-el 9.0.46 → 9.0.125 (PATCH, module de la même famille)\n    }\n}\n\n// Sans ce plugin (contraintes Gradle) :\ndependencies {\n    constraints {\n        implementation('ch.qos.logback:logback-core:1.2.13') { because 'LegacyGuard : correctif de sécurité' }\n        implementation('org.apache.tomcat.embed:tomcat-embed-core:9.0.125') { because 'LegacyGuard : correctif de sécurité' }\n        implementation('org.apache.tomcat.embed:tomcat-embed-el:9.0.125') { because 'LegacyGuard : correctif de sécurité' }\n    }\n}\n",
+   "gradleProperties": "// Alternative avec le plugin Spring Boot : surcharger les propriétés du BOM\next['logback.version'] = '1.2.13'\next['tomcat.version'] = '9.0.125'\n",
+   "remainingAfterOverrides": 1,
+   "predictedAdvisoriesAfter": 3,
+   "predictedAdvisoryIds": [
+    "GHSA-l2",
+    "GHSA-g1",
+    "GHSA-j1"
+   ],
+   "incoming": [],
+   "shifted": [],
+   "incomingChecked": false,
+   "incomingComplete": false,
+   "notice": "Bloc compatible avec la pile actuelle : pas de montée majeure, lignes gérées par Spring Boot 2.7.18 conservées, seuils incompatibles connus non franchis. Compiler, tester et relancer l'analyse."
+  },
+  "extended": {
+   "hasContent": true,
+   "mode": "EXTENDED_TO_TEST",
+   "bootProperties": {
+    "jackson-bom.version": "2.15.0",
+    "logback.version": "1.2.13",
+    "tomcat.version": "9.0.125"
+   },
+   "entries": [
+    {
+     "coordinate": "ch.qos.logback:logback-core",
+     "from": "1.2.3",
+     "to": "1.2.13",
+     "change": "PATCH",
+     "remainingAdvisories": [
+      "GHSA-l2"
+     ],
+     "publishedOnMavenCentral": true,
+     "familySibling": false,
+     "explicitVersionInDependencies": false,
+     "checkedOnOsv": false,
+     "bootProperty": "logback.version"
+    },
+    {
+     "coordinate": "com.fasterxml.jackson.core:jackson-databind",
+     "from": "2.12.3",
+     "to": "2.15.0",
+     "change": "MINOR",
+     "remainingAdvisories": [],
+     "publishedOnMavenCentral": true,
+     "familySibling": false,
+     "explicitVersionInDependencies": false,
+     "checkedOnOsv": false,
+     "bootProperty": "jackson-bom.version"
+    },
+    {
+     "coordinate": "org.apache.tomcat.embed:tomcat-embed-core",
+     "from": "9.0.46",
+     "to": "9.0.125",
+     "change": "PATCH",
+     "remainingAdvisories": [],
+     "publishedOnMavenCentral": true,
+     "familySibling": false,
+     "explicitVersionInDependencies": false,
+     "checkedOnOsv": false,
+     "bootProperty": "tomcat.version"
+    },
+    {
+     "coordinate": "org.apache.tomcat.embed:tomcat-embed-el",
+     "from": "9.0.46",
+     "to": "9.0.125",
+     "change": "PATCH",
+     "remainingAdvisories": [],
+     "publishedOnMavenCentral": true,
+     "familySibling": true,
+     "explicitVersionInDependencies": false,
+     "checkedOnOsv": false,
+     "bootProperty": ""
+    }
+   ],
+   "beyondThisBlock": [
+    {
+     "family": "ch.qos.logback 1.2.3",
+     "modules": [
+      "ch.qos.logback:logback-core"
+     ],
+     "fullTarget": "1.5.19",
+     "note": "1 avis resteraient ouverts avec 1.2.13 ; correction complète : logback 1.3+ exige SLF4J 2 et Java 11 (incompatible avec Spring Boot 2.x)."
+    },
+    {
+     "family": "com.google.guava 29.0-jre",
+     "modules": [
+      "com.google.guava:guava"
+     ],
+     "fullTarget": "32.0.0-jre",
+     "note": "Aucune version compatible ne réduit les avis connus : montée de version majeure nécessaire."
+    },
+    {
+     "family": "org.springframework.boot 2.5.0",
+     "modules": [
+      "org.springframework.boot:spring-boot"
+     ],
+     "fullTarget": "2.5.15",
+     "note": "Modules Spring Boot : couverts par la montée du parent vers 2.7.18."
+    }
+   ],
+   "maven": "<!-- LegacyGuard : bloc étendu, à tester (analyse 55555555) -->\n<!-- 1. Monter Spring Boot dans la même version majeure : -->\n<parent>\n  <groupId>org.springframework.boot</groupId>\n  <artifactId>spring-boot-starter-parent</artifactId>\n  <version>2.7.18</version>\n</parent>\n<!-- (ou la version de spring-boot-dependencies si vous l'importez en BOM) -->\n\n<!-- 2. Surcharges : -->\n<!-- Les entrées déclarées ici priment sur le parent et les BOM importés. -->\n<dependencyManagement>\n  <dependencies>\n    <!-- ch.qos.logback:logback-core 1.2.3 → 1.2.13 (PATCH, 1 avis connu(s) restant(s)) -->\n    <dependency>\n      <groupId>ch.qos.logback</groupId>\n      <artifactId>logback-core</artifactId>\n      <version>1.2.13</version>\n    </dependency>\n    <!-- com.fasterxml.jackson.core:jackson-databind 2.12.3 → 2.15.0 (MINOR, 0 avis connu(s) restant(s)) -->\n    <dependency>\n      <groupId>com.fasterxml.jackson.core</groupId>\n      <artifactId>jackson-databind</artifactId>\n      <version>2.15.0</version>\n    </dependency>\n    <!-- org.apache.tomcat.embed:tomcat-embed-core 9.0.46 → 9.0.125 (PATCH, 0 avis connu(s) restant(s)) -->\n    <dependency>\n      <groupId>org.apache.tomcat.embed</groupId>\n      <artifactId>tomcat-embed-core</artifactId>\n      <version>9.0.125</version>\n    </dependency>\n    <!-- org.apache.tomcat.embed:tomcat-embed-el 9.0.46 → 9.0.125 (PATCH, module de la même famille) -->\n    <dependency>\n      <groupId>org.apache.tomcat.embed</groupId>\n      <artifactId>tomcat-embed-el</artifactId>\n      <version>9.0.125</version>\n    </dependency>\n  </dependencies>\n</dependencyManagement>\n",
+   "mavenProperties": "<!-- Alternative si le projet hérite de spring-boot-starter-parent : surcharger les propriétés -->\n<properties>\n  <jackson-bom.version>2.15.0</jackson-bom.version>\n  <logback.version>1.2.13</logback.version>\n  <tomcat.version>9.0.125</tomcat.version>\n</properties>\n",
+   "gradle": "// LegacyGuard : bloc étendu, à tester\n// 1. Monter le plugin Spring Boot dans la même version majeure :\n//    id 'org.springframework.boot' version '2.7.18'\n// 2. Surcharges :\n// Avec le plugin io.spring.dependency-management (projets Spring Boot) :\ndependencyManagement {\n    dependencies {\n        dependency 'ch.qos.logback:logback-core:1.2.13' // ch.qos.logback:logback-core 1.2.3 → 1.2.13 (PATCH, 1 avis connu(s) restant(s))\n        dependency 'com.fasterxml.jackson.core:jackson-databind:2.15.0' // com.fasterxml.jackson.core:jackson-databind 2.12.3 → 2.15.0 (MINOR, 0 avis connu(s) restant(s))\n        dependency 'org.apache.tomcat.embed:tomcat-embed-core:9.0.125' // org.apache.tomcat.embed:tomcat-embed-core 9.0.46 → 9.0.125 (PATCH, 0 avis connu(s) restant(s))\n        dependency 'org.apache.tomcat.embed:tomcat-embed-el:9.0.125' // org.apache.tomcat.embed:tomcat-embed-el 9.0.46 → 9.0.125 (PATCH, module de la même famille)\n    }\n}\n\n// Sans ce plugin (contraintes Gradle) :\ndependencies {\n    constraints {\n        implementation('ch.qos.logback:logback-core:1.2.13') { because 'LegacyGuard : correctif de sécurité' }\n        implementation('com.fasterxml.jackson.core:jackson-databind:2.15.0') { because 'LegacyGuard : correctif de sécurité' }\n        implementation('org.apache.tomcat.embed:tomcat-embed-core:9.0.125') { because 'LegacyGuard : correctif de sécurité' }\n        implementation('org.apache.tomcat.embed:tomcat-embed-el:9.0.125') { because 'LegacyGuard : correctif de sécurité' }\n    }\n}\n",
+   "gradleProperties": "// Alternative avec le plugin Spring Boot : surcharger les propriétés du BOM\next['jackson-bom.version'] = '2.15.0'\next['logback.version'] = '1.2.13'\next['tomcat.version'] = '9.0.125'\n",
+   "remainingAfterOverrides": 1,
+   "predictedAdvisoriesAfter": 2,
+   "predictedAdvisoryIds": [
+    "GHSA-l2",
+    "GHSA-g1"
+   ],
+   "incoming": [],
+   "shifted": [],
+   "incomingChecked": false,
+   "incomingComplete": false,
+   "notice": "Bloc étendu, à tester : versions mineures au-delà des lignes gérées par Spring Boot (souvent compatibles, sans garantie). Pas de montée majeure ni de seuil incompatible connu ; compiler, tester et relancer l'analyse."
+  },
+  "distinctAdvisories": 6
+ },
+ "patch": {
+  "mode": "compatible",
+  "buildSystem": "maven",
+  "changes": [
+   {
+    "coordinate": "org.springframework.boot:spring-boot-starter-parent",
+    "from": "2.5.0",
+    "to": "2.7.18",
+    "how": "PARENT",
+    "where": "version du parent Spring Boot",
+    "file": "pom.xml"
+   },
+   {
+    "coordinate": "org.apache.tomcat.embed:tomcat-embed-el",
+    "from": "9.0.46",
+    "to": "9.0.125",
+    "how": "DEPENDENCY_MANAGEMENT_ADDED",
+    "where": "nouvelle entrée de <dependencyManagement>",
+    "file": "pom.xml"
+   }
+  ],
+  "notes": [
+   "2 correction(s) du bloc non placée(s) dans les fichiers fournis (ch.qos.logback:logback-core, org.apache.tomcat.embed:tomcat-embed-core) : leurs avis restent comptés dans l'estimation."
+  ],
+  "predictedAdvisoriesAfter": 5,
+  "distinctAdvisories": 6,
+  "projectMatch": true,
+  "estimateAdjusted": true,
+  "unplacedCorrections": [
+   "ch.qos.logback:logback-core",
+   "org.apache.tomcat.embed:tomcat-embed-core"
+  ],
+  "analysisComplete": true,
+  "files": [
+   {
+    "path": "pom.xml",
+    "changed": true
+   }
+  ]
+ }
+}

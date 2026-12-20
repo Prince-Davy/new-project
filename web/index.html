@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/styles.css">
   <script defer src="/access.js"></script>
   <script defer src="/locale-fr.js"></script>
-  <script defer src="/app.js"></script>
+  <script defer src="/decision.js"></script><script defer src="/app.js"></script>
   <script defer src="/maven-evidence.js"></script>
   <script defer src="/evidence-review.js"></script>
 </head>
@@ -40,7 +40,12 @@
         <div class="metric-card"><div class="metric-head"><span>Analyses OSV réalisées</span><span class="metric-symbol green">✓</span></div><div class="metric-number" id="m-checked">0</div><div class="metric-caption" id="m-scan-breakdown">0 complètes · 0 partielles</div></div>
       </section>
       <p class="metric-note">Les applications et composants utilisent le dernier rapport par projet. Les avis proviennent de l'<strong>historique des contrôles OSV complets ou partiels</strong> : les résultats partiels peuvent contenir des alertes valides mais restent incomplets. Aucun chiffre ne certifie que les failles sont encore présentes ou corrigées.</p>
-      <section class="panel evidence-review-panel" id="evidence-review-panel" aria-label="Vérification locale des preuves publiques">
+      <section class="content-grid">
+        <div class="panel scan-list"><div class="panel-title"><div><span class="eyebrow dark">VOS PROJETS</span><h3>Analyses récentes</h3></div><span class="panel-count" id="scan-count">0 rapports</span></div><div class="table-wrap"><table><thead><tr><th>Application</th><th>Dépendances</th><th>OSV</th><th>État</th><th>Date</th><th></th></tr></thead><tbody id="scans-body"><tr><td colspan="6"><div class="empty-table">Aucune analyse. Importez un SBOM ou chargez la démo.</div></td></tr></tbody></table></div></div>
+        <div class="panel detail-panel" id="detail-panel"><div class="panel-title"><div><span class="eyebrow dark">DÉTAIL DE L’ANALYSE</span><h3>Détail du rapport</h3></div></div><div class="detail-empty"><div class="empty-icon">⬡</div><h4>Aucun rapport sélectionné</h4><p>Choisissez une analyse pour afficher son état, ses recommandations et son inventaire.</p></div></div>
+      </section>
+      <details class="advanced-tools" id="advanced-tools"><summary>Avancé · vérifier une archive de preuves du pipeline (PetClinic, empreinte SHA-256)</summary>
+        <section class="panel evidence-review-panel" id="evidence-review-panel" aria-label="Vérification locale des preuves publiques">
         <div class="panel-title"><div><span class="eyebrow dark">VÉRIFICATION DES PREUVES</span><h3>Examiner les preuves du pipeline</h3></div><span class="panel-count">Lecture seule</span></div>
         <div class="evidence-review-body">
           <p>Importez une archive ZIP <code>petclinic-v09-audit-bundle</code> et son <strong>empreinte SHA-256 du manifeste obtenue indépendamment</strong> dans les logs de GitHub Actions. LegacyGuard vérifie les fichiers, les tests, les deux SBOM et les preuves Docker. <strong>Il ne lance aucun build.</strong></p>
@@ -55,10 +60,7 @@
           <p class="risk-caveat">Le résultat confirme une cohérence avec l'empreinte <em>saisie</em>, pas la provenance signée de GitHub ni une certification de sécurité. Projet PetClinic public épinglé uniquement. Ne téléversez aucune archive privée.</p>
         </div>
       </section>
-      <section class="content-grid">
-        <div class="panel scan-list"><div class="panel-title"><div><span class="eyebrow dark">VOS PROJETS</span><h3>Analyses récentes</h3></div><span class="panel-count" id="scan-count">0 rapports</span></div><div class="table-wrap"><table><thead><tr><th>Application</th><th>Dépendances</th><th>OSV</th><th>État</th><th>Date</th><th></th></tr></thead><tbody id="scans-body"><tr><td colspan="6"><div class="empty-table">Aucune analyse. Importez un SBOM ou chargez la démo.</div></td></tr></tbody></table></div></div>
-        <div class="panel detail-panel" id="detail-panel"><div class="panel-title"><div><span class="eyebrow dark">DÉTAIL DE L’ANALYSE</span><h3>Détail du rapport</h3></div></div><div class="detail-empty"><div class="empty-icon">⬡</div><h4>Aucun rapport sélectionné</h4><p>Choisissez une analyse pour afficher son état, ses recommandations et son inventaire.</p></div></div>
-      </section>
+      </details>
       <footer class="footnote"><span>© 2026 LegacyGuard · application locale</span><span>Un résultat sans alerte ne vaut pas certification de sécurité.</span></footer>
     </main>
   </div>

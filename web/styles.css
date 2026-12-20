@@ -228,3 +228,83 @@ tr.boot-highlight td{background:rgba(124,92,255,.12)}
 .pom-diff .diff-file{color:#e8c46c;font-weight:600}
 .github-pr{margin-top:14px;padding-top:10px;border-top:1px dashed #2f5d50}
 .github-pr summary{cursor:pointer;font-weight:600}
+
+/* LegacyGuard 2.3 · decision view (mockup v2.3), scoped to the report. */
+.content-grid{grid-template-columns:minmax(0,1fr)}
+.decision-view{margin:18px 0 6px}
+.decision-view .badge{display:inline-flex;align-items:center;gap:7px;padding:6px 12px;color:#83ebc7;background:#143332;border:1px solid #25514e;border-radius:20px;font-size:12px;font-weight:650}
+.decision-view .badge:before{content:"";width:7px;height:7px;background:currentColor;border-radius:50%}
+.decision-view .badge.amber{color:#ffd595;background:#3a2c20;border-color:#604d31}
+.decision-view h2{font-size:clamp(20px,2.6vw,28px);line-height:1.2;letter-spacing:-.03em;margin:10px 0}
+.decision-view h2 span{font-weight:490;color:#c5c6e0}
+.decision-view h3{font-size:18px;letter-spacing:-.02em;margin:0}
+.decision-view p{color:#bac7de;font-size:13px;line-height:1.6;margin:0}
+.decision-view .eyebrow{font-size:10px;letter-spacing:.12em;text-transform:uppercase;font-weight:750;color:#c6b5ff}
+.decision-view code{color:#c2b5ee;overflow-wrap:anywhere;font-size:12px}
+.decision-hero{display:grid;grid-template-columns:1.15fr 1fr;gap:6%;align-items:center;margin-top:14px;padding:clamp(18px,3vw,30px);border:1px solid #473b70;border-radius:16px;background:linear-gradient(110deg,#282442,#192038)}
+.decision-hero.clean{grid-template-columns:1fr 200px;background:linear-gradient(115deg,#182b36,#151f33);border-color:#295051}
+.decision-hero h2+p b{color:#8ce4c9}
+.decision-hero .note{font-size:12px;margin-top:10px}
+.decision-view .decision{display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px}
+.decision-view .good{color:#7ee6c4}
+.decision-view .numbers{display:grid;gap:6px}
+.decision-view .numbers span{display:flex;gap:10px;justify-content:space-between;font-size:13px;color:#c9cde6}
+.decision-view .numbers b{white-space:nowrap;color:#fff}
+.decision-view progress.bar{appearance:none;-webkit-appearance:none;width:100%;height:9px;border:0;background:#303753;border-radius:6px;overflow:hidden;margin-bottom:4px;color:#a88bff}
+.decision-view progress.bar::-webkit-progress-bar{background:#303753;border-radius:6px}
+.decision-view progress.bar::-webkit-progress-value{background:currentColor;border-radius:6px}
+.decision-view progress.bar::-moz-progress-bar{background:currentColor;border-radius:6px}
+.decision-view progress.before{color:#8494b8}.decision-view progress.compatible{color:#a88bff}.decision-view progress.extended{color:#71d4be}.decision-view progress.produced{color:#f7b76b}
+.decision-patch .pom-patch button,.decision-patch .gh-pr-run{border:0;border-radius:9px;padding:10px 14px;font-weight:650;font-size:12px;background:#c7b6ff;color:#18152c;margin:4px 6px 4px 0}
+.decision-patch .pom-patch button[data-mode=extended]{background:#2b364a;color:#dfe6f5}
+.decision-patch .pom-patch{border:0;padding:0}
+.decision-view .comparison{font-size:12px}
+.decision-view .circle{height:150px;width:150px;display:grid;place-content:center;text-align:center;margin:auto;border-radius:50%;border:9px solid #60d4b0;box-shadow:0 0 0 7px #253b47;background:#142534}
+.decision-view .circle strong{font-size:28px;letter-spacing:-1px;line-height:1.25;white-space:nowrap}
+.decision-view .circle small{display:block;color:#adbcd3;font-size:11px}
+.decision-view .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:14px 0}
+.decision-view article{border:1px solid #2b3850;border-radius:14px;background:#151e30;padding:18px}
+.decision-view article h3{margin:6px 0}
+.decision-view .sub{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:20px 0 8px}
+.decision-view .sub p{font-size:12px}
+.decision-view .notice{background:#292339;color:#dacbff;border-radius:9px;padding:11px 15px;font-size:13px;margin:10px 0}
+.decision-view .notice b{display:block}
+.decision-view .notice.warning{background:#392c23;border:1px solid #76513a;color:#ffdfb6}
+.decision-view .queue{padding:0;overflow:hidden}
+.decision-view details{border:1px solid #2b3850;border-radius:14px;background:#151e30;margin-top:10px;overflow:hidden}
+.decision-view details>summary{cursor:pointer;padding:14px 18px;list-style:none;font-weight:650;font-size:13px}
+.decision-view details>summary::-webkit-details-marker{display:none}
+.decision-view details>div{padding:0 18px 16px}
+.decision-view .action{margin:0;border-radius:0;border:0;border-bottom:1px solid #2b3850;background:transparent}
+.decision-view .action:last-child{border-bottom:0}
+.decision-view .action summary{display:grid;grid-template-columns:30px minmax(0,1.3fr) minmax(0,.84fr) minmax(0,1fr);padding:15px 17px;gap:13px;line-height:1.4;align-items:center}
+.decision-view .action small{display:block;font-weight:400;margin:4px 0 0;overflow-wrap:anywhere;color:#adbcd3;font-size:12px}
+.decision-view .rank{font-size:13px;display:grid;place-items:center;width:28px;height:30px;border-radius:8px;background:#302a4e;color:#cebeff}
+.decision-view .group>b{display:block;font-size:15px}
+.decision-view .versions{font-variant-numeric:tabular-nums;font-weight:550;overflow-wrap:anywhere}
+.decision-view .versions span{color:#adbcd3}
+.decision-view .versions b{color:#86e5c4}
+.decision-view .files{display:grid;gap:3px;min-width:0}
+.decision-view .files b{font-size:12px;font-weight:600;color:#c7d1e4}
+.decision-view .kev{display:inline-block;background:#482836;color:#ffb6bd;font-size:11px;border-radius:6px;padding:3px 7px;margin:5px 0 0}
+.decision-view .explain{margin:0 14px 14px;padding:13px 18px;border-radius:10px;background:#101727;overflow-wrap:anywhere}
+.decision-view .explain>div{display:flex;align-items:baseline;gap:6px 18px;flex-wrap:wrap;font-size:12px}
+.decision-view .explain p{font-size:11px;margin-top:6px}
+.decision-view .more>div{padding:0}
+.decision-view .more[open]>summary{border-bottom:1px solid #2b3850}
+.decision-view .banner{border-radius:14px;border:1px solid #4d5169;padding:22px;background:#192438;margin-top:12px}
+.decision-view .banner p{max-width:680px}
+.decision-view .banner button{margin-top:16px;font:600 13px system-ui;padding:10px 14px;border-radius:9px;border:0;background:#2b364a;color:#b1bbce;cursor:not-allowed}
+.decision-patch,.advanced-report{border:1px solid #2b3850;border-radius:14px;background:#141c2c;margin-top:14px}
+.decision-patch>summary,.advanced-report>summary{cursor:pointer;padding:14px 18px;font-weight:700;font-size:13px;color:#dfe6f5}
+.decision-patch>div,.advanced-report>div{padding:0 18px 18px}
+@media(max-width:850px){.decision-hero,.decision-hero.clean{grid-template-columns:1fr;gap:18px}.decision-view .action summary{grid-template-columns:26px minmax(0,1fr) minmax(0,1fr);gap:9px}.decision-view .group{grid-column:2/4}.decision-view .versions{grid-column:2}.decision-view .files{grid-column:3}.decision-view .pair{grid-template-columns:1fr}}
+@media(max-width:530px){.decision-view .action summary{grid-template-columns:24px 1fr}.decision-view .group,.decision-view .versions,.decision-view .files{grid-column:2}.decision-view .circle{border:0;box-shadow:none;background:none;width:100%;height:auto;border-radius:0;text-align:left;display:flex;justify-content:space-between;align-items:center;padding-top:10px}}
+@media print{.decision-patch,.report-actions{display:none}.decision-hero,.decision-view article,.decision-view details,.decision-view .banner,.decision-view .explain{background:#fff;color:#161c28}}
+
+/* 2.3: tools kept out of the main path, folded by default (pipeline evidence, import for a partial analysis). */
+.advanced-tools{margin-top:19px;border:1px solid #263147;background:#131b2b;border-radius:13px}
+.advanced-tools>summary{cursor:pointer;padding:16px 22px;font-size:12px;font-weight:750;color:#b8c5db}
+.advanced-tools>.evidence-review-panel{margin-top:0;border:0;border-top:1px solid #263147;border-radius:0 0 13px 13px}
+.partial-import{border:1px solid #6b5432;background:#2a2620;border-radius:10px;padding:12px 14px;margin:14px 0}
+.partial-import>summary{cursor:pointer;font-weight:750;font-size:12px}

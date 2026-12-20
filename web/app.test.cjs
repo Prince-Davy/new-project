@@ -4,7 +4,8 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const {test} = require('node:test');
 
-const source = fs.readFileSync(__dirname + '/app.js', 'utf8');
+// decision.js is loaded before app.js, as in index.html.
+const source = fs.readFileSync(__dirname + '/decision.js', 'utf8') + '\n' + fs.readFileSync(__dirname + '/app.js', 'utf8');
 const vulnerabilities = Array.from({length: 23}, (_, index) => ({
   id: `GHSA-demo-${String(index).padStart(4, '0')}`,
   component: index < 19 ? 'org.apache.logging.log4j:log4j-core' : 'com.fasterxml.jackson.core:jackson-databind',

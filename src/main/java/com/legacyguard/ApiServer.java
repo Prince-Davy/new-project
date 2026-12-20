@@ -308,6 +308,7 @@ public final class ApiServer implements AutoCloseable {
             String resource = switch (path) {
                 case "/", "/index.html" -> "web/index.html";
                 case "/app.js" -> "web/app.js";
+                case "/decision.js" -> "web/decision.js";
                 case "/maven-evidence.js" -> "web/maven-evidence.js";
                 case "/evidence-review.js" -> "web/evidence-review.js";
                 case "/access.js" -> "web/access.js";
