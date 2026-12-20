@@ -859,6 +859,26 @@ public final class Tests {
             ok(listed.get(499).createdAt().equals(java.time.Instant.parse("2020-01-01T00:00:00Z").plusSeconds(2).toString()), "the two oldest reports are the ones left out");
             ok(ScanStore.createdAt(dir.resolve(newest.get("id") + ".json")).equals(java.time.Instant.parse("2026-12-20T00:00:00.5Z")), "date read from the report");
         });
+        test("Windows console (CP850, CP1252): typographic characters written as plain ASCII, accents kept, never « ? »", () -> {
+            String line = "LegacyGuard 2.2.0 — projet Gradle : C:\\démo\n[1/3] SBOM… 1.2 → 1.3 « l’analyse » ✓";
+            for (String name : java.util.List.of("IBM850", "windows-1252")) {
+                var cs = java.nio.charset.Charset.forName(name);
+                String fitted = ConsoleText.fit(line, cs.newEncoder());
+                ok(!fitted.contains("?") && cs.newEncoder().canEncode(fitted), name + " : " + fitted);
+                ok(fitted.contains("démo") && fitted.contains("1.2 -> 1.3"), name + " : " + fitted);
+                if (name.equals("IBM850"))   // PowerShell's usual code page: no em dash, no ellipsis (windows-1252 has both)
+                    ok(fitted.contains("2.2.0 - projet") && fitted.contains("SBOM..."), name + " : " + fitted);
+                var bytes = new java.io.ByteArrayOutputStream();
+                var ps = ConsoleText.stream(bytes, cs);
+                ps.println(line);
+                ps.print((Object) "x → y");
+                ps.printf("%s…%n", "z");
+                String back = bytes.toString(cs);
+                ok(!back.contains("?") && back.contains("x -> y") && back.contains(name.equals("IBM850") ? "z..." : "z…"), name + " stream : " + back);
+            }
+            ok(ConsoleText.fit(line, java.nio.charset.StandardCharsets.UTF_8.newEncoder()).equals(line), "UTF-8 untouched");
+            ok(ConsoleText.fit("漢", java.nio.charset.Charset.forName("IBM850").newEncoder()).equals("?"), "no equivalent: « ? » only then");
+        });
         test("Graph storage round-trip preserves relationships; legacy reports remain readable", () -> {
             var sbom = Files.readString(Path.of("samples/graph-demo-sbom.json"), StandardCharsets.UTF_8);
             Scan scan = engine.scan(sbom, false);
