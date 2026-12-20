@@ -2,7 +2,9 @@
 # The released jar must work alone, from an empty folder: version, offline scan, web interface and demo SBOM
 # served from inside the jar, data written under the user's home (~/.legacyguard), never next to the jar.
 set -euo pipefail
+[[ -n "${SMOKE_TRACE:-}" ]] && set -x
 cd "$(dirname "$0")/.."
+REPO="$(pwd)"
 JAR="$(pwd)/$(bash ./package.sh 0.0.0-smoke | tail -1)"
 WORK="$(mktemp -d)"; HOMEDIR="$WORK/home"; mkdir -p "$HOMEDIR" "$WORK/run"
 cleanup() { [[ -n "${PID:-}" ]] && kill "$PID" 2>/dev/null || true; rm -rf "$WORK"; }
@@ -19,13 +21,46 @@ set +e; missing="$("${J[@]}" --scan build/reports/bom.json --online 2>&1)"; code
 [[ $code == 1 && "$missing" == *"fichier ou dossier introuvable"* && "$missing" == *"cyclonedxBom"* && "$missing" != *"Exception in thread"* ]] \
   || { echo "JAR: missing SBOM error ($code): $missing"; exit 1; }
 "${J[@]}" --server 0 > "$WORK/server.log" 2>&1 & PID=$!
-for _ in $(seq 1 50); do grep -q "running on" "$WORK/server.log" 2>/dev/null && break; sleep 0.2; done
-PORT="$(grep -o 'running on http://127.0.0.1:[0-9]*' "$WORK/server.log" | grep -o '[0-9]*$')"
+for _ in $(seq 1 50); do grep -q "démarré : " "$WORK/server.log" 2>/dev/null && break; sleep 0.2; done
+PORT="$(grep -o 'démarré : http://127.0.0.1:[0-9]*' "$WORK/server.log" | grep -o '[0-9]*$')"
 [[ -n "$PORT" ]] || { echo "JAR: server did not start"; cat "$WORK/server.log"; exit 1; }
 for path in / /app.js /decision.js /styles.css /access.js /locale-fr.js /sample; do
   code="$(curl -s -o "$WORK/body" -w '%{http_code}' --noproxy 127.0.0.1 "http://127.0.0.1:$PORT$path")"
   [[ "$code" == 200 && -s "$WORK/body" ]] || { echo "JAR: $path -> $code"; exit 1; }
 done
-grep -q "Data: $HOMEDIR/.legacyguard/scans" "$WORK/server.log" || { echo "JAR: data directory"; cat "$WORK/server.log"; exit 1; }
+grep -q "Données : $HOMEDIR/.legacyguard/scans" "$WORK/server.log" || { echo "JAR: data directory"; cat "$WORK/server.log"; exit 1; }
+grep -q "LegacyGuard 0.0.0-smoke : codes d'accès local" "$WORK/server.log" && ! grep -q "V1\.2" "$WORK/server.log" \
+  || { echo "JAR: version in the access codes banner"; cat "$WORK/server.log"; exit 1; }
+# A busy port is one readable sentence with a free port to use instead, exit code 1, no stack trace.
+set +e; busy="$("${J[@]}" --server "$PORT" 2>&1)"; code=$?; set -e
+[[ $code == 1 && "$busy" == *"le port $PORT n'est pas disponible sur 127.0.0.1"* && "$busy" == *"Port libre proposé"* \
+   && "$busy" == *"--server 0"* && "$busy" != *"Exception"* ]] || { echo "JAR: busy port ($code): $busy"; exit 1; }
+kill "$PID"; wait "$PID" 2>/dev/null || true; PID=""
+
+# The commands printed name the real jar, quoted, even in a folder with spaces.
+mkdir -p "$WORK/Mes outils" && cp "$JAR" "$WORK/Mes outils/legacyguard.jar"
+S=(java -Duser.home="$HOMEDIR" -jar "$WORK/Mes outils/legacyguard.jar")
+"${S[@]}" --help | grep -qF "java -jar \"$WORK/Mes outils/legacyguard.jar\" --server 0" || { echo "JAR: --help command with spaces"; "${S[@]}" --help; exit 1; }
+mkdir -p "$WORK/maven proj" && printf '<project><modelVersion>4.0.0</modelVersion><groupId>g</groupId><artifactId>a</artifactId><version>1</version></project>\n' > "$WORK/maven proj/pom.xml"
+set +e; offline="$("${S[@]}" init "$WORK/maven proj" --offline 2>&1)"; code=$?; set -e
+[[ $code == 1 && "$offline" == *"java -jar \"$WORK/Mes outils/legacyguard.jar\" --scan target/bom.json"* ]] \
+  || { echo "JAR: init offline Maven command ($code): $offline"; exit 1; }
+
+# init --open: analyses (offline here, Gradle stub), then serves the report on a free 127.0.0.1 port, no browser in CI.
+mkdir -p "$WORK/gradle proj" && cd "$WORK/gradle proj"
+printf "rootProject.name = 'demo'\n" > settings.gradle
+printf "plugins { id 'java' }\n" > build.gradle
+# Each run writes a new SBOM (a new run marker), as a real build does.
+printf '#!/bin/sh\nmkdir -p build/reports/cyclonedx\nprintf '"'"'{"smokeRun":"%%s",'"'"' "$$" > build/reports/cyclonedx/bom.json\ntail -c +2 "%s" >> build/reports/cyclonedx/bom.json\n' "$REPO/samples/demo-sbom.json" > gradlew && chmod +x gradlew
+LEGACYGUARD_NO_BROWSER=1 "${S[@]}" init --offline --open > "$WORK/open.log" 2>&1 & PID=$!
+for _ in $(seq 1 100); do grep -q "dans votre navigateur" "$WORK/open.log" 2>/dev/null && break; sleep 0.2; done
+OPORT="$(grep -o 'démarré : http://127.0.0.1:[0-9]*' "$WORK/open.log" | grep -o '[0-9]*$')"
+[[ -n "$OPORT" ]] && grep -qF "Ouvrez http://127.0.0.1:$OPORT/ dans votre navigateur" "$WORK/open.log" \
+  && grep -q "L'interface web s'ouvre à la fin de l'analyse." "$WORK/open.log" || { echo "JAR: init --open"; cat "$WORK/open.log"; exit 1; }
+code="$(curl -s -o /dev/null -w '%{http_code}' --noproxy 127.0.0.1 "http://127.0.0.1:$OPORT/api/v1/health")"
+[[ "$code" == 200 ]] || { echo "JAR: init --open server -> $code"; exit 1; }
+grep -Eq "127\.0\.0\.1:$OPORT/[?#]" "$WORK/open.log" && { echo "JAR: parameters in the address"; exit 1; }
+kill "$PID"; wait "$PID" 2>/dev/null || true; PID=""
+cd "$WORK/run"
 [[ -z "$(ls -A "$WORK/run")" ]] || { echo "JAR: files written next to the jar: $(ls -A "$WORK/run")"; exit 1; }
-echo "PASS: released jar (version, offline scan, embedded web interface and demo, data under ~/.legacyguard)"
+echo "PASS: released jar (version, offline scan, embedded web interface and demo, data under ~/.legacyguard, busy port, paths with spaces, init --open)"

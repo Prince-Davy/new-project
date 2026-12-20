@@ -183,22 +183,19 @@ public final class Main {
             int modeAt = list.indexOf("--mode");
             String mode = modeAt >= 0 && modeAt + 1 < args.length ? args[modeAt + 1] : "compatible";
             if (!List.of("compatible", "extended").contains(mode)) throw new IllegalArgumentException("--mode : compatible ou extended");
-            int code = ProjectInit.execute(Path.of(dir), mode, !list.contains("--offline"), list.contains("--force"), System.out::println);
+            boolean open = list.contains("--open");
+            int code = ProjectInit.execute(Path.of(dir), mode, !list.contains("--offline"), list.contains("--force"), open,
+                    System.out::println);
+            // --open: the report exists (complete, or incomplete with exit code 3), so the interface is opened on it.
+            if (open && (code == 0 || code == 3)) {
+                serveAfterInit(code, System.out::println, Launch::openBrowser);
+                Thread.currentThread().join();
+            }
             if (code != 0) System.exit(code);
             return;
         }
         if (args.length > 0 && "--help".equals(args[0])) {
-            System.out.println("Usage: java -jar legacyguard.jar init [PROJECT_DIR] [--mode compatible|extended] [--offline] [--force]");
-            System.out.println("  init : generates the CycloneDX SBOM of a Maven or Gradle project (no project file edited), analyses it"
-                    + " online, saves it for the web interface and writes PROJECT_DIR/legacyguard.patch.");
-            System.out.println("Usage: java ... com.legacyguard.Main [--server PORT] | --scan SBOM|PROJECT_DIR [--online]"
-                    + " [--patch-pom pom.xml|PROJECT_DIR [--mode compatible|extended] [--out FILE]]");
-            System.out.println("  --patch-pom pom.xml : writes pom.legacyguard.xml next to it.");
-            System.out.println("  --patch-pom PROJECT_DIR : reads every build file of a Maven (pom.xml) or Gradle (build.gradle(.kts),"
-                    + " settings, gradle.properties, gradle/libs.versions.toml) project and writes PROJECT_DIR/legacyguard.patch,"
-                    + " to apply with: git apply legacyguard.patch");
-            System.out.println("  --github-pr owner/repo [--branch BASE] [--mode compatible|extended] [--ready] : opens a pull request"
-                    + " in the repository (token in LEGACYGUARD_GITHUB_TOKEN; draft unless --ready).");
+            System.out.println(help());
             return;
         }
         ScanEngine engine = new ScanEngine();
@@ -289,16 +286,57 @@ public final class Main {
                     + " avis connus. pom corrigé écrit dans " + out);
             return;
         }
-        int port = args.length >= 2 && "--server".equals(args[0]) ? Integer.parseInt(args[1]) : 8080;
-        if (port < 0 || port > 65535) throw new IllegalArgumentException("Invalid server port");
+        if (args.length > 0 && "--server".equals(args[0]) && args.length < 2)
+            throw new IllegalArgumentException("--server attend un port, par exemple : " + Launch.command("--server", "0"));
+        int port = args.length >= 2 && "--server".equals(args[0]) ? Launch.parsePort(args[1]) : 8080;
         Path dir = AppInfo.dataDir();
-        ApiServer server = new ApiServer(port, Path.of("."), dir, engine);
+        ApiServer server = Launch.startServer(port, dir);
         Runtime.getRuntime().addShutdownHook(new Thread(server::close));
-        server.start();
         server.printAccessCodes();
-        System.out.println("LegacyGuard " + AppInfo.version() + " running on http://127.0.0.1:" + server.port());
-        System.out.println("Data: " + dir);
-        System.out.println("Local-only mode. Do NOT expose this service to the public Internet.");
+        System.out.println(Launch.banner(server, dir));
         Thread.currentThread().join();
+    }
+
+    /**
+     * After init --open (exit code 0 or 3): starts the local server on a free port, prints the access codes and the
+     * address, then opens the browser on that address (never with a code in it) when this machine allows it.
+     */
+    static ApiServer serveAfterInit(int code, java.util.function.Consumer<String> out,
+                                    java.util.function.Predicate<java.net.URI> browser) throws java.io.IOException {
+        Path dir = AppInfo.dataDir();
+        ApiServer server = Launch.startServer(0, dir);
+        Runtime.getRuntime().addShutdownHook(new Thread(server::close));
+        out.accept(server.accessCodes());
+        out.accept(Launch.banner(server, dir));
+        java.net.URI url = Launch.url(server);
+        boolean opened = browser.test(url);
+        out.accept((opened ? "Navigateur ouvert sur " + url : "Ouvrez " + url + " dans votre navigateur")
+                + " : choisissez le rôle VALIDATEUR et saisissez son code ci-dessus."
+                + (code == 3 ? " Analyse incomplète (code 3) : le rapport ne vaut pas validation." : ""));
+        return server;
+    }
+
+    static String help() {
+        String init = Launch.command("init");
+        return String.join("\n",
+                "LegacyGuard " + AppInfo.version() + " : quelles dépendances Java corriger en premier, vers quelle version, dans quels fichiers.",
+                "",
+                "Analyser un projet Maven ou Gradle (à lancer à sa racine) :",
+                "  " + init + " [DOSSIER] [--mode compatible|extended] [--offline] [--force] [--open]",
+                "    Génère le SBOM CycloneDX sans modifier le projet, l'analyse en ligne, enregistre le rapport et écrit",
+                "    DOSSIER/legacyguard.patch. Codes de sortie : 0, 3 si l'analyse est incomplète sans rien à corriger, 1 en cas d'erreur.",
+                "    --open : démarre ensuite l'interface sur un port libre et l'ouvre dans le navigateur (reste ouverte, Ctrl+C pour arrêter).",
+                "",
+                "Interface web locale (127.0.0.1 uniquement) :",
+                "  " + Launch.command("--server", "0") + "     port libre choisi automatiquement",
+                "  " + Launch.command("--server", "9090") + "  port précis (sans --server : 8080)",
+                "",
+                "Autres commandes :",
+                "  --scan SBOM|DOSSIER [--online] [--patch-pom pom.xml|DOSSIER [--mode compatible|extended] [--out FICHIER]]",
+                "    --patch-pom pom.xml : écrit pom.legacyguard.xml à côté ; --patch-pom DOSSIER : lit tous les fichiers de build Maven",
+                "    ou Gradle et écrit DOSSIER/legacyguard.patch, à appliquer avec : git apply legacyguard.patch",
+                "  --github-pr propriétaire/dépôt [--branch BASE] [--mode compatible|extended] [--ready] : ouvre une pull request",
+                "    (jeton dans LEGACYGUARD_GITHUB_TOKEN ; brouillon sauf --ready).",
+                "  --version");
     }
 }

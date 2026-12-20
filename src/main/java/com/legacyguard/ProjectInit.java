@@ -133,6 +133,13 @@ final class ProjectInit {
                 || f.text().contains("libs.plugins.cyclonedx"));
     }
 
+    /** Where to read the detailed report: the exact command of this jar on a free port, or nothing to do with --open. */
+    static String reportHint(boolean open) {
+        return open ? "L'interface web s'ouvre à la fin de l'analyse."
+                : "Rapport détaillé dans l'interface web : " + Launch.command("--server", "0")
+                  + " puis ouvrez l'adresse affichée (ou relancez init avec --open).";
+    }
+
     static List<String> gradleArgs(String initScript, boolean offline) {
         List<String> args = new ArrayList<>(List.of("--console=plain"));
         if (offline) args.add("--offline");
@@ -144,7 +151,7 @@ final class ProjectInit {
     static final String OFFLINE_MAVEN = "Mode hors ligne impossible pour un projet Maven : le plugin CycloneDX Maven exige le mode en ligne "
             + "(« Goal requires online mode »), et le wrapper Maven pourrait télécharger sa distribution. Rien n'a été lancé. Sans réseau "
             + "pendant l'analyse : générez le SBOM une fois en ligne (mvn " + MAVEN_PLUGIN + " -DoutputFormat=json), puis "
-            + "java -jar legacyguard.jar --scan target/bom.json (analyse locale, rien n'est envoyé).";
+            + Launch.command("--scan", "target/bom.json") + " (analyse locale, rien n'est envoyé).";
 
     static List<String> mavenArgs(boolean offline) {
         List<String> args = new ArrayList<>(List.of("-B"));
@@ -487,11 +494,21 @@ final class ProjectInit {
     }
 
     static int execute(Path dir, String mode, boolean online, boolean force, Consumer<String> out) throws Exception {
-        return execute(dir, mode, online, force, out, (sbom, live) -> new ScanEngine().scan(sbom, live));
+        return execute(dir, mode, online, force, false, out);
+    }
+
+    /** open: init --open, the interface is started right after; the closing hint says so instead of giving the command. */
+    static int execute(Path dir, String mode, boolean online, boolean force, boolean open, Consumer<String> out) throws Exception {
+        return execute(dir, mode, online, force, open, out, (sbom, live) -> new ScanEngine().scan(sbom, live));
     }
 
     /** Same flow with the analysis step supplied (tests run it without network). */
     static int execute(Path dir, String mode, boolean online, boolean force, Consumer<String> out,
+                       java.util.function.BiFunction<String,Boolean,ScanModel.Scan> analyse) throws Exception {
+        return execute(dir, mode, online, force, false, out, analyse);
+    }
+
+    static int execute(Path dir, String mode, boolean online, boolean force, boolean open, Consumer<String> out,
                        java.util.function.BiFunction<String,Boolean,ScanModel.Scan> analyse) throws Exception {
         Path project = dir.toAbsolutePath().normalize();
         if (!Files.isDirectory(project)) throw new java.nio.file.NoSuchFileException(dir.toString());
@@ -605,7 +622,7 @@ final class ProjectInit {
             var c = scan.osvCoverage();
             out.accept("      ! Analyse incomplète : " + (c == null ? "couverture OSV inconnue" : (c.total() - c.queried()) + " dépendance(s) sur " + c.total() + " non vérifiée(s) sur OSV") + ".");
         }
-        out.accept("      Statut : " + scan.status() + ". Rapport détaillé dans l'interface web (java -jar legacyguard.jar, puis http://127.0.0.1:8080).");
+        out.accept("      Statut : " + scan.status() + ". " + reportHint(open));
 
         // 3. Patch
         if (!online) {

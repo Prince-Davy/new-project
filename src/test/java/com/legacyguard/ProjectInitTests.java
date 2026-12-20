@@ -341,7 +341,47 @@ public final class ProjectInitTests {
         }
     }
 
+    /**
+     * 2.3.1: init names the real command of this LegacyGuard (never « legacyguard.jar » nor port 8080), and --open changes
+     * only the closing hint: same exit codes (0, and 3 for an incomplete analysis), same patch.
+     */
+    private static void openOption() throws Exception {
+        if (System.getProperty("os.name", "").toLowerCase().startsWith("windows")) return;
+        Path project = temp();
+        try {
+            Files.writeString(project.resolve("settings.gradle"), "rootProject.name = 'overrides'\n");
+            Files.writeString(project.resolve("build.gradle"), "plugins { id 'java' }\ndependencies {\n  implementation 'com.google.guava:guava:29.0-jre'\n}\n");
+            Path sample = Path.of("samples/demo-sbom.json").toAbsolutePath();
+            Path gradlew = project.resolve("gradlew");
+            Files.writeString(gradlew, "#!/bin/sh\nmkdir -p build/reports/cyclonedx\nprintf '{\"serialNumber\":\"urn:uuid:%s\",' \"$$\" > build/reports/cyclonedx/bom.json\n"
+                    + "tail -c +2 '" + sample + "' >> build/reports/cyclonedx/bom.json\n");
+            gradlew.toFile().setExecutable(true);
+            var partial = new java.util.LinkedHashMap<String,Object>(OverrideSnippetsTests.sample().toMap(true));
+            partial.put("vulnerabilities", List.of());
+            partial.put("status", "PARTIAL");
+            partial.put("osvCoverage", Map.of("available", true, "total", 5, "queried", 2));
+            var incomplete = ScanModel.Scan.fromMap(partial);
+            for (boolean open : new boolean[] {false, true}) {
+                List<String> said = new ArrayList<>();
+                int code = ProjectInit.execute(project, "compatible", true, true, open, said::add, (sbom, live) -> OverrideSnippetsTests.sample());
+                String text = String.join("\n", said);
+                ok(code == 0 && Files.exists(project.resolve("legacyguard.patch")), "--open=" + open + ": exit 0 and patch written");
+                ok(!text.contains("legacyguard.jar") && !text.contains(":8080"), "--open=" + open + ": no hard-coded jar name or port: " + text);
+                ok(open ? text.contains("L'interface web s'ouvre à la fin de l'analyse.")
+                        : text.contains(Launch.command("--server", "0")) && text.contains("--open"), "--open=" + open + " closing hint: " + text);
+                Files.delete(project.resolve("legacyguard.patch"));
+                int partialCode = ProjectInit.execute(project, "compatible", true, true, open, s -> {}, (sbom, live) -> incomplete);
+                ok(partialCode == 3, "--open=" + open + ": incomplete analysis keeps exit code 3, got " + partialCode);
+            }
+            ok(!ProjectInit.OFFLINE_MAVEN.contains("legacyguard.jar") && ProjectInit.OFFLINE_MAVEN.contains(Launch.command("--scan", "target/bom.json")),
+                    "Maven offline message gives the real command: " + ProjectInit.OFFLINE_MAVEN);
+        } finally {
+            delete(project);
+        }
+    }
+
     public static void main(String[] args) throws Exception {
+        openOption();
         reliability();
         offlineWithoutGradle();
         versions();

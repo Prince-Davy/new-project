@@ -52,7 +52,7 @@ Dans le même terminal, démarrez l’interface sur un port libre.
 java -jar "$jar" --server 0
 ```
 
-Ouvrez l’adresse exacte `http://127.0.0.1:PORT` affichée par le serveur. Gardez le terminal ouvert. Choisissez le rôle **Validateur** et saisissez le code temporaire correspondant. Ne communiquez pas ces codes. Les rôles sont locaux et ne vérifient aucune identité d’entreprise.
+Ouvrez l’adresse exacte `http://127.0.0.1:PORT` affichée par le serveur. En une seule commande, `java -jar "$jar" init --open` analyse le projet puis démarre l’interface sur un port libre et l’ouvre dans le navigateur quand le poste le permet (sinon l’adresse est affichée ; `LEGACYGUARD_NO_BROWSER=1` désactive l’ouverture). Sans `--open`, `init` garde ses codes de sortie (0, 3 si l’analyse est incomplète sans rien à corriger, 1 en cas d’erreur). Si un port demandé est déjà pris, LegacyGuard le dit et propose un port libre. Le serveur n’écoute que sur 127.0.0.1, et aucun code d’accès n’apparaît dans l’adresse. Gardez le terminal ouvert. Choisissez le rôle **Validateur** et saisissez le code temporaire correspondant. Ne communiquez pas ces codes. Les rôles sont locaux et ne vérifient aucune identité d’entreprise.
 
 - **Couverture** — Vérifiez combien de composants ont été interrogés. Une analyse incomplète ou hors ligne ne permet pas de conclure à l’absence d’avis. Une analyse complète reste limitée aux versions inventoriées et aux avis connus.
 - **Priorités** — Le rapport classe les actions selon l’exploitation observée dans le catalogue CISA KEV, la gravité CVSS, le score EPSS et le nombre d’avis visés.

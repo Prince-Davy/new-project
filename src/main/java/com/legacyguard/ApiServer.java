@@ -44,9 +44,12 @@ public final class ApiServer implements AutoCloseable {
         server.createContext("/", this::route);
     }
     public int port() { return server.getAddress().getPort(); }
+    /** The listening address: always 127.0.0.1 (tests check it, nothing else may be bound). */
+    InetSocketAddress address() { return server.getAddress(); }
     /** Tests point the GitHub client at a local fake API. */
     void githubForTests(GitHubPullRequest client) { this.github = client; }
     public void printAccessCodes() { System.out.println(localAccess.consoleHelp()); }
+    String accessCodes() { return localAccess.consoleHelp(); }
     String localCodeForTests(LocalAccess.Role role) { return localAccess.testCode(role); }
     public void start() { server.start(); }
     @Override public void close() { server.stop(0); }
