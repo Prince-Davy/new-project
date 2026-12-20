@@ -385,12 +385,36 @@ public final class ProjectInitTests {
             try {
                 List<String> said = new ArrayList<>();
                 var failed = ProjectInit.run(project, "compatible", true, true, true, said::add, (sbom, live) -> OverrideSnippetsTests.sample());
-                ok(failed.scanId() == null && String.join("\n", said).contains("analyse non enregistrée"), "save failure: no id " + failed);
+                String text = String.join("\n", said);
+                ok(failed.scanId() == null && text.contains("analyse non enregistrée"), "save failure: no id " + failed);
+                ok(!text.contains("s'ouvre") && !text.contains("Rapport détaillé"), "save failure: no announced interface: " + text);
             } finally {
                 Files.delete(data);
                 Files.move(moved, data);
             }
             Files.deleteIfExists(project.resolve("legacyguard.patch"));
+            // Maven project with neither mvnw nor Maven installed, named from another folder: offline is refused first (never the
+            // « Maven introuvable » advice with --online), and online the advice names that project by absolute path, not « . ».
+            Path bare = project.resolve("projet maven nu");
+            Files.createDirectories(bare);
+            Files.writeString(bare.resolve("pom.xml"), "<project><modelVersion>4.0.0</modelVersion><groupId>g</groupId><artifactId>nu</artifactId><version>1</version></project>\n");
+            try {
+                ProjectInit.execute(bare, "compatible", false, s -> {});
+                throw new AssertionError("Maven offline accepted");
+            } catch (IllegalStateException ex) {
+                ok(ex.getMessage().equals(ProjectInit.offlineMaven(bare.toAbsolutePath().normalize())) && !ex.getMessage().contains("--online"),
+                        "offline refused before any tool lookup: " + ex.getMessage());
+            }
+            String absolute = bare.toAbsolutePath().normalize().toString();
+            for (boolean windows : new boolean[] {false, true}) {
+                try {
+                    ProjectInit.tool(bare, ProjectInit.Kind.MAVEN, windows, name -> java.util.Optional.empty());
+                    throw new AssertionError("Maven found");
+                } catch (IllegalArgumentException ex) {
+                    ok(ex.getMessage().contains(Launch.command("--scan", absolute, "--online", "--patch-pom", absolute))
+                            && !ex.getMessage().contains("--scan . ") && !ex.getMessage().contains("--patch-pom ."), ex.getMessage());
+                }
+            }
             // Maven offline: the fallback command names the requested project's own SBOM, by absolute path.
             Path spaced = project.resolve("projet maven");
             ok(ProjectInit.offlineMaven(spaced).contains(Launch.command("--scan", spaced.toAbsolutePath().normalize().resolve("target").resolve("bom.json").toString()))

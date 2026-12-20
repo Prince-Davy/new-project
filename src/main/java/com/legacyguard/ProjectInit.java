@@ -67,7 +67,8 @@ final class ProjectInit {
         throw new IllegalArgumentException(kind == Kind.MAVEN
                 ? "Projet Maven sans script mvnw et Maven introuvable sur ce PC. Installez Maven (https://maven.apache.org/download.cgi) "
                     + "et ajoutez son dossier bin au PATH, ou générez le SBOM depuis l'IDE (panneau Maven, commande « " + MAVEN_PLUGIN
-                    + " -DoutputFormat=json »), puis lancez : --scan . --online --patch-pom ."
+                    + " -DoutputFormat=json », dans " + dir.toAbsolutePath().normalize() + "), puis lancez : "
+                    + Launch.command("--scan", dir.toAbsolutePath().normalize().toString(), "--online", "--patch-pom", dir.toAbsolutePath().normalize().toString())
                 : "Projet Gradle sans script gradlew et Gradle introuvable sur ce PC. Ajoutez le wrapper (gradle wrapper) ou installez Gradle, "
                     + "puis relancez init.");
     }
@@ -538,6 +539,8 @@ final class ProjectInit {
         boolean windows = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).startsWith("windows");
         Kind kind = kind(project).orElseThrow(() -> new IllegalArgumentException(
                 "Ni pom.xml ni build.gradle(.kts) / settings.gradle(.kts) dans " + project + " : lancez init à la racine du projet Maven ou Gradle."));
+        // Maven offline is refused first: whatever Maven or wrapper is (or is not) installed, nothing can run offline.
+        if (kind == Kind.MAVEN && !online) throw new IllegalStateException(offlineMaven(project));
         Tool tool = tool(project, kind, windows, ProjectInit::onPath);
         var buildFiles = Main.projectPoms(project);
         out.accept("LegacyGuard " + AppInfo.version() + " — projet " + (kind == Kind.MAVEN ? "Maven" : "Gradle") + " : " + project);
@@ -588,9 +591,7 @@ final class ProjectInit {
             out.accept("[1/3] SBOM : " + tool.label() + " cyclonedxBom" + (declared ? " (plugin CycloneDX déjà déclaré par le projet)"
                     : " (plugin CycloneDX " + pluginVersion + " ajouté pour cette commande seulement, aucun fichier du projet modifié)") + "…");
         } else {
-            // The CycloneDX Maven plugin declares requiresOnline: Maven refuses it with -o. Stop before running anything
-            // (the Maven wrapper could otherwise download its distribution) and say how to work without network.
-            if (!online) throw new IllegalStateException(offlineMaven(project));
+            // Online only: the CycloneDX Maven plugin declares requiresOnline, so offline Maven was refused before any lookup.
             args = mavenArgs(false);
             out.accept("[1/3] SBOM : " + tool.label() + " " + MAVEN_PLUGIN + " (aucun fichier du projet modifié)…");
         }
@@ -650,7 +651,7 @@ final class ProjectInit {
             var c = scan.osvCoverage();
             out.accept("      ! Analyse incomplète : " + (c == null ? "couverture OSV inconnue" : (c.total() - c.queried()) + " dépendance(s) sur " + c.total() + " non vérifiée(s) sur OSV") + ".");
         }
-        out.accept("      Statut : " + scan.status() + ". " + reportHint(open));
+        out.accept("      Statut : " + scan.status() + "." + (saved[0] == null ? "" : " " + reportHint(open)));
 
         // 3. Patch
         if (!online) {

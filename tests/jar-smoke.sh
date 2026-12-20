@@ -49,6 +49,17 @@ set +e; offline="$("${S[@]}" init "$WORK/maven proj" --offline 2>&1)"; code=$?; 
 [[ $code == 1 && "$offline" == *"java -jar \"$WORK/Mes outils/legacyguard.jar\" --scan \"$WORK/maven proj/target/bom.json\""* \
    && ! -e "$WORK/maven-ran" ]] || { echo "JAR: init offline Maven command ($code): $offline"; exit 1; }
 
+# A Maven project with neither mvnw nor Maven installed, named from another folder: offline is refused with that project's
+# own SBOM path; online, the « Maven introuvable » advice names that project by absolute path, never « . ».
+mkdir -p "$WORK/maven nu" && printf '<project><modelVersion>4.0.0</modelVersion><groupId>g</groupId><artifactId>nu</artifactId><version>1</version></project>\n' > "$WORK/maven nu/pom.xml"
+NOMVN="$(printf '%s' "$PATH" | tr ':' '\n' | while IFS= read -r d; do [[ -x "$d/mvn" ]] || printf '%s\n' "$d"; done | paste -sd: -)"
+set +e; bare="$(cd "$WORK/run" && PATH="$NOMVN" "${S[@]}" init "$WORK/maven nu" --offline 2>&1)"; code=$?; set -e
+[[ $code == 1 && "$bare" == *"--scan \"$WORK/maven nu/target/bom.json\""* && "$bare" != *"--online"* ]] \
+  || { echo "JAR: Maven offline without mvn nor mvnw ($code): $bare"; exit 1; }
+set +e; bare="$(cd "$WORK/run" && PATH="$NOMVN" "${S[@]}" init "$WORK/maven nu" 2>&1)"; code=$?; set -e
+[[ $code == 1 && "$bare" == *"Maven introuvable"* && "$bare" == *"--scan \"$WORK/maven nu\" --online --patch-pom \"$WORK/maven nu\""* \
+   && "$bare" != *"--scan . "* ]] || { echo "JAR: Maven missing advice ($code): $bare"; exit 1; }
+
 # init --open, launched from project A with project B's folder after the option: B is analysed (its stand-in Gradle runs,
 # A's never), then its report is served on a free 127.0.0.1 port; no browser in CI.
 for p in "projet A" "projet B"; do
@@ -77,7 +88,7 @@ set +e; two="$("${S[@]}" init "$WORK/projet A" "$WORK/projet B" 2>&1)"; code=$?;
 printf 'not a folder' > "$WORK/not-a-folder"
 set +e; unsaved="$(LEGACYGUARD_DATA_DIR="$WORK/not-a-folder" LEGACYGUARD_NO_BROWSER=1 "${S[@]}" init --open "$WORK/projet B" --offline 2>&1)"; code=$?; set -e
 [[ $code == 1 && "$unsaved" == *"analyse non enregistrée"* && "$unsaved" == *"pour ne pas présenter un autre rapport"* \
-   && "$unsaved" != *"démarré : "* ]] || { echo "JAR: unsaved report with --open ($code): $unsaved"; exit 1; }
+   && "$unsaved" != *"démarré : "* && "$unsaved" != *"s'ouvre à la fin"* ]] || { echo "JAR: unsaved report with --open ($code): $unsaved"; exit 1; }
 cd "$WORK/run"
 [[ -z "$(ls -A "$WORK/run")" ]] || { echo "JAR: files written next to the jar: $(ls -A "$WORK/run")"; exit 1; }
 echo "PASS: released jar (version, offline scan, embedded web interface and demo, data under ~/.legacyguard, busy port, paths with spaces, init --open on the requested project and report)"
