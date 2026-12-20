@@ -163,6 +163,18 @@ public final class GradlePatcher {
         return braces == 0 && parens == 0;
     }
 
+    /**
+     * Inserts whole lines as the last statements of a block [open, close], whatever its layout: before the line of the
+     * closing brace when the block spans several lines, otherwise just before the closing brace of a one-line block.
+     */
+    private static Edit appendInBlock(String text, int[] block, String lines, String nl) {
+        int start = lineStart(text, block[1]);
+        if (start > block[0]) return new Edit(start, start, lines);
+        int from = block[1];
+        while (from > block[0] + 1 && (text.charAt(from - 1) == ' ' || text.charAt(from - 1) == '\t')) from--;
+        return new Edit(from, block[1], nl + lines);
+    }
+
     private static int lineStart(String text, int offset) { return text.lastIndexOf('\n', offset - 1) + 1; }
     private static int lineEnd(String text, int offset) { int e = text.indexOf('\n', offset); return e < 0 ? text.length() : e + 1; }
     private static String leading(String text, int offset) {
@@ -638,11 +650,9 @@ public final class GradlePatcher {
             int[] management = block(s.structure, "dependencyManagement", 0, 0, s.structure.length());
             int[] inner = management == null ? null : block(s.structure, "dependencies", 1, management[0], management[1]);
             if (inner != null) {
-                int at = lineStart(s.text, inner[1]);
-                edits.add(new Edit(at, at, lines.toString()));
+                edits.add(appendInBlock(s.text, inner, lines.toString(), nl));
             } else if (management != null) {
-                int at = lineStart(s.text, management[1]);
-                edits.add(new Edit(at, at, in + "dependencies {" + nl + lines + in + "}" + nl));
+                edits.add(appendInBlock(s.text, management, in + "dependencies {" + nl + lines + in + "}" + nl, nl));
             } else {
                 int at = lineStart(s.text, deps[0]);
                 edits.add(new Edit(at, at, "dependencyManagement {" + nl + in + "dependencies {" + nl + lines + in + "}" + nl + "}" + nl + nl));
@@ -655,11 +665,11 @@ public final class GradlePatcher {
                     .append(s.kotlin ? "(\"" + v[1] + "\")" : " '" + v[1].replace("'", "’") + "'").append(" }").append(nl));
             int[] constraints = block(s.structure, "constraints", 1, deps[0], deps[1]);
             if (constraints != null) {
-                int at = lineStart(s.text, constraints[1]);
-                edits.add(new Edit(at, at, lines.toString()));
+                edits.add(appendInBlock(s.text, constraints, lines.toString(), nl));
             } else {
                 int at = lineEnd(s.text, deps[0]);
-                edits.add(new Edit(at, at, in + "constraints {" + nl + lines + in + "}" + nl));
+                String block = in + "constraints {" + nl + lines + in + "}" + nl;
+                edits.add(at <= deps[1] ? new Edit(at, at, block) : appendInBlock(s.text, deps, block, nl));
             }
         }
         edits.sort(Comparator.comparingInt(Edit::start).thenComparingInt(Edit::end));

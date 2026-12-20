@@ -139,12 +139,94 @@ public final class ProjectPatcher {
         if (!Boolean.TRUE.equals(available.get("available"))) {
             if (!"CHECKED".equals(scan.status()) && !"PARTIAL".equals(scan.status()))
                 throw new IllegalArgumentException("Analyse non vérifiée en ligne : relancez l'analyse avec --online (OSV) avant de corriger le projet");
-            return nothingToFix(normalized, scan, !rootPom && gradleBuild ? "gradle" : "maven");
+            return withCoverage(nothingToFix(normalized, scan, !rootPom && gradleBuild ? "gradle" : "maven"), scan);
         }
-        if (!rootPom && gradleBuild) return GradlePatcher.patch(gradle, scan, mode);
+        if (!rootPom && gradleBuild) return reconcile(GradlePatcher.patch(gradle, scan, mode), available, mode, scan);
         List<PomFile> poms = normalized.stream().filter(f -> f.path().equals("pom.xml") || f.path().endsWith("/pom.xml")).toList();
         if (poms.isEmpty()) throw new IllegalArgumentException("Aucun pom.xml ni script Gradle (build.gradle, build.gradle.kts) fourni");
-        files = poms;
+        return reconcile(maven(poms, scan, mode), available, mode, scan);
+    }
+
+    /** OSV coverage of the analysis: every dependency queried, or how many were not. */
+    static boolean complete(Scan scan) {
+        var c = scan.osvCoverage();
+        // CHECKED is only given when every queryable dependency was checked; reports older than the coverage
+        // counters carry it without counters.
+        return "CHECKED".equals(scan.status()) && (c == null || !c.available() || c.queried() >= c.total());
+    }
+
+    private static String coverageNote(Scan scan) {
+        var c = scan.osvCoverage();
+        int total = c == null ? scan.components().size() : c.total(), queried = c == null ? 0 : c.queried();
+        return "Analyse incomplète : " + (total - queried) + " dépendance(s) sur " + total + " n'ont pas pu être vérifiées sur OSV "
+                + "(coordonnées incomplètes, écosystème non pris en charge ou service indisponible). Les résultats ne valent que pour les "
+                + queried + " dépendance(s) vérifiée(s) ; l'absence de faille n'est pas démontrée pour les autres.";
+    }
+
+    /** Adds the coverage verdict; a clean but incomplete analysis is never reported as « no known vulnerability ». */
+    private static Map<String,Object> withCoverage(Map<String,Object> out, Scan scan) {
+        boolean complete = complete(scan);
+        out.put("analysisComplete", complete);
+        if (!complete) {
+            List<String> notes = new ArrayList<>();
+            notes.add(coverageNote(scan));
+            for (Object n : Json.arrayOrEmpty(out.get("notes")))
+                if (!String.valueOf(n).startsWith("Aucune faille connue")) notes.add(String.valueOf(n));
+            if (Boolean.TRUE.equals(out.get("nothingToFix")) && scan.vulnerabilities().isEmpty())
+                notes.add("Aucune faille trouvée parmi les dépendances vérifiées : rien à corriger automatiquement, mais ce résultat ne vaut pas validation.");
+            out.put("notes", List.copyOf(notes));
+        }
+        return out;
+    }
+
+    /**
+     * The block's estimate assumes every override is placed. When an override could not be placed in the files (no
+     * consumer found, version defined outside them) or the Spring Boot upgrade was not applied, the advisories of the
+     * components concerned are counted again: the estimate matches the patch actually produced, never the theory.
+     */
+    @SuppressWarnings("unchecked")
+    private static Map<String,Object> reconcile(Map<String,Object> out, Map<String,Object> overrides, String mode, Scan scan) {
+        var block = Json.objectOrEmpty(overrides.get("extended".equals(mode) ? "extended" : "compatible"));
+        Set<String> changed = new HashSet<>();
+        boolean parentApplied = false;
+        for (Object raw : Json.arrayOrEmpty(out.get("changes"))) {
+            var c = Json.object(raw);
+            changed.add(Json.string(c.get("coordinate")));
+            parentApplied |= "PARENT".equals(c.get("how"));
+        }
+        List<String> unplaced = new ArrayList<>();
+        for (Object raw : Json.arrayOrEmpty(block.get("entries"))) {
+            String coordinate = Json.string(Json.object(raw).get("coordinate"));
+            if (!changed.contains(coordinate)) unplaced.add(coordinate);
+        }
+        String bootTarget = Json.string(overrides.get("springBootParent"));
+        boolean bootMissing = !bootTarget.isEmpty() && !bootTarget.equals(scan.springBootVersion()) && !parentApplied;
+        Set<String> ids = new java.util.TreeSet<>();
+        for (Object id : Json.arrayOrEmpty(out.get("predictedAdvisoryIds"))) ids.add(String.valueOf(id));
+        int before = ids.size();
+        for (var v : scan.vulnerabilities()) {
+            boolean stays = bootMissing ? !changed.contains(v.component()) : unplaced.contains(v.component());
+            if (stays) ids.add(v.id());
+        }
+        List<String> notes = new ArrayList<>();
+        for (Object n : Json.arrayOrEmpty(out.get("notes"))) notes.add(String.valueOf(n));
+        if (bootMissing)
+            notes.add("La montée de Spring Boot vers " + bootTarget + " n'a pas pu être placée dans les fichiers fournis : l'estimation "
+                    + "compte les avis de toutes les dépendances non modifiées explicitement.");
+        else if (!unplaced.isEmpty())
+            notes.add(unplaced.size() + " correction(s) du bloc non placée(s) dans les fichiers fournis (" + String.join(", ", unplaced.subList(0, Math.min(6, unplaced.size())))
+                    + (unplaced.size() > 6 ? "…" : "") + ") : leurs avis restent comptés dans l'estimation.");
+        out.put("notes", List.copyOf(notes));
+        if (ids.size() != before || bootMissing || !unplaced.isEmpty()) {
+            out.put("predictedAdvisoriesAfter", (long) ids.size());
+            out.put("predictedAdvisoryIds", List.copyOf(ids));
+            out.put("estimateAdjusted", true);
+        }
+        out.put("unplacedCorrections", List.copyOf(unplaced));
+        return withCoverage(out, scan);
+    }
+
+    private static Map<String,Object> maven(List<PomFile> files, Scan scan, String mode) {
         List<String> notes = new ArrayList<>();
         List<Module> modules = reactor(load(files), notes);
         var overrides = OverrideSnippets.forScan(scan);

@@ -10,6 +10,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -123,7 +124,29 @@ public final class GitHubPullRequest {
         out.put("notes", patch.get("notes"));
         out.put("predictedAdvisoriesAfter", patch.get("predictedAdvisoriesAfter"));
         out.put("distinctAdvisories", patch.get("distinctAdvisories"));
+        // False when part of the dependencies could not be checked on OSV: « nothing to do » is then not a validation.
+        out.put("analysisComplete", !Boolean.FALSE.equals(patch.get("analysisComplete")));
         if (changed.isEmpty()) { out.put("status", "NOTHING_TO_DO"); return out; }
+
+        // 4a. The same changes already proposed by an open LegacyGuard pull request: no duplicate branch or PR.
+        String fingerprint = fingerprint(base, mode, changed);
+        out.put("fingerprint", fingerprint);
+        try {
+            for (Object raw : Json.arrayOrEmpty(s.call("GET", "pulls?state=open&per_page=100", null))) {
+                var pr = Json.object(raw);
+                String head = Json.string(Json.objectOrEmpty(pr.get("head")).get("ref"));
+                if (head.startsWith("legacyguard/") && Json.string(pr.get("body")).contains(MARKER + fingerprint)) {
+                    out.put("status", "ALREADY_OPEN");
+                    out.put("number", pr.get("number"));
+                    out.put("branch", head);
+                    String url = Json.string(pr.get("html_url"));
+                    out.put("url", url.startsWith("https://") ? url : "");
+                    return out;
+                }
+            }
+        } catch (GitHubException ex) {
+            if (ex.status == 401) throw ex;   // other refusals (listing not allowed): the pull request is still created
+        }
 
         // 4. Tree, commit and branch on top of the commit that was read, then the pull request.
         List<Object> entries = new ArrayList<>();
@@ -151,7 +174,7 @@ public final class GitHubPullRequest {
         }
         if (branch == null) throw new GitHubException(409, "Les branches " + stem + " à " + stem + "-5 existent déjà : supprimez les anciennes.");
         var pull = Json.object(s.call("POST", "pulls", Map.of("title", "LegacyGuard : correctifs de sécurité des dépendances (" + label + ")",
-                "head", branch, "base", base, "body", body(scan, patch, changed, label), "draft", request.draft(),
+                "head", branch, "base", base, "body", body(scan, patch, changed, label) + "\n<!-- " + MARKER + fingerprint + " -->\n", "draft", request.draft(),
                 "maintainer_can_modify", true)));
         out.put("status", "CREATED");
         out.put("branch", branch);
@@ -160,6 +183,23 @@ public final class GitHubPullRequest {
         String url = Json.string(pull.get("html_url"));
         out.put("url", url.startsWith("https://") ? url : "");
         return out;
+    }
+
+    static final String MARKER = "legacyguard-fingerprint: ";
+
+    /** Same base branch, mode and resulting file contents → same fingerprint. */
+    static String fingerprint(String base, String mode, List<Map<String,Object>> changed) {
+        try {
+            var md = java.security.MessageDigest.getInstance("SHA-256");
+            md.update((base + "\u0000" + mode).getBytes(StandardCharsets.UTF_8));
+            changed.stream().sorted(java.util.Comparator.comparing(f -> Json.string(f.get("path")))).forEach(f -> {
+                md.update(("\u0000" + Json.string(f.get("path")) + "\u0000").getBytes(StandardCharsets.UTF_8));
+                md.update(Json.string(f.get("patchedPom")).getBytes(StandardCharsets.UTF_8));
+            });
+            return java.util.HexFormat.of().formatHex(md.digest()).substring(0, 32);
+        } catch (java.security.NoSuchAlgorithmException ex) {
+            throw new IllegalStateException(ex);
+        }
     }
 
     /** Markdown description: estimate, changes per file, notes, and what to do before merging. */

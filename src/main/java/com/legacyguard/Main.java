@@ -52,15 +52,31 @@ public final class Main {
             System.out.println("! Liste des nouvelles dépendances possiblement incomplète (POM publiés non lus).");
     }
 
+    /** A patch computed from another project's analysis would change the wrong versions: refused unless --force. */
+    static void requireSameProject(Map<?,?> result, ScanModel.Scan scan, boolean force) {
+        if (!Boolean.FALSE.equals(result.get("projectMatch")) || force) return;
+        throw new IllegalArgumentException("Ces fichiers ne contiennent pas le projet analysé « " + scan.project() + " » : aucun patch écrit. "
+                + "Vérifiez le dossier ou le SBOM ; pour passer outre en connaissance de cause : --force.");
+    }
+
     private static void patchProject(Path root, ScanModel.Scan scan, String mode, Path out) throws Exception {
+        patchProject(root, scan, mode, out, false);
+    }
+
+    private static void patchProject(Path root, ScanModel.Scan scan, String mode, Path out, boolean force) throws Exception {
         var files = projectPoms(root);
         Path target = out != null ? out : root.toAbsolutePath().normalize().resolve("legacyguard.patch");
         if (ProjectPatcher.isBuildFile(target.getFileName().toString()) || target.getFileName().toString().endsWith(".gradle")
                 || target.getFileName().toString().endsWith(".gradle.kts"))
             throw new IllegalArgumentException("--out must not overwrite a build file");
         var result = ProjectPatcher.patch(files, scan, mode);
+        requireSameProject(result, scan, force);
         if (Boolean.TRUE.equals(result.get("nothingToFix"))) {
             for (Object note : (List<?>) result.get("notes")) System.out.println(note);
+            if (Boolean.FALSE.equals(result.get("analysisComplete"))) {
+                System.out.println("Aucun patch écrit. Analyse incomplète : code de sortie 3.");
+                System.exit(3);
+            }
             System.out.println("Aucun patch écrit : le projet n'a pas besoin d'être modifié.");
             return;
         }
@@ -161,7 +177,20 @@ public final class Main {
             System.out.println("LegacyGuard " + AppInfo.version());
             return;
         }
+        if (args.length > 0 && "init".equals(args[0])) {
+            List<String> list = java.util.Arrays.asList(args);
+            String dir = args.length > 1 && !args[1].startsWith("--") ? args[1] : ".";
+            int modeAt = list.indexOf("--mode");
+            String mode = modeAt >= 0 && modeAt + 1 < args.length ? args[modeAt + 1] : "compatible";
+            if (!List.of("compatible", "extended").contains(mode)) throw new IllegalArgumentException("--mode : compatible ou extended");
+            int code = ProjectInit.execute(Path.of(dir), mode, !list.contains("--offline"), list.contains("--force"), System.out::println);
+            if (code != 0) System.exit(code);
+            return;
+        }
         if (args.length > 0 && "--help".equals(args[0])) {
+            System.out.println("Usage: java -jar legacyguard.jar init [PROJECT_DIR] [--mode compatible|extended] [--offline] [--force]");
+            System.out.println("  init : generates the CycloneDX SBOM of a Maven or Gradle project (no project file edited), analyses it"
+                    + " online, saves it for the web interface and writes PROJECT_DIR/legacyguard.patch.");
             System.out.println("Usage: java ... com.legacyguard.Main [--server PORT] | --scan SBOM|PROJECT_DIR [--online]"
                     + " [--patch-pom pom.xml|PROJECT_DIR [--mode compatible|extended] [--out FILE]]");
             System.out.println("  --patch-pom pom.xml : writes pom.legacyguard.xml next to it.");
@@ -204,10 +233,17 @@ public final class Main {
                     return;
                 }
                 for (Object note : (List<?>) result.get("notes")) System.out.println("! " + note);
-                if ("NOTHING_TO_DO".equals(result.get("status")))
+                if ("ALREADY_OPEN".equals(result.get("status")))
+                    System.out.println("La pull request #" + result.get("number") + " (" + result.get("url") + ") propose déjà exactement ces modifications : aucune nouvelle branche créée.");
+                else if ("NOTHING_TO_DO".equals(result.get("status")) && Boolean.FALSE.equals(result.get("analysisComplete"))) {
+                    System.out.println("Aucune modification automatique sur " + result.get("repository") + " (" + result.get("baseBranch")
+                            + ") : aucune branche créée. Analyse incomplète (code de sortie 3) : ce résultat ne vaut pas validation.");
+                    System.exit(3);
+                }
+                else if ("NOTHING_TO_DO".equals(result.get("status")))
                     System.out.println("Rien à corriger sur " + result.get("repository") + " (" + result.get("baseBranch") + ") : aucune branche créée.");
                 else System.out.println("Pull request #" + result.get("number") + " ouverte : " + result.get("url") + "\nBranche "
-                        + result.get("branch") + " → " + result.get("baseBranch") + ", " + result.get("filesChanged") + " pom.xml modifié(s), "
+                        + result.get("branch") + " → " + result.get("baseBranch") + ", " + result.get("filesChanged") + " fichier(s) de build modifié(s), "
                         + result.get("changes") + " modification(s). Estimation après fusion : " + result.get("predictedAdvisoriesAfter")
                         + " avis distincts sur " + result.get("distinctAdvisories") + ".");
                 return;
@@ -222,7 +258,8 @@ public final class Main {
             Path pom = Path.of(args[pomAt + 1]);
             int modeAt = list.indexOf("--mode"), outAt = list.indexOf("--out");
             String mode = modeAt >= 0 && modeAt + 1 < args.length ? args[modeAt + 1] : "compatible";
-            if (Files.isDirectory(pom)) { patchProject(pom, scan, mode, outAt >= 0 && outAt + 1 < args.length ? Path.of(args[outAt + 1]) : null); return; }
+            boolean force = list.contains("--force");
+            if (Files.isDirectory(pom)) { patchProject(pom, scan, mode, outAt >= 0 && outAt + 1 < args.length ? Path.of(args[outAt + 1]) : null, force); return; }
             if (!pom.getFileName().toString().equals("pom.xml") && GradlePatcher.isGradleFile(pom.getFileName().toString()))
                 throw new IllegalArgumentException("Projet Gradle : passez le dossier du projet à --patch-pom (scripts, gradle.properties et catalogue sont lus ensemble)");
             Path out = outAt >= 0 && outAt + 1 < args.length ? Path.of(args[outAt + 1])
@@ -230,8 +267,13 @@ public final class Main {
             if (out.toAbsolutePath().normalize().equals(pom.toAbsolutePath().normalize()))
                 throw new IllegalArgumentException("--out must not overwrite the original pom.xml");
             var result = PomPatcher.patch(Files.readString(pom, StandardCharsets.UTF_8), scan, mode);
+            requireSameProject(result, scan, force);
             if (((List<?>) result.get("changes")).isEmpty() && String.valueOf(result.get("diff")).isEmpty()) {
                 for (Object note : (List<?>) result.get("notes")) System.out.println(note);
+                if (Boolean.FALSE.equals(result.get("analysisComplete"))) {
+                    System.out.println("Aucun fichier écrit. Analyse incomplète : code de sortie 3.");
+                    System.exit(3);
+                }
                 System.out.println("Aucun fichier écrit : le pom.xml n'a pas besoin d'être modifié.");
                 return;
             }

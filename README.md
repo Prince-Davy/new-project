@@ -16,6 +16,41 @@ java -jar legacyguard-X.Y.Z.jar --scan bom.cdx.json --online
 java -jar legacyguard-X.Y.Z.jar --version
 ```
 
+### En une commande : `init`
+
+À la racine d'un projet Maven ou Gradle :
+
+```bash
+java -jar legacyguard-X.Y.Z.jar init            # [DOSSIER] [--mode compatible|extended] [--offline]
+git apply legacyguard.patch                     # puis ./gradlew build ou mvn verify
+```
+
+`init` reconnaît Maven ou Gradle, génère le SBOM **sans modifier le projet** (Maven : plugin CycloneDX appelé par ses coordonnées ; Gradle : plugin ajouté par un script d'initialisation pour cette seule commande, version adaptée au Gradle du projet : 3.x à partir de 8.4, 2.x pour 8.0–8.3, 1.x avant), l'analyse en ligne, l'enregistre pour l'interface web et écrit `legacyguard.patch`.
+
+Il lève seul les blocages courants :
+
+| Situation | Ce que fait `init` |
+|---|---|
+| `JAVA_HOME` absent ou pointant vers un dossier supprimé | utilise la Java qui exécute LegacyGuard, pour cette commande |
+| Téléchargement de Gradle par le wrapper trop lent (coupure à 10 s) | télécharge l'archive lui-même (délai d'une minute, reprise après coupure, empreinte SHA-256 vérifiée) et la range là où le wrapper la cherche |
+| Gradle ancien qui ne tourne pas sur la Java installée (ex. Gradle 7.6 sur Java 21) | cherche un JDK compatible sur le poste (`~/.jdks` d'IntelliJ, SDKMAN, Adoptium, Corretto, Zulu, `/usr/lib/jvm`…) et l'utilise |
+| Ancien plugin CycloneDX exigeant group et version | valeurs provisoires pour cette commande seulement |
+| Plugin CycloneDX déjà déclaré par le projet | l'utilise tel quel |
+
+Garanties de fiabilité :
+
+- **SBOM toujours régénéré** : les tâches CycloneDX sont forcées à s'exécuter, et seul un SBOM créé ou réécrit pendant cette exécution est analysé (état des fichiers comparé avant et après le build, sans fenêtre de temps) ; un fichier déjà présent, même écrit une seconde avant, est refusé avec un message.
+- **Analyse incomplète jamais présentée comme saine** : si des dépendances n'ont pas pu être vérifiées sur OSV (écosystème non pris en charge, coordonnées incomplètes, service indisponible), le résultat le dit, ne parle pas d'« aucune faille connue » et, s'il n'y a rien à corriger, se termine avec le **code de sortie 3** (exploitable en intégration continue). Même règle pour `--patch-pom` et dans l'interface.
+- **Estimation du patch réel** : si une correction du bloc n'a pas pu être placée dans les fichiers, ses avis restent comptés et l'estimation est signalée comme ajustée.
+- **Bon projet** : `init` et `--patch-pom` refusent d'écrire un patch quand les fichiers ne contiennent pas le projet analysé (`--force` pour passer outre) ; l'interface n'en propose pas le téléchargement.
+- **Hors ligne réel** : pour Gradle, `init --offline` passe `--offline` au build et ne télécharge rien (Gradle ou plugin absents du cache : il le dit). Pour Maven, le plugin CycloneDX exige le mode en ligne : `init --offline` s'arrête sans rien lancer (le wrapper Maven ne peut donc rien télécharger) et indique comment générer le SBOM une fois puis l'analyser localement avec `--scan`.
+- **Pull request GitHub** : si une partie des dépendances n'a pas été vérifiée, « rien à corriger » est présenté comme non concluant (code de sortie 3 en ligne de commande, bandeau dans l'interface).
+- **Historique** : les 500 rapports affichés sont les plus récents selon leur date de création, même après restauration d'archives.
+
+Sinon, il explique la cause en une phrase avec la marche à suivre : téléchargement verrouillé par l'IDE, JDK de la toolchain manquant, proxy d'entreprise, dépôts inaccessibles, dépendances qui ne se résolvent pas, wrapper incomplet, Maven absent. Le journal complet du build est conservé dans `~/.legacyguard/logs/`. Un `legacyguard.patch` d'une exécution précédente est signalé.
+
+### Étape par étape
+
 Générer le SBOM CycloneDX du projet à analyser :
 
 ```bash
