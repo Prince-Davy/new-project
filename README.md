@@ -1,33 +1,76 @@
-# LegacyGuard v1.7.0 — qualification CVSS v3 des avis OSV
+# LegacyGuard v2.3.0 — Prioriser les mises à jour Java
 
-**Java 21, zero external runtime dependencies, local web dashboard.** Import CycloneDX JSON SBOMs, optionally query OSV for Maven advisories, inspect advisory details and source-declared or CVSS-v3-calculated severity, identify candidate fixed versions from affected Maven ranges, plan upgrades, compare consecutive checked scans, export HTML and CSV.
+**Quelles dépendances corriger en premier, vers quelles versions et dans quels fichiers ?** LegacyGuard analyse les dépendances d’un projet Maven ou Gradle et présente jusqu’à cinq actions prioritaires. Chaque action indique la version installée et la cible proposée. Les autres actions restent accessibles dans le rapport.
 
-> **Scope:** working **local prototype**, not a production SaaS, vulnerability verification, exploitability assessment or compliance certificate. The service binds to **127.0.0.1 only**, uses **ephemeral local role codes (not enterprise identity)**, and must NEVER be exposed to the Internet or another computer. Existing v0.1 scan files remain readable.
+Pour Spring Boot, LegacyGuard étudie aussi la mise à jour du parent et des propriétés qui pilotent plusieurs dépendances. Il peut générer un patch à relire. Il ne l’applique pas automatiquement.
 
-## Installation (version publiée)
+[Version 2.3.0 et téléchargements](https://github.com/Prince-Davy/new-project/releases/tag/v2.3.0) · [JAR](https://github.com/Prince-Davy/new-project/releases/download/v2.3.0/legacyguard-2.3.0.jar) · [Empreinte SHA-256](https://github.com/Prince-Davy/new-project/releases/download/v2.3.0/legacyguard-2.3.0.jar.sha256)
 
-Java 21 ou plus récent. Téléchargez `legacyguard-X.Y.Z.jar` et son empreinte depuis la page **Releases** du dépôt, puis :
+## Démarrage rapide
 
-```bash
-sha256sum --check legacyguard-X.Y.Z.jar.sha256        # Windows : Get-FileHash legacyguard-X.Y.Z.jar -Algorithm SHA256
-java -jar legacyguard-X.Y.Z.jar                       # interface web : http://127.0.0.1:8080
-java -jar legacyguard-X.Y.Z.jar --server 9090         # autre port
-java -jar legacyguard-X.Y.Z.jar --scan bom.cdx.json --online
-java -jar legacyguard-X.Y.Z.jar --version
+Utilisez Java 21 ou une version ultérieure. Comparez l’empreinte du JAR téléchargé à celle du fichier `.sha256` publié avec la même version. Utilisez uniquement des projets de confiance dont l’analyse en ligne est autorisée.
+
+### Analyser un projet
+
+Depuis la racine du projet, lancez la commande correspondant à votre système. Adaptez le chemin du JAR si nécessaire.
+
+**Windows PowerShell**
+
+```powershell
+$jar = "$HOME\Downloads\legacyguard-2.3.0.jar"
+Get-FileHash $jar -Algorithm SHA256
 ```
 
-### En une commande : `init`
+Après vérification de l’empreinte, exécutez les deux commandes suivantes dans la même fenêtre.
 
-À la racine d'un projet Maven ou Gradle :
-
-```bash
-java -jar legacyguard-X.Y.Z.jar init            # [DOSSIER] [--mode compatible|extended] [--offline]
-git apply legacyguard.patch                     # puis ./gradlew build ou mvn verify
+```powershell
+java -jar $jar --version
+java -jar $jar init
 ```
 
-`init` reconnaît Maven ou Gradle, génère le SBOM **sans modifier le projet** (Maven : plugin CycloneDX appelé par ses coordonnées ; Gradle : plugin ajouté par un script d'initialisation pour cette seule commande, version adaptée au Gradle du projet : 3.x à partir de 8.4, 2.x pour 8.0–8.3, 1.x avant), l'analyse en ligne, l'enregistre pour l'interface web et écrit `legacyguard.patch`.
+**Linux et macOS**
 
-Il lève seul les blocages courants :
+```bash
+jar="$HOME/Downloads/legacyguard-2.3.0.jar"
+shasum -a 256 "$jar"  # ou sha256sum "$jar" sous Linux
+```
+
+Après vérification de l’empreinte, exécutez les deux commandes suivantes dans le même terminal.
+
+```bash
+java -jar "$jar" --version
+java -jar "$jar" init
+```
+
+La commande `init` lance Maven ou Gradle pour produire un inventaire CycloneDX (SBOM), effectue l’analyse en ligne et enregistre le rapport localement. Elle peut écrire ou remplacer `legacyguard.patch` à la racine du projet. Conservez une copie de tout ancien patch utile avant de lancer la commande. Si aucun patch n’est généré, ne réutilisez pas un ancien fichier.
+
+### Consulter le rapport
+
+Dans le même terminal, démarrez l’interface sur un port libre.
+
+```sh
+java -jar "$jar" --server 0
+```
+
+Ouvrez l’adresse exacte `http://127.0.0.1:PORT` affichée par le serveur. Gardez le terminal ouvert. Choisissez le rôle **Validateur** et saisissez le code temporaire correspondant. Ne communiquez pas ces codes. Les rôles sont locaux et ne vérifient aucune identité d’entreprise.
+
+- **Couverture** — Vérifiez combien de composants ont été interrogés. Une analyse incomplète ou hors ligne ne permet pas de conclure à l’absence d’avis. Une analyse complète reste limitée aux versions inventoriées et aux avis connus.
+- **Priorités** — Le rapport classe les actions selon l’exploitation observée dans le catalogue CISA KEV, la gravité CVSS, le score EPSS et le nombre d’avis visés.
+- **Fichiers** — Pour voir les chemins dans l’interface, ouvrez **Examiner le patch**, sélectionnez le dossier correspondant au rapport, puis choisissez **Corriger avec le bloc compatible**. Si l’analyse est partielle et propose des corrections, l’import se trouve dans **Avancé**. Vous pouvez aussi lire le fichier `legacyguard.patch` produit par cette exécution de `init`.
+
+Avant l’import, les estimations sont théoriques. Après génération du patch dans l’interface, le chiffre principal tient compte des modifications effectivement proposées. Une action marquée **Non placé** reste à traiter manuellement. Relisez le diff, testez les changements sur une branche dédiée, puis régénérez l’inventaire et relancez l’analyse pour mesurer le résultat.
+
+### Données et limites
+
+L’interface est réservée à la machine locale. Ne l’exposez pas sur le réseau. Les analyses sont stockées par défaut dans `~/.legacyguard/scans`. Le build peut télécharger des dépendances et exécuter des scripts du projet. Le contrôle en ligne peut transmettre des coordonnées de dépendances et des versions à OSV et Maven Central, et des identifiants CVE à FIRST. Il peut aussi télécharger le catalogue CISA KEV.
+
+Pour inventorier un SBOM existant sans lancer le build ni interroger OSV, utilisez `java -jar "$jar" --scan chemin/vers/bom.json` sans l’option `--online`.
+
+Le rapport ne certifie ni la sécurité du projet, ni l’exploitabilité d’un avis dans votre environnement, ni la compatibilité des versions proposées. Le dépôt n’accorde aucune licence open source.
+
+## Fonctionnement détaillé de `init`
+
+La commande traite plusieurs problèmes de configuration courants.
 
 | Situation | Ce que fait `init` |
 |---|---|
@@ -60,9 +103,9 @@ Générer le SBOM CycloneDX du projet à analyser :
 ./gradlew cyclonedxBom                                                                      # → build/reports/cyclonedx/bom.json (application.cdx.json avec Spring Boot)
 ```
 
-Puis, à la racine du projet : `java -jar legacyguard-X.Y.Z.jar --scan . --online --patch-pom .` retrouve le SBOM le plus récent écrit par le build (Maven, Gradle, Spring Boot) et écrit `legacyguard.patch`, à appliquer avec `git apply legacyguard.patch`. Si l'analyse ne trouve aucune faille, ou aucune version corrigée applicable, aucun patch n'est écrit et la raison est affichée. Les erreurs prévisibles (fichier introuvable, analyse hors ligne, option invalide) s'affichent en une phrase, code de sortie 1.
+Puis, à la racine du projet : `java -jar "$jar" --scan . --online --patch-pom .` retrouve le SBOM le plus récent écrit par le build (Maven, Gradle, Spring Boot) et écrit `legacyguard.patch`, à relire avant toute application. Si l'analyse ne trouve aucun avis correspondant, ou aucune version corrigée applicable, aucun patch n'est écrit et la raison est affichée. Les erreurs prévisibles (fichier introuvable, analyse hors ligne, option invalide) s'affichent en une phrase, code de sortie 1.
 
-Le jar (≈ 350 Ko, aucune dépendance) contient l'application, l'interface web et le SBOM de démonstration ; il se lance depuis n'importe quel dossier. Les analyses et caches sont rangés dans `~/.legacyguard` (ou `LEGACYGUARD_DATA_DIR`), jamais à côté du jar.
+Le JAR autonome contient l'application, l'interface web et le SBOM de démonstration ; il se lance depuis n'importe quel dossier. Les analyses et caches sont rangés dans `~/.legacyguard` (ou `LEGACYGUARD_DATA_DIR`), jamais à côté du jar.
 
 Publier une version : `git tag vX.Y.Z && git push origin vX.Y.Z`. Le workflow **Publication** relance les tests (dont `tests/jar-smoke.sh`, qui lance le jar seul depuis un dossier vide), construit le jar avec `./package.sh`, vérifie son empreinte et sa version, puis crée la Release GitHub avec les notes générées.
 
@@ -73,7 +116,7 @@ En haut de chaque rapport, l'interface répond à « que faire en premier ? », 
 - **Estimation** : avant import, les avis restants des blocs compatible et étendu, présentés comme une **estimation théorique**. Après import, le chiffre principal est celui du **patch réellement produit** ; les estimations théoriques restent affichées à côté, libellées comme telles. « Estimation ajustée » quand une correction n'a pas pu être placée : les corrections absentes et la montée du parent Spring Boot non placée sont nommées, et l'action correspondante est marquée « Non placé ».
 - **Actions à examiner** : regroupées par ce qui change ensemble (une propriété Spring Boot et toutes les dépendances qu'elle gouverne, le parent, ou une dépendance), avec versions actuelle et cible, type de montée (corrective, mineure, majeure), et, après import du projet, les fichiers et l'endroit modifié dans chacun.
 - **Classement calculé** : exploitation observée (CISA KEV), puis gravité CVSS maximale, score EPSS maximal, nombre d'avis corrigés ; valeurs inconnues après les connues ; à égalité, plus de fichiers, puis le parent, puis l'ordre alphabétique. Les cinq premières actions sont affichées, les autres repliées.
-- **États** : projet à corriger, estimation ajustée, projet sans faille (N/N vérifiées), analyse incomplète (jamais présentée comme une validation), hors ligne (nombre d'avis inconnu), projet importé différent de l'analyse (téléchargement désactivé), avis sans correctif automatique.
+- **États** : projet à corriger, estimation ajustée, aucun avis correspondant (N/N vérifiées), analyse incomplète (jamais présentée comme une validation), hors ligne (nombre d'avis inconnu), projet importé différent de l'analyse (téléchargement désactivé), avis sans correctif automatique.
 
 L'import du dossier du projet et la pull request GitHub sont sous « Examiner le patch ». Pour une analyse incomplète qui propose des correctifs, ils restent disponibles dans « Avancé », avec l'avertissement d'analyse incomplète et le contrôle d'identité du projet. Une réponse de patch n'est affichée que pour le rapport et la demande toujours actifs : ouvrir un autre rapport, ou relancer en mode étendu, rend l'ancienne réponse obsolète. La vérification d'archives de preuves du pipeline (PetClinic, empreinte SHA-256) est repliée dans « Avancé », sous la liste des rapports. Tous les écrans précédents (indicateurs, avis détaillés, correctifs à copier, graphe, preuves Maven) restent disponibles dans « Avancé », et les exports en bas du rapport.
 
