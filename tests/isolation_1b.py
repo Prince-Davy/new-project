@@ -273,6 +273,7 @@ class Ctx:
     def __init__(self, work):
         self.work = work
         self.jars = {}          # profile -> JAR built from a clean copy (P1, P2)
+        self.classes = {}       # profile -> the build output package.sh made that JAR from (trusted comparison, L tests)
 
 
 def p1(ctx):
@@ -287,7 +288,9 @@ def p1(ctx):
                 f"code {code}" + ("" if code == 0 else " : " + " | ".join(l for l in out.splitlines() if "error" in l.lower() or "package.sh" in l)[:600]),
                 code == 0 and jar is not None and "Distribution vérifiée : consultation" in out,
                 command=f"bash package.sh {VERSION} --profile consultation (dans « {os.path.basename(copy)} »)")
-    if ok: ctx.jars["consultation"] = jar
+    if ok:
+        ctx.jars["consultation"] = jar
+        ctx.classes["consultation"] = os.path.join(copy, "build/jar-classes-consultation")
 
 
 def p2(ctx):
@@ -299,6 +302,7 @@ def p2(ctx):
               code == 0 and jar is not None and "Distribution vérifiée : java-patch" in out, witness="supprimés : " + ", ".join(removed),
               command=f"bash package.sh {VERSION} --profile java-patch"):
         ctx.jars["java-patch"] = jar
+        ctx.classes["java-patch"] = os.path.join(copy, "build/jar-classes-java-patch")
     full = os.path.join(ctx.work, "copie complète")
     copy_repo(full)
     digests = {}
@@ -309,6 +313,7 @@ def p2(ctx):
             seen[profile] = content_digest(j) if j else f"échec {c}: {o[-300:]}"
             if j and profile == "standard" and "standard" not in ctx.jars:
                 ctx.jars["standard"] = shutil.copy2(j, os.path.join(ctx.work, "standard.jar"))
+            if j: ctx.classes.setdefault(profile + "@complète", os.path.join(full, "build/jar-classes" if profile == "standard" else f"build/jar-classes-{profile}"))
         digests[" → ".join(order)] = seen
     a, b = list(digests.values())
     record("P2", "ordre de construction sans effet sur le contenu", "contenus identiques dans les deux ordres",
@@ -419,6 +424,116 @@ def p4(ctx):
         record("P4", f"{label} : démarrage", "refus explicite, jamais de repli silencieux", f"code {code} : {out.strip()[:160]}",
                not silent and "NoClassDefFound" not in out and ("Distribution invalide" in out or "Distribution incomplète" in out),
                command="java -jar ALTÉRÉ.jar --capabilities")
+
+
+def rebuild(src, dest, replace=None, add=None, remove=(), duplicate=()):
+    """A copy of a JAR with entries replaced, added, removed or written twice (a second entry of the same name)."""
+    replace, add = replace or {}, add or {}
+    with zipfile.ZipFile(src) as zin, zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as zout:
+        for item in zin.infolist():
+            if item.filename in remove: continue
+            data = replace.get(item.filename, zin.read(item.filename))
+            zout.writestr(item, data)
+            if item.filename in duplicate:
+                import warnings
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore")
+                    zout.writestr(item.filename, data + b"\0")
+        for name, data in add.items(): zout.writestr(name, data)
+    return dest
+
+
+def fake_main(folder, witness, exit_code):
+    """com.legacyguard.Main replaced: prints the capabilities a consultation JAR reports, writes a witness file, exits."""
+    src = os.path.join(folder, "src", "com", "legacyguard"); os.makedirs(src, exist_ok=True)
+    open(os.path.join(src, "Main.java"), "w").write(
+        "package com.legacyguard;\npublic final class Main { public static void main(String[] a) throws Exception {\n"
+        f"  java.nio.file.Files.writeString(java.nio.file.Path.of({json.dumps(witness)}), \"exécuté\");\n"
+        "  System.out.println(\"{\\\"version\\\":\\\"qa\\\",\\\"distribution\\\":\\\"consultation\\\",\\\"mission\\\":\\\"consultation\\\"}\");\n"
+        f"  System.exit({exit_code}); }} }}\n")
+    out = os.path.join(folder, "classes")
+    code, log = run(["javac", "--release", "21", "-d", out, os.path.join(src, "Main.java")], cwd=folder)
+    assert code == 0, log
+    return open(os.path.join(out, "com", "legacyguard", "Main.class"), "rb").read()
+
+
+def pl(ctx):
+    """The delivery check itself (counter-audit of PR 49): static by default, a statically invalid JAR never run, the
+    dynamic check reserved to trusted artefacts with its exit code checked, jdeps' exit code checked, duplicates
+    refused, inner classes as documented (structure for a received JAR, exact identity against the build output)."""
+    check = os.path.join(REPO, "tools/check-distribution.sh")
+    cons, std = ctx.jars.get("consultation"), ctx.jars.get("standard")
+    if not (cons and std):
+        record("L", "JAR disponibles", "consultation et standard", "manquants", False); return
+    folder = os.path.join(ctx.work, "contrôle de livraison"); os.makedirs(folder, exist_ok=True)
+    def checker(*args, env=None):
+        return run(["bash", check, *args], cwd=folder, env=env, timeout=240)
+    last = lambda out: (out.strip().splitlines() or [""])[-1][:160]
+    # L1. Valid distributions, received (static, default).
+    for profile in ("standard", "consultation", "java-patch"):
+        jar = ctx.jars.get(profile)
+        code, out = checker(jar, profile)
+        record("L1", f"{profile} valide, contrôle statique par défaut", "accepté (code 0)", f"code {code} : {last(out)}", code == 0,
+               command=f"bash tools/check-distribution.sh JAR {profile}")
+    # L2. Valid distributions, trusted (built here): exact comparison with the build output, then run.
+    for profile in ("consultation", "java-patch", "standard"):
+        jar, classes = ctx.jars.get(profile), ctx.classes.get(profile) or ctx.classes.get(profile + "@complète")
+        code, out = checker("--run", "--classes", classes, jar, profile)
+        record("L2", f"{profile} valide, artefact de confiance (--run --classes)", "accepté (code 0)", f"code {code} : {last(out)}", code == 0)
+    # L3. A statically invalid JAR is never run, whatever the mode: its Main would leave a witness file.
+    witness = os.path.join(folder, "témoin-L3.txt")
+    main_ok = fake_main(os.path.join(folder, "main-témoin"), witness, 0)
+    forbidden = {e: zipfile.ZipFile(std).read(e) for e in jar_entries(std) if top_level(e) == "ProjectInit"}
+    bad = rebuild(cons, os.path.join(folder, "invalide-témoin.jar"), replace={PKG + "Main.class": main_ok}, add=forbidden)
+    for args, label in (([], "statique"), (["--run"], "--run"), (["--run", "--classes", ctx.classes.get("consultation", "")], "--run --classes")):
+        if os.path.exists(witness): os.remove(witness)
+        code, out = checker(*args, bad, "consultation")
+        record("L3", f"JAR statiquement invalide ({label}) : jamais exécuté", "refus, aucun fichier témoin",
+               f"code {code}, témoin {'PRÉSENT (exécuté)' if os.path.exists(witness) else 'absent'} : {last(out)}",
+               code != 0 and not os.path.exists(witness), proof="Main remplacé écrivant un fichier témoin")
+    # L4. A dynamic check that fails is refused, the program's exit code included (expected output, exit code 3).
+    witness4 = os.path.join(folder, "témoin-L4.txt")
+    exits3 = rebuild(cons, os.path.join(folder, "sortie-3.jar"), replace={PKG + "Main.class": fake_main(os.path.join(folder, "main-3"), witness4, 3)})
+    digest = hashlib.sha256(open(exits3, "rb").read()).hexdigest()
+    code, out = checker("--run", "--sha256", digest, exits3, "consultation")
+    record("L4", "contrôle dynamique en erreur (sortie attendue, code de sortie 3)", "refus citant le code de sortie",
+           f"code {code} : {last(out)}", code != 0 and "code de sortie 3" in out, command="check-distribution.sh --run --sha256 EMPREINTE")
+    code, out = checker("--run", "--classes", ctx.classes.get("consultation", ""), exits3, "consultation")
+    record("L4", "octets d'une classe remplacés, comparaison à la construction", "refus avant exécution (octets différents)",
+           f"code {code} : {last(out)}", code != 0 and "octets" in out)
+    # L8. The dynamic check is reserved to trusted artefacts: --run alone, or a wrong checksum, never runs the JAR.
+    witness8 = os.path.join(folder, "témoin-L8.txt")
+    valid_witness = rebuild(cons, os.path.join(folder, "valide-témoin.jar"), replace={PKG + "Main.class": fake_main(os.path.join(folder, "main-8"), witness8, 0)})
+    for args, label in ((["--run"], "--run sans --classes ni --sha256"), (["--run", "--sha256", "0" * 64], "--run avec une empreinte fausse")):
+        if os.path.exists(witness8): os.remove(witness8)
+        code, out = checker(*args, valid_witness, "consultation")
+        record("L8", f"{label} : jamais exécuté", "refus, aucun fichier témoin",
+               f"code {code}, témoin {'PRÉSENT (exécuté)' if os.path.exists(witness8) else 'absent'} : {last(out)}", code != 0 and not os.path.exists(witness8))
+    # L5. jdeps: an error is a refusal, whether it says so or not.
+    fake = os.path.join(folder, "faux-jdeps"); os.makedirs(fake, exist_ok=True)
+    open(os.path.join(fake, "jdeps"), "w").write("#!/bin/sh\nexit 2\n"); os.chmod(os.path.join(fake, "jdeps"), 0o755)
+    code, out = checker(cons, "consultation", env=child_env(PATH=fake + os.pathsep + os.environ.get("PATH", "")))
+    record("L5", "jdeps en erreur sans message (code 2)", "refus citant jdeps", f"code {code} : {last(out)}", code != 0 and "jdeps" in out)
+    garbage = rebuild(cons, os.path.join(folder, "classe-corrompue.jar"), replace={PKG + "AppInfo.class": b"\xca\xfe\xba\xbe pas une classe"})
+    code, out = checker(garbage, "consultation")
+    record("L5", "classe corrompue (AppInfo.class)", "refus", f"code {code} : {last(out)}", code != 0)
+    # L6. Two entries with the same name: refused (a ZIP may hold both; which one runs is not obvious).
+    dup = rebuild(cons, os.path.join(folder, "doublon.jar"), duplicate=[PKG + "ScanStore.class"])
+    code, out = checker(dup, "consultation")
+    record("L6", "entrée en double (ScanStore.class)", "refus citant le doublon", f"code {code} : {last(out)}", code != 0 and "double" in out)
+    # L7. Inner classes: an unknown X$Y.class of an allowed X passes the structural check of a received JAR (documented
+    # limit: no binary integrity), and is refused against the build output.
+    inner = rebuild(cons, os.path.join(folder, "interne.jar"),
+                    add={PKG + "ScanStore$Injectee.class": zipfile.ZipFile(cons).read(PKG + "ScanComparison.class")})
+    code, out = checker(inner, "consultation")
+    record("L7", "classe interne inconnue d'une classe autorisée, JAR reçu (statique)", "acceptée : limite documentée",
+           f"code {code} : {last(out)}", code == 0)
+    code, out = checker("--classes", ctx.classes.get("consultation", ""), inner, "consultation")
+    record("L7", "même JAR comparé à la construction (--classes)", "refus (entrée absente de la construction)",
+           f"code {code} : {last(out)}", code != 0 and "ScanStore$Injectee" in out)
+    orphan = rebuild(cons, os.path.join(folder, "orpheline.jar"), add={PKG + "ProjectInit$Kind.class": forbidden.get(PKG + "ProjectInit$Kind.class", b"x")})
+    code, out = checker(orphan, "consultation")
+    record("L7", "classe interne d'une classe exclue (ProjectInit$Kind), JAR reçu", "refus", f"code {code} : {last(out)}", code != 0 and "ProjectInit" in out)
 
 
 def p5_p6_p3dyn(ctx):
@@ -671,7 +786,7 @@ def main():
                 ctx.jars[profile] = given
                 record("P1" if profile == "consultation" else "P2", f"{profile} : JAR de remplacement", "JAR construit par P1/P2",
                        f"JAR fourni ({given}), tests suivants exécutés dessus", False)
-        for name, fn in (("P3", p3), ("P4", p4), ("P5", p5_p6_p3dyn), ("P7", p7), ("P8", p8), ("P9", p9)):
+        for name, fn in (("P3", p3), ("P4", p4), ("L", pl), ("P5", p5_p6_p3dyn), ("P7", p7), ("P8", p8), ("P9", p9)):
             if only and name not in only and not (name == "P5" and "P6" in only): continue
             try: fn(ctx)
             except Exception as ex:  # a crash is a failure of that test, never a silent pass
