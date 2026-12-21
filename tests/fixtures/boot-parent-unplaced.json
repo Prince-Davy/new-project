@@ -249,6 +249,13 @@
     "path": "pom.xml",
     "changed": true
    }
-  ]
+  ],
+  "compatibility": [],
+  "verification": {
+   "generated": true,
+   "compiled": "NOT_VERIFIED",
+   "tested": "NOT_VERIFIED",
+   "reanalysed": "NOT_VERIFIED"
+  }
  }
 }

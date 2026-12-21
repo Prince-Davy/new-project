@@ -1,0 +1,61 @@
+name: PetClinic 28ea39c — Spring Boot 2.6.3 migration (non-regression)
+# The patch LegacyGuard generates for spring-projects/spring-petclinic 28ea39c, checked state by state:
+# generated (with its compatibility points), compiled alone, tested (alone: recorded; with LegacyGuard's three
+# recommendations: 40 tests, 1 disabled upstream), then analysed again (measured = estimated). Needs OSV online.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'src/main/java/**'
+      - 'tests/petclinic-compat.sh'
+      - '.github/workflows/petclinic-compat.yml'
+permissions:
+  contents: read
+jobs:
+  petclinic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [compatible, extended]
+    steps:
+      - name: Checkout LegacyGuard
+        uses: actions/checkout@v7
+      - name: Checkout Spring PetClinic 28ea39c
+        uses: actions/checkout@v7
+        with:
+          repository: spring-projects/spring-petclinic
+          ref: 28ea39cb0c501d638f8fdc04d6fbd9653453ea98
+          path: petclinic-28ea39c
+          persist-credentials: false
+      - name: Set up Java 17 (PetClinic) and 21 (LegacyGuard)
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: |
+            17
+            21
+      - name: Build LegacyGuard
+        run: |
+          mkdir -p build/classes
+          find src/main/java -name '*.java' -print0 | xargs -0 javac --release 21 -encoding UTF-8 -d build/classes
+      - name: Generate, compile, test and analyse again (${{ matrix.mode }})
+        env:
+          PETCLINIC_JAVA_HOME: ${{ env.JAVA_HOME_17_X64 }}
+        run: |
+          chmod +x petclinic-28ea39c/mvnw tests/petclinic-compat.sh
+          tests/petclinic-compat.sh petclinic-28ea39c ${{ matrix.mode }} petclinic-results
+          cat petclinic-results/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Save results
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: petclinic-28ea39c-${{ matrix.mode }}
+          path: |
+            petclinic-results/*.log
+            petclinic-results/*.md
+            petclinic-results/*.stat
+            petclinic-results/legacyguard.patch
+          if-no-files-found: warn
+          retention-days: 14

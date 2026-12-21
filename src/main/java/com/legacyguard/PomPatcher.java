@@ -25,9 +25,13 @@ public final class PomPatcher {
         out.put("javaVersion", project.get("javaVersion"));
         out.put("predictedAdvisoriesAfter", project.get("predictedAdvisoriesAfter"));
         out.put("beyondThisBlock", project.get("beyondThisBlock"));
+        // The patch state and compatibility points of the project result, unchanged: generated only when this pom changed.
         for (String key : List.of("incoming", "shifted", "incomingChecked", "incomingComplete", "predictedAdvisoryIds", "distinctAdvisories",
-                "analysisComplete", "projectMatch", "estimateAdjusted"))
+                "analysisComplete", "projectMatch", "estimateAdjusted", "compatibility", "verification", "resourceCoverage",
+                "mysqlRelocated", "mysqlExplicit", "mysqlReview"))
             if (project.containsKey(key)) out.put(key, project.get(key));
+        if (out.containsKey("verification"))
+            out.put("verification", ProjectPatcher.verification(Boolean.TRUE.equals(file.get("changed"))));
         return out;
     }
 }

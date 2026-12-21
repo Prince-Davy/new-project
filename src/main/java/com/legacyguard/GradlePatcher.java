@@ -327,6 +327,45 @@ public final class GradlePatcher {
                     if (BOOT_PLUGIN.equals(e.coordinate())) catalogVersion(c, e, BOOT_PLUGIN, "", bootParent, "plugin Spring Boot du catalogue", "PARENT", changes, notes, propertyValues);
         }
 
+        // 1b. Spring Boot 2.7.8+ manages the MySQL driver as com.mysql:mysql-connector-j only. Only a dependency declaration
+        // without version ("runtimeOnly 'mysql:mysql-connector-java'"), in a dependencies block of a script whose versions
+        // come from the Spring Boot this patch upgrades, is relocated. Explicit versions, catalogs and any other mention
+        // (assignment, map notation, script without that management) keep their text and are reported.
+        List<String> relocated = new ArrayList<>(), explicitMysql = new ArrayList<>(), catalogMysql = new ArrayList<>(), reviewMysql = new ArrayList<>();
+        String[] boot = ProjectPatcher.bootUpgrade(changes);
+        if (Compatibility.crosses(boot[0], boot[1], Compatibility.MYSQL_RELOCATED_IN)) {
+            boolean rootBoot = root != null && applies(root, BOOT_PLUGIN, catalogs);
+            for (Source s : scripts) {
+                if (!s.build()) continue;
+                boolean managed = (applies(s, BOOT_PLUGIN, catalogs) || (centralised && rootBoot))
+                        && (depMgmtEverywhere || applies(s, DEP_MGMT_PLUGIN, catalogs))
+                        || s.code.contains("spring-boot-dependencies") || s.code.contains("SpringBootPlugin.BOM_COORDINATES");
+                List<int[]> blocks = dependencyBlocks(s);
+                Set<Integer> handled = new java.util.HashSet<>();
+                Matcher d = MYSQL_DECLARATION.matcher(s.code);
+                while (d.find()) {
+                    int at = d.start(3);
+                    if (blocks.stream().noneMatch(b -> at > b[0] && at < b[1]) || NOT_CONFIGURATIONS.contains(d.group(1))) continue;
+                    handled.add(at);
+                    String where = s.path + ":" + line(s.text, at);
+                    if (d.group(5) != null) explicitMysql.add(where);
+                    else if (!managed) reviewMysql.add(where);
+                    else {
+                        s.edits.add(new Edit(d.start(3) + 1, d.end(3) - 1, Compatibility.MYSQL_NEW));
+                        relocated.add(s.path);
+                    }
+                }
+                Matcher any = Pattern.compile("mysql-connector-java").matcher(s.code);
+                while (any.find()) {
+                    int at = any.start();
+                    if (handled.stream().anyMatch(h -> at > h && at < h + 40)) continue;
+                    reviewMysql.add(s.path + ":" + line(s.text, at));
+                }
+            }
+            for (Catalog c : catalogs)
+                if (c.source.text.contains("mysql-connector-java")) catalogMysql.add(c.source.path + ":" + line(c.source.text, c.source.text.indexOf("mysql-connector-java")));
+        }
+
         // 2. Each block entry.
         boolean bootPresent = !bootParent.isEmpty() || scripts.stream().anyMatch(s -> applies(s, BOOT_PLUGIN, catalogs));
         for (Object raw : Json.arrayOrEmpty(block.get("entries"))) {
@@ -428,6 +467,10 @@ public final class GradlePatcher {
         out.put("patch", patch.toString());
         out.put("changes", dedupe(changes));
         out.put("notes", List.copyOf(new LinkedHashSet<>(notes)));
+        out.put("mysqlRelocated", List.copyOf(new LinkedHashSet<>(relocated)));
+        out.put("mysqlExplicit", List.copyOf(new LinkedHashSet<>(explicitMysql)));
+        out.put("mysqlCatalog", List.copyOf(new LinkedHashSet<>(catalogMysql)));
+        out.put("mysqlReview", List.copyOf(new LinkedHashSet<>(reviewMysql)));
         out.put("javaVersion", java);
         out.put("modules", modules.stream().map(m -> {
             Map<String,Object> d = new LinkedHashMap<>();
@@ -449,6 +492,40 @@ public final class GradlePatcher {
     }
 
     /** Whether a script applies a plugin, by id or through a catalog alias of that id. */
+    /**
+     * A dependency declaration of the old MySQL driver: a configuration name, then the coordinates as the only argument,
+     * with or without version, at the start of a statement: runtimeOnly 'mysql:mysql-connector-java',
+     * runtimeOnly("mysql:mysql-connector-java:8.0.28"). Group 3: the literal with its quotes; group 4: ":version".
+     */
+    private static final Pattern MYSQL_DECLARATION = Pattern.compile(
+            "(?m)(?:^|[{;])[ \\t]*([A-Za-z_][A-Za-z0-9_]*)[ \\t]*(\\(?)[ \\t]*(([\"'])mysql:mysql-connector-java(:[^\"'\\s]+)?\\4)[ \\t]*\\)?[ \\t]*(?=$|[;}{]|//)");
+    /** Identifiers that open a statement but are no dependency configuration. */
+    private static final Set<String> NOT_CONFIGURATIONS = Set.of("def", "val", "var", "final", "String", "classpath", "println",
+            "print", "return", "ext", "extra", "assert", "throw");
+
+    /** [open, close] of every dependencies { } block outside buildscript { } (the build's own classpath). */
+    private static List<int[]> dependencyBlocks(Source s) {
+        List<int[]> out = new ArrayList<>();
+        int[] buildscript = block(s.structure, "buildscript", 0, 0, s.structure.length());
+        Matcher m = Pattern.compile("(?<![A-Za-z0-9_.])dependencies\\s*\\{").matcher(s.structure);
+        while (m.find()) {
+            int open = m.end() - 1, level = 0;
+            if (buildscript != null && open > buildscript[0] && open < buildscript[1]) continue;
+            for (int i = open; i < s.structure.length(); i++) {
+                char c = s.structure.charAt(i);
+                if (c == '{') level++;
+                else if (c == '}' && --level == 0) { out.add(new int[] {open, i}); break; }
+            }
+        }
+        return out;
+    }
+
+    private static int line(String text, int offset) {
+        int n = 1;
+        for (int i = 0; i < offset && i < text.length(); i++) if (text.charAt(i) == '\n') n++;
+        return n;
+    }
+
     private static boolean applies(Source s, String pluginId, List<Catalog> catalogs) {
         if (s.code.contains("\"" + pluginId + "\"") || s.code.contains("'" + pluginId + "'")) return true;
         for (Catalog c : catalogs)

@@ -370,10 +370,72 @@ function projectImportForm(o) {
 }
 const POM_SKIPPED_DIRS = new Set(['target', 'build', 'node_modules', '.git', '.idea', '.mvn', 'out', '.gradle']);
 // Maven or Gradle build files LegacyGuard edits (same list as ProjectPatcher.isBuildFile).
+// Read only, never patched: application properties and SQL scripts let the patch warn about Spring Boot migrations.
+function isResourceFile(path) {
+  const at = path.startsWith('src/main/resources/') ? 0 : path.indexOf('/src/main/resources/') + 1;
+  if (at <= 0 && !path.startsWith('src/main/resources/')) return false;
+  const rest = path.slice(at + 'src/main/resources/'.length), name = rest.split('/').pop();
+  return (!rest.includes('/') && /^application[A-Za-z0-9_.-]*\.(properties|ya?ml)$/.test(name)) || name.endsWith('.sql');
+}
 function isBuildFile(path) {
   const parts = path.split('/'), name = parts[parts.length - 1];
   return name === 'pom.xml' || ['build.gradle', 'build.gradle.kts', 'settings.gradle', 'settings.gradle.kts', 'gradle.properties'].includes(name)
     || (parts.length >= 2 && parts[parts.length - 2] === 'gradle' && name.endsWith('.versions.toml'));
+}
+// Limits shared with the engine (ProjectPatcher): build files all sent or refused; resources read only, by a fixed
+// rule, the others counted as not read. The request stays under the server's 24 MiB, measured in UTF-8 bytes.
+const PROJECT_LIMITS = {builds: 300, buildFile: 2 * 1024 * 1024, buildTotal: 16 * 1024 * 1024,
+  resources: 100, resourceFile: 512 * 1024, resourceTotal: 8 * 1024 * 1024, request: 24 * 1024 * 1024 - 64 * 1024};
+function projectBuildError(builds) {
+  if (!builds.length) return 'Choisissez d’abord le dossier du projet (Maven ou Gradle) ou son pom.xml.';
+  if (builds.length > PROJECT_LIMITS.builds) return `Trop de fichiers de build (${PROJECT_LIMITS.builds} maximum).`;
+  const big = builds.find(e => e.file.size > PROJECT_LIMITS.buildFile);
+  if (big) return `${big.path} dépasse 2 Mo.`;
+  if (builds.reduce((n, e) => n + e.file.size, 0) > PROJECT_LIMITS.buildTotal) return 'Projet trop volumineux (16 Mo de fichiers de build maximum).';
+  return '';
+}
+// Same order and limits as ProjectPatcher.resourcesToRead: application files, then SQL scripts, each by path.
+function resourceOrder(a, b) {
+  const ka = a.path.endsWith('.sql') ? 1 : 0, kb = b.path.endsWith('.sql') ? 1 : 0;
+  return ka - kb || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+}
+function resourcesToSend(resources) {
+  const keep = [];
+  let total = 0;
+  for (const r of [...resources].sort(resourceOrder)) {
+    if (r.file.size > PROJECT_LIMITS.resourceFile || keep.length >= PROJECT_LIMITS.resources || total + r.file.size > PROJECT_LIMITS.resourceTotal) continue;
+    keep.push(r);
+    total += r.file.size;
+  }
+  return keep;
+}
+// {json} of the request, or {error}. Resources that do not fit (limits, unreadable, transport) are dropped from the
+// end and counted by kind in "omitted", so the result says what was not read: never a silent cut.
+async function projectPayload(entries, readText) {
+  const builds = entries.filter(e => isBuildFile(e.path)), resources = entries.filter(e => !isBuildFile(e.path) && isResourceFile(e.path));
+  const refused = projectBuildError(builds);
+  if (refused) return {error: refused};
+  const files = [];
+  for (const b of builds) files.push({path: b.path, content: await readText(b)});
+  const sent = [];
+  for (const r of resourcesToSend(resources)) {
+    try { sent.push({path: r.path, content: await readText(r)}); } catch (unreadable) { /* counted below */ }
+  }
+  const size = text => new TextEncoder().encode(text).length;
+  const json = list => JSON.stringify({files: files.concat(list), omitted: omittedOf(resources, list)});
+  const base = size(json([]));
+  if (base > PROJECT_LIMITS.request) return {error: 'Projet trop volumineux pour une requête (24 Mo maximum avec les fichiers de build).'};
+  // Each resource costs its own JSON plus a comma; the 64 KiB margin covers the change in the omission counts.
+  let total = base + sent.reduce((n, f) => n + size(JSON.stringify(f)) + 1, 0);
+  while (sent.length && total > PROJECT_LIMITS.request) total -= size(JSON.stringify(sent.pop())) + 1;
+  let body = json(sent);
+  while (sent.length && size(body) > PROJECT_LIMITS.request) { sent.pop(); body = json(sent); }
+  return {json: body, sent: sent.length, omitted: omittedOf(resources, sent)};
+}
+function omittedOf(resources, sent) {
+  const done = new Set(sent.map(f => f.path));
+  const left = resources.filter(r => !done.has(r.path));
+  return {application: left.filter(r => !r.path.endsWith('.sql')).length, sql: left.filter(r => r.path.endsWith('.sql')).length};
 }
 // Build files of an imported folder, with paths relative to the project root (its top folder removed).
 function projectPomEntries(files) {
@@ -381,7 +443,7 @@ function projectPomEntries(files) {
   for (const f of files) {
     const parts = String(f.webkitRelativePath || f.name).split('/').filter(Boolean);
     if (parts.length > 1) parts.shift();
-    if (!isBuildFile(parts.join('/')) || parts.slice(0, -1).some(p => POM_SKIPPED_DIRS.has(p))) continue;
+    if (!(isBuildFile(parts.join('/')) || isResourceFile(parts.join('/'))) || parts.slice(0, -1).some(p => POM_SKIPPED_DIRS.has(p))) continue;
     out.push({path: parts.join('/'), file: f});
   }
   return out.sort((a, b) => a.path.split('/').length - b.path.split('/').length || a.path.localeCompare(b.path));
@@ -403,7 +465,11 @@ function projectPatchResult(r) {
   const files = list(r.files), changed = files.filter(f => f.changed), modules = list(r.modules);
   const changes = list(r.changes).map(c =>
     `<tr><td><code>${escapeHtml(c.file)}</code></td><td>${escapeHtml(c.coordinate)}</td><td>${escapeHtml(c.from)} → <strong>${escapeHtml(c.to)}</strong></td><td>${escapeHtml(how[c.how] || c.how)}</td><td><small>${escapeHtml(c.where)}</small></td></tr>`).join('');
-  const notes = list(r.notes).map(n => `<li>${escapeHtml(n)}</li>`).join('');
+  // Compatibility points have their own block (decisionPatchState); the notes keep everything else.
+  const compatText = /^\[(à vérifier|appliqué dans le patch)\] /;
+  const notes = list(r.notes).filter(n => !(typeof decisionPatchState === 'function' && compatText.test(String(n))))
+    .map(n => `<li>${escapeHtml(n)}</li>`).join('');
+  const state = typeof decisionPatchState === 'function' ? decisionPatchState(r) : '';
   const tree = modules.map(m => `<li><code>${escapeHtml(m.path)}</code> · ${escapeHtml(m.coordinate)} · parent ${m.localParent ? `<code>${escapeHtml(m.parent)}</code>` : escapeHtml(m.parent || 'aucun')}${m.springBoot ? ' · Spring Boot' : ''}</li>`).join('');
   const perFile = changed.map((f, i) => `<details class="pom-file-diff"><summary><code>${escapeHtml(f.path)}</code></summary>
       <button type="button" class="pom-download-file" data-index="${i}">Télécharger ce fichier</button>
@@ -416,6 +482,7 @@ function projectPatchResult(r) {
   const none = r.analysisComplete === false ? '<p>Aucune modification automatique possible avec les dépendances vérifiées.</p>'
     : '<p>Aucune modification nécessaire : les versions sont déjà au niveau du bloc.</p>';
   return `${warnings}<p>${summary}</p>
+    ${state}
     ${notes ? `<ul class="beyond-list">${notes}</ul>` : ''}
     ${incomingHtml(r)}
     ${modules.length > 1 ? `<details class="pom-modules"><summary>${modules.length} ${gradle ? 'projets Gradle lus (racine et sous-projets)' : 'pom.xml lus (parents et modules)'}</summary><ul>${tree}</ul></details>` : ''}
@@ -628,17 +695,17 @@ function renderDetail(s) {
       const output = box.querySelector('.pom-patch-result');
       const folder = projectPomEntries(box.querySelector('.pom-dir').files || []);
       const single = box.querySelector('.pom-file').files[0];
-      const entries = folder.length ? folder : single ? [{path: 'pom.xml', file: single}] : [];
-      if (!entries.length) { output.textContent = 'Choisissez d’abord le dossier du projet (Maven ou Gradle) ou son pom.xml.'; return; }
-      if (entries.length > 300) { output.textContent = 'Trop de fichiers de build (300 maximum).'; return; }
-      if (entries.some(e => e.file.size > 2 * 1024 * 1024)) { output.textContent = 'Un fichier de build dépasse 2 Mo.'; return; }
-      if (entries.reduce((n, e) => n + e.file.size, 0) > 16 * 1024 * 1024) { output.textContent = 'Projet trop volumineux (16 Mo de fichiers de build maximum).'; return; }
-      output.textContent = `Correction en cours (${entries.length} fichier(s) de build)…`;
+      const all = folder.length ? folder : single ? [{path: 'pom.xml', file: single}] : [];
+      const builds = all.filter(e => isBuildFile(e.path));
+      const refused = projectBuildError(builds);
+      if (refused) { output.textContent = refused; return; }
+      output.textContent = `Correction en cours (${builds.length} fichier(s) de build)…`;
       const token = ++patchRequestSeq, scanId = s.id;
       try {
-        const files = await Promise.all(entries.map(async e => ({path: e.path, content: await e.file.text()})));
+        const body = await projectPayload(all, e => e.file.text());
+        if (body.error) { output.textContent = body.error; return; }
         const result = await request(`${api}/${encodeURIComponent(scanId)}/project-patch?mode=${encodeURIComponent(button.dataset.mode)}`,
-          {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({files})});
+          {method: 'POST', headers: {'Content-Type': 'application/json'}, body: body.json});
         // Another report was opened, or a newer patch was requested, while this one was running: its result is obsolete.
         if (!patchResponseCurrent(token, scanId)) return;
         output.innerHTML = projectPatchResult(result);
