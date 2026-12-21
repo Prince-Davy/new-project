@@ -43,7 +43,7 @@ public final class SpringBootBomClient {
                 || vulnerableCoordinates.isEmpty()) return BootEvidence.unavailable();
         List<String> published = central.versionsOf(BOOT_BOM);
         if (published == null || published.isEmpty()) return BootEvidence.unavailable();
-        List<String> wanted = vulnerableCoordinates.stream().filter(MavenCentralClient::valid).distinct().toList();
+        List<String> wanted = vulnerableCoordinates.stream().filter(Coordinates::valid).distinct().toList();
         Semaphore slots = new Semaphore(4);
         Map<String,String> importBoms = new java.util.concurrent.ConcurrentHashMap<>();
         List<CompletableFuture<BootOption>> futures = new ArrayList<>();

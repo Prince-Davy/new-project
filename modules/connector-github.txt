@@ -1,0 +1,4 @@
+# Module connector-github (3.0, lot 1B). Connecteur GitHub : branche et pull request.
+# Une source par ligne (src/main/java/com/legacyguard/). Liste lue par package.sh ; Capabilities.MODULES porte la même.
+requires: core pom-model java-patch
+GitHubPullRequest.java

@@ -29,7 +29,6 @@ import java.util.regex.Pattern;
  */
 public final class MavenCentralClient {
     private static final URI OFFICIAL = URI.create("https://repo.maven.apache.org/maven2/");
-    private static final Pattern COORDINATE_PART = Pattern.compile("[A-Za-z0-9_.\\-]{1,120}");
     private static final Pattern VERSION = Pattern.compile("<version>\\s*([^<\\s]{1,100})\\s*</version>");
     private static final int MAX_ARTIFACTS = 300;
     private static final int MAX_RESPONSE = 1024 * 1024;
@@ -112,11 +111,8 @@ public final class MavenCentralClient {
         return new ReleaseEvidence(true, clock.instant().toString(), versions, unreadable);
     }
 
-    static boolean valid(String coordinate) {
-        String[] parts = coordinate == null ? new String[0] : coordinate.split(":");
-        return parts.length == 2 && COORDINATE_PART.matcher(parts[0]).matches()
-                && COORDINATE_PART.matcher(parts[1]).matches() && !parts[0].contains("..") && !parts[1].contains("..");
-    }
+    /** The coordinate check now lives in the core ({@link Coordinates#valid}); kept here for existing callers. */
+    static boolean valid(String coordinate) { return Coordinates.valid(coordinate); }
 
     public boolean enabled() { return enabled; }
 

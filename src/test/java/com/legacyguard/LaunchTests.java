@@ -95,7 +95,7 @@ public final class LaunchTests {
         for (int code : new int[] {0, 3}) {
             List<String> said = new ArrayList<>();
             List<URI> opened = new ArrayList<>();
-            ApiServer server = Main.serveAfterInit(code, "scan-" + code, said::add, uri -> opened.add(uri));
+            ApiServer server = InitCommand.serveAfterInit(code, "scan-" + code, said::add, uri -> opened.add(uri));
             try {
                 String text = String.join("\n", said);
                 ok(opened.size() == 1, "browser asked once");
@@ -116,12 +116,12 @@ public final class LaunchTests {
             }
         }
         List<String> said = new ArrayList<>();
-        ApiServer server = Main.serveAfterInit(0, "scan-x", said::add, uri -> false);
+        ApiServer server = InitCommand.serveAfterInit(0, "scan-x", said::add, uri -> false);
         server.close();
         ok(String.join("\n", said).contains("Ouvrez http://127.0.0.1:" + server.port() + "/ dans votre navigateur"), "no browser: address printed");
         for (String refused : List.of("http://127.0.0.1:8080/?code=abc", "http://example.com/", "file:///etc/passwd")) {
             try {
-                Launch.openBrowser(URI.create(refused));
+                InitCommand.openBrowser(URI.create(refused));
                 throw new AssertionError("opened " + refused);
             } catch (IllegalArgumentException expected) { /* only the bare local address */ }
         }
@@ -163,24 +163,24 @@ public final class LaunchTests {
         xdg.toFile().setExecutable(true);
         java.util.Map<String,String> env = java.util.Map.of("PATH", bin.toString(), "DISPLAY", ":0");
         if (!Launch.windows()) {
-            ok(!Launch.openBrowser(uri, "Linux", env), "launcher failing with exit 1: not opened");
+            ok(!InitCommand.openBrowser(uri, "Linux", env), "launcher failing with exit 1: not opened");
             Files.writeString(xdg, "#!/bin/sh\nexit 0\n");
-            ok(Launch.openBrowser(uri, "Linux", env), "launcher accepted the address: asked");
+            ok(InitCommand.openBrowser(uri, "Linux", env), "launcher accepted the address: asked");
             Files.writeString(xdg, "#!/bin/sh\nsleep 5\n");
-            ok(Launch.openBrowser(uri, "Linux", env), "launcher still running after 2 s: asked");
+            ok(InitCommand.openBrowser(uri, "Linux", env), "launcher still running after 2 s: asked");
         }
-        ok(!Launch.openBrowser(uri, "Linux", java.util.Map.of("PATH", bin.toString())), "no graphical session: nothing launched");
-        ok(!Launch.openBrowser(uri, "Linux", java.util.Map.of("PATH", "/nonexistent", "DISPLAY", ":0")), "no xdg-open: nothing launched");
-        ok(!Launch.openBrowser(uri, "Windows 11", java.util.Map.of("LEGACYGUARD_NO_BROWSER", "1")), "LEGACYGUARD_NO_BROWSER=1");
+        ok(!InitCommand.openBrowser(uri, "Linux", java.util.Map.of("PATH", bin.toString())), "no graphical session: nothing launched");
+        ok(!InitCommand.openBrowser(uri, "Linux", java.util.Map.of("PATH", "/nonexistent", "DISPLAY", ":0")), "no xdg-open: nothing launched");
+        ok(!InitCommand.openBrowser(uri, "Windows 11", java.util.Map.of("LEGACYGUARD_NO_BROWSER", "1")), "LEGACYGUARD_NO_BROWSER=1");
         try {
-            Launch.openBrowser(URI.create("http://127.0.0.1:4321/#scan"), "Linux", env);
+            InitCommand.openBrowser(URI.create("http://127.0.0.1:4321/#scan"), "Linux", env);
             throw new AssertionError("opened an address with a fragment");
         } catch (IllegalArgumentException expected) { /* bare address only */ }
     }
 
     /** Contre-audit 2: the server hands the report id of the run to the signed-in page only, never in the address. */
     static void launchReport(Path data) throws Exception {
-        ApiServer server = Main.serveAfterInit(0, "rapport-B", s -> {}, uri -> false);
+        ApiServer server = InitCommand.serveAfterInit(0, "rapport-B", s -> {}, uri -> false);
         try {
             String base = "http://127.0.0.1:" + server.port();
             HttpClient client = HttpClient.newBuilder().proxy(java.net.ProxySelector.of(null)).build();

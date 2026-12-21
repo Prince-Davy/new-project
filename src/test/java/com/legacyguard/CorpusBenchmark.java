@@ -372,7 +372,7 @@ public final class CorpusBenchmark {
             Path pomFile = dir.resolveSibling("poms").resolve(project + ".pom.xml");
             Path projectDir = dir.resolveSibling("projects").resolve(project);
             results.add(check(project, Files.readString(file), Files.isRegularFile(pomFile) ? Files.readString(pomFile) : null,
-                    Files.isDirectory(projectDir) ? Main.projectPoms(projectDir) : List.of(), engine));
+                    Files.isDirectory(projectDir) ? PatchCommand.projectPoms(projectDir) : List.of(), engine));
             System.err.println("… " + project + " analysé");
         }
         StringBuilder md = new StringBuilder("# Corpus de référence LegacyGuard\n\n");

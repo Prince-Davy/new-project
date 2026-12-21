@@ -114,7 +114,9 @@ public final class Capabilities {
 
     /**
      * A part of LegacyGuard, as delivered: identifier, version, dependencies, capabilities, formats, limits, access it
-     * needs and the tests that cover it. {@code classes}: the files that must be in the JAR for it to be installed.
+     * needs and the tests that cover it. {@code classes}: every top-level class of the module (3.0, lot 1B), each of
+     * which must be in the JAR for the module to be installed; a module partly present makes the distribution invalid.
+     * The build selects each module's sources from modules/ID.txt (same lists; CapabilitiesTests checks they agree).
      */
     record Module(String id, List<String> requires, Set<Capability> capabilities, List<String> formats, String limits,
                   String access, String network, List<String> classes, List<String> tests) {}
@@ -125,27 +127,77 @@ public final class Capabilities {
                     List.of("CycloneDX JSON (SBOM)", "rapports LegacyGuard JSON", "HTML", "CSV"),
                     "SBOM de 2 Mo au plus ; 500 rapports conservés",
                     "lecture du SBOM fourni ; écriture des rapports dans le dossier de données local uniquement",
-                    "aucun", List.of("ScanEngine.class", "ScanStore.class", "ApiServer.class"),
+                    "aucun", List.of("ApiServer", "AppInfo", "Capabilities", "ConsoleText", "Coordinates", "CvssV3", "DependencyGraph",
+                    "EvidenceBundleReview", "HtmlReport", "InventoryReconciliation", "Json", "KevPriority", "Launch", "LocalAccess", "Main",
+                    "MavenEvidence", "MavenEvidenceStore", "MavenVersion", "MigrationPlanner", "Modules", "OverrideSnippets",
+                    "PullRequestConnector", "RemediationPlanner", "ReportExports", "SbomInventory", "SbomParser", "ScanComparison",
+                    "ScanModel", "ScanStore", "SpringBootPlan"),
                     List.of("Tests", "LocalAccessApiTests", "CapabilitiesTests")),
-            new Module("java-analysis", List.of("core"), EnumSet.of(Capability.PROJECT_BUILD, Capability.ANALYSIS_ONLINE),
-                    List.of("Maven (pom.xml, mvnw)", "Gradle (build.gradle(.kts), gradlew)"),
-                    "build lancé seulement par init, à la demande, sur un projet de confiance",
-                    "exécute le wrapper Maven ou Gradle du projet (init) avec le plugin CycloneDX, sans modifier le projet",
+            new Module("pom-model", List.of("core"), EnumSet.noneOf(Capability.class), List.of("pom.xml (lecture avec positions)"),
+                    "lecture seule, en mémoire", "aucun : composant partagé par java-analysis et java-patch", "aucun",
+                    List.of("PomModel"), List.of("ProjectPatcherTests", "IncomingDependenciesTests")),
+            new Module("java-analysis", List.of("core", "pom-model"), EnumSet.of(Capability.ANALYSIS_ONLINE),
+                    List.of("CycloneDX JSON (SBOM)"),
+                    "requêtes bornées par analyse ; cache local Maven Central de 30 jours",
+                    "aucun fichier du projet ; cache local des versions publiées",
                     "api.osv.dev, CISA KEV, api.first.org (EPSS), Maven Central : noms et versions des dépendances",
-                    List.of("ProjectInit.class", "OsvClient.class", "TargetVerifier.class"),
-                    List.of("ProjectInitTests", "TargetVerifierTests", "CapabilitiesTests")),
-            new Module("java-patch", List.of("core"), EnumSet.of(Capability.PATCH_GENERATE),
+                    List.of("BomReader", "CandidateVerifier", "EpssClient", "IncomingDependencies", "KevClient", "MavenCentralClient",
+                    "OsvClient", "OsvEnrichment", "ScanEngine", "SpringBootBomClient", "TargetVerifier"),
+                    List.of("Tests", "KevClientTests", "EpssClientTests", "TargetVerifierTests", "IncomingDependenciesTests")),
+            new Module("java-patch", List.of("core", "pom-model"), EnumSet.of(Capability.PATCH_GENERATE),
                     List.of("pom.xml", "build.gradle(.kts)", "settings.gradle(.kts)", "gradle.properties", "gradle/*.versions.toml"),
                     "300 fichiers de build ; ressources lues en lecture seule (100 fichiers, 512 Ko, 8 Mo)",
                     "lit les fichiers de build et, en lecture seule, application*.properties|yml et *.sql ; écrit un patch, jamais le projet",
-                    "aucun", List.of("ProjectPatcher.class", "GradlePatcher.class", "PomPatcher.class", "Compatibility.class"),
+                    "aucun", List.of("Compatibility", "GradlePatcher", "PatchCommand", "PomPatcher", "ProjectPatcher", "UnifiedDiff"),
                     List.of("ProjectPatcherTests", "GradlePatcherTests", "CompatibilityTests", "CompatibilityAuditTests", "CapabilitiesTests")),
-            new Module("connector-github", List.of("core", "java-patch"), EnumSet.of(Capability.GITHUB_PR),
+            new Module("java-build", List.of("core", "pom-model", "java-analysis", "java-patch"), EnumSet.of(Capability.PROJECT_BUILD),
+                    List.of("Maven (pom.xml, mvnw)", "Gradle (build.gradle(.kts), gradlew)"),
+                    "build lancé seulement par init, à la demande, sur un projet de confiance",
+                    "exécute le wrapper Maven ou Gradle du projet (init) avec le plugin CycloneDX, sans modifier le projet",
+                    "celui du build du projet (dépôts Maven ou Gradle qu'il déclare)",
+                    List.of("InitCommand", "ProjectInit"), List.of("ProjectInitTests", "LaunchTests", "CapabilitiesTests")),
+            new Module("connector-github", List.of("core", "pom-model", "java-patch"), EnumSet.of(Capability.GITHUB_PR),
                     List.of("API REST GitHub"), "une branche legacyguard/… et une pull request par demande ; jamais la branche de base",
                     "lit les fichiers de build de la branche, crée une branche et une pull request avec le jeton fourni (jamais enregistré)",
-                    "api.github.com", List.of("GitHubPullRequest.class", "GitHubPullRequest$Request.class", "GitHubPullRequest$Session.class",
-                    "GitHubPullRequest$GitHubException.class"),
+                    "api.github.com", List.of("GitHubPullRequest"),
                     List.of("GitHubPullRequestTests", "CapabilitiesTests")));
+
+    /**
+     * The modules a profile is made of: the core, always (report writing and deletion stay in it, refused by the
+     * profile where it excludes them), the modules serving its capabilities, and the modules they require.
+     */
+    static List<String> modulesOf(Profile profile) {
+        Set<String> out = new java.util.LinkedHashSet<>(List.of("core"));
+        for (Module m : MODULES)
+            if (!m.id().equals("core") && !m.capabilities().isEmpty() && profile.capabilities.containsAll(m.capabilities())) {
+                out.addAll(m.requires()); out.add(m.id());
+            }
+        return MODULES.stream().map(Module::id).filter(out::contains).toList();
+    }
+
+    static Module module(String id) { return MODULES.stream().filter(m -> m.id().equals(id)).findFirst().orElseThrow(); }
+
+    /**
+     * The JAR as it is, checked against the distribution it declares, before anything runs: every module of the
+     * profile complete, no module of another profile present, even in part. An invalid composition stops LegacyGuard
+     * (never a silent fallback to another distribution, never a module loaded from a JAR that should not hold it).
+     */
+    static void checkComposition(Profile distribution, Predicate<String> classPresent) {
+        List<String> wanted = modulesOf(distribution);
+        List<String> problems = new ArrayList<>();
+        for (Module m : MODULES) {
+            List<String> missing = m.classes().stream().filter(c -> !classPresent.test(c)).toList();
+            boolean any = missing.size() < m.classes().size();
+            if (wanted.contains(m.id()) && !missing.isEmpty())
+                problems.add("module « " + m.id() + " » incomplet (classes absentes : " + String.join(", ", missing) + ")");
+            else if (!wanted.contains(m.id()) && any)
+                problems.add("module « " + m.id() + " » présent alors qu'il est exclu de cette distribution (classes : "
+                        + m.classes().stream().filter(classPresent).collect(Collectors.joining(", ")) + ")");
+        }
+        if (!problems.isEmpty())
+            throw new IllegalStateException("Distribution invalide « " + distribution.id + " » : " + String.join(" ; ", problems)
+                    + ". Ce JAR n'a pas été produit par package.sh ou a été modifié : utilisez le JAR publié.");
+    }
 
     static final String DESCRIPTOR = "META-INF/legacyguard/distribution.properties";
     static final String CONNECTOR_GITHUB = "com.legacyguard.GitHubPullRequest";
@@ -188,19 +240,34 @@ public final class Capabilities {
                 .collect(Collectors.joining(", "));
     }
 
-    /** True when a capability's code is in this JAR (the GitHub connector can be left out of a distribution). */
-    static boolean classesPresent(Capability c, ClassLoader loader) {
+    /** True when a capability's code is in this JAR: every class of every module serving it (and of the modules it requires). */
+    static boolean classesPresent(Capability c, Predicate<String> classPresent) {
         for (Module m : MODULES)
             if (m.capabilities().contains(c))
-                for (String file : m.classes())
-                    if (loader.getResource("com/legacyguard/" + file) == null) return false;
+                for (String id : java.util.stream.Stream.concat(m.requires().stream(), java.util.stream.Stream.of(m.id())).toList())
+                    for (String cls : module(id).classes())
+                        if (!classPresent.test(cls)) return false;
         return true;
     }
 
-    /** From the JAR (or classes folder) this code runs from: its descriptor, its classes, then the mission. */
+    /** From the JAR (or classes folder) this code runs from: its descriptor, its composition, its classes, then the mission. */
     static Capabilities load(Map<String,String> env, String cliProfile) {
         ClassLoader loader = Capabilities.class.getClassLoader();
-        return load(loader.getResource(DESCRIPTOR), env, cliProfile, c -> classesPresent(c, loader));
+        // A resource lookup, never a class load: an excluded module is not even looked for as code.
+        Predicate<String> present = cls -> loader.getResource("com/legacyguard/" + cls + ".class") != null;
+        URL descriptor = loader.getResource(DESCRIPTOR);
+        checkComposition(distributionOf(descriptor), present);
+        return load(descriptor, env, cliProfile, c -> classesPresent(c, present));
+    }
+
+    /** The profile a descriptor declares (none: standard), or an invalid distribution. */
+    private static Profile distributionOf(URL descriptor) {
+        if (descriptor == null) return Profile.STANDARD;
+        Properties p = new Properties();
+        try (InputStream in = descriptor.openStream()) { p.load(new java.io.InputStreamReader(in, StandardCharsets.UTF_8)); }
+        catch (IOException ex) { throw new IllegalStateException("Distribution invalide : descripteur illisible (" + ex.getMessage() + ")"); }
+        try { return Profile.named(p.getProperty("distribution", "")); }
+        catch (IllegalArgumentException ex) { throw new IllegalStateException("Distribution invalide : " + ex.getMessage()); }
     }
 
     /** Tests: the descriptor under this folder, every class installed. */
@@ -366,9 +433,19 @@ public final class Capabilities {
             e.put("access", m.access());
             e.put("network", m.network());
             e.put("tests", m.tests());
-            e.put("installed", installed.containsAll(m.capabilities()));
-            e.put("enabled", enabled.containsAll(m.capabilities()));
-            e.put("authorized", effective.containsAll(m.capabilities()));
+            if (m.capabilities().isEmpty()) {
+                // A shared component: there when a module that needs it is.
+                boolean needed = MODULES.stream().filter(o -> o.requires().contains(m.id()) && !o.capabilities().isEmpty())
+                        .anyMatch(o -> installed.containsAll(o.capabilities()));
+                e.put("installed", needed);
+                e.put("enabled", needed);
+                e.put("authorized", MODULES.stream().filter(o -> o.requires().contains(m.id()) && !o.capabilities().isEmpty())
+                        .anyMatch(o -> effective.containsAll(o.capabilities())));
+            } else {
+                e.put("installed", installed.containsAll(m.capabilities()));
+                e.put("enabled", enabled.containsAll(m.capabilities()));
+                e.put("authorized", effective.containsAll(m.capabilities()));
+            }
             modules.add(e);
         }
         out.put("modules", modules);

@@ -130,7 +130,7 @@ public final class CapabilitiesTests {
             var modules = Json.arrayOrEmpty(c.summary().get("modules"));
             var github = modules.stream().map(Json::object).filter(m -> "connector-github".equals(m.get("id"))).findFirst().orElseThrow();
             var patch = modules.stream().map(Json::object).filter(m -> "java-patch".equals(m.get("id"))).findFirst().orElseThrow();
-            check("R9 modules déclarés : identifiant, capacités, accès, tests ; installé / activé / autorisé", modules.size() == 4
+            check("R9 modules déclarés : identifiant, capacités, accès, tests ; installé / activé / autorisé", modules.size() == 6
                     && Boolean.FALSE.equals(github.get("installed")) && Boolean.FALSE.equals(github.get("enabled"))
                     && Boolean.TRUE.equals(patch.get("installed")) && Boolean.TRUE.equals(patch.get("enabled")) && Boolean.FALSE.equals(patch.get("authorized"))
                     && github.containsKey("network") && patch.containsKey("tests") && patch.containsKey("version"), Json.stringify(modules));
@@ -176,13 +176,30 @@ public final class CapabilitiesTests {
         Files.writeString(file, "distribution=" + distribution + "\ncapabilities=" + capabilities + "\n");
     }
 
+    /**
+     * A distribution folder as package.sh composes it (3.0, lot 1B): its descriptor and only the classes of its modules,
+     * so that a separate JVM started on it alone passes the composition check like a real JAR.
+     */
+    static void distribution(Path dir, String distribution, String capabilities) throws Exception {
+        descriptor(dir, distribution, capabilities);
+        var kept = new java.util.HashSet<String>();
+        for (String id : Capabilities.modulesOf(Profile.named(distribution))) kept.addAll(Capabilities.module(id).classes());
+        Path target = Files.createDirectories(dir.resolve("com/legacyguard"));
+        try (Stream<Path> classes = Files.list(CLASSES.resolve("com/legacyguard"))) {
+            for (Path c : classes.toList()) {
+                String name = c.getFileName().toString();
+                if (kept.contains(name.replaceAll("[.]class$", "").replaceAll("[$].*", ""))) Files.copy(c, target.resolve(name));
+            }
+        }
+    }
+
     // ------------------------------------------------------------------ 2. command line (separate JVMs, real descriptor)
 
     record Ran(int code, String out) {}
 
     static Ran java(Path descriptorDir, Path cwd, Map<String,String> env, String... args) throws Exception {
         List<String> command = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-                "-cp", CLASSES + (descriptorDir == null ? "" : java.io.File.pathSeparator + descriptorDir), "com.legacyguard.Main"));
+                "-cp", (descriptorDir == null ? CLASSES : descriptorDir).toString(), "com.legacyguard.Main"));
         command.addAll(List.of(args));
         var pb = new ProcessBuilder(command).directory(cwd.toFile()).redirectErrorStream(true);
         pb.environment().remove("JAVA_TOOL_OPTIONS");
@@ -201,8 +218,8 @@ public final class CapabilitiesTests {
 
     static void cli() throws Exception {
         Path consult = Files.createTempDirectory("lg-consult-"), javaPatch = Files.createTempDirectory("lg-javapatch-");
-        descriptor(consult, "consultation", "REPORT_READ,REPORT_EXPORT,SBOM_INVENTORY,EVIDENCE_REVIEW");
-        descriptor(javaPatch, "java-patch", "REPORT_READ,REPORT_EXPORT,SBOM_INVENTORY,EVIDENCE_REVIEW,REPORT_WRITE,REPORT_DELETE,PROJECT_BUILD,ANALYSIS_ONLINE,PATCH_GENERATE");
+        distribution(consult, "consultation", "REPORT_READ,REPORT_EXPORT,SBOM_INVENTORY,EVIDENCE_REVIEW");
+        distribution(javaPatch, "java-patch", "REPORT_READ,REPORT_EXPORT,SBOM_INVENTORY,EVIDENCE_REVIEW,REPORT_WRITE,REPORT_DELETE,PROJECT_BUILD,ANALYSIS_ONLINE,PATCH_GENERATE");
         Path work = Files.createTempDirectory("lg-cli dir ");
         Path sbom = Path.of("samples/demo-sbom.json").toAbsolutePath();
         Path pom = work.resolve("pom.xml");
@@ -328,8 +345,13 @@ public final class CapabilitiesTests {
         var engine = new ScanEngine(new SbomParser(), new OsvClient(URI.create("http://127.0.0.1:" + osv.getAddress().getPort() + "/v1/querybatch")));
         var verifier = new CandidateVerifier(new OsvClient(URI.create("http://127.0.0.1:" + osv.getAddress().getPort() + "/v1/querybatch")));
         var s = new ApiServer(0, Path.of("web"), data, engine, verifier, capabilities);
-        s.patchersForTests((files, scan, mode, omitted) -> { n.project.incrementAndGet(); return ProjectPatcher.patch(files, scan, mode, omitted); },
-                (pom, scan, mode) -> { n.pom.incrementAndGet(); return PomPatcher.patch(pom, scan, mode); });
+        // Module java-patch itself, wrapped so that every call reaching a generator is counted.
+        var real = new PatchCommand();
+        s.patchesForTests(new Modules.Patches() {
+            @Override public Map<String,Object> pom(String pom, ScanModel.Scan scan, String mode) { n.pom.incrementAndGet(); return real.pom(pom, scan, mode); }
+            @Override public Map<String,Object> project(Map<String,Object> body, ScanModel.Scan scan, String mode) { n.project.incrementAndGet(); return real.project(body, scan, mode); }
+            @Override public int write(Path target, ScanModel.Scan scan, String mode, Path out, boolean force) { throw new AssertionError("CLI only"); }
+        });
         s.githubForTests((scan, repository, base, mode, token, draft) -> { n.github.incrementAndGet(); return Map.of("status", "OPENED", "number", 1); });
         s.start();
         return s;

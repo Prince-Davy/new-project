@@ -390,7 +390,7 @@ public final class ProjectPatcher {
         for (Object raw : Json.arrayOrEmpty(block.get("entries"))) {
             var e = Json.objectOrEmpty(raw);
             String coordinate = Json.string(e.get("coordinate")), from = Json.string(e.get("from")), to = Json.string(e.get("to"));
-            if (!MavenCentralClient.valid(coordinate) || !SAFE.matcher(to).matches()) continue;
+            if (!Coordinates.valid(coordinate) || !SAFE.matcher(to).matches()) continue;
             // 2a. Wherever its version is written: module dependencies and dependencyManagement entries.
             for (Module m : modules) {
                 for (Dependency d : m.pom.dependencies())

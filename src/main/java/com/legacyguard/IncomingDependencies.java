@@ -92,7 +92,7 @@ public final class IncomingDependencies {
                     if (parent.isEmpty()) break;
                     String pg = pom.childText(parent.get(), "groupId"), pa = pom.childText(parent.get(), "artifactId"),
                             pv = pom.childText(parent.get(), "version");
-                    if (!MavenCentralClient.valid(pg + ":" + pa) || !SAFE.matcher(pv).matches()) { complete = false; break; }
+                    if (!Coordinates.valid(pg + ":" + pa) || !SAFE.matcher(pv).matches()) { complete = false; break; }
                     String parentText = central.pom(pg + ":" + pa, pv);
                     if (parentText == null) { complete = false; break; }
                     pom = PomModel.parse(parentText);
@@ -126,7 +126,7 @@ public final class IncomingDependencies {
                 }
             // Imported BOMs are read like Maven does: on their own, with their parents and their own imports.
             for (String[] bom : imports) {
-                if (!MavenCentralClient.valid(bom[0]) || !SAFE.matcher(bom[1]).matches() || importDepth >= MAX_IMPORT_DEPTH) { complete = false; continue; }
+                if (!Coordinates.valid(bom[0]) || !SAFE.matcher(bom[1]).matches() || importDepth >= MAX_IMPORT_DEPTH) { complete = false; continue; }
                 Effective imported = read(bom[0], bom[1], Map.of(), importDepth + 1);
                 if (imported.managed().isEmpty() && !imported.complete()) { complete = false; continue; }
                 if (!imported.complete()) complete = false;
@@ -141,7 +141,7 @@ public final class IncomingDependencies {
                     String scope = d.scope().isEmpty() ? managedScope.getOrDefault(dep, "") : d.scope();
                     if (d.optional() || !TRANSMITTED.contains(scope) || !(d.type().isEmpty() || d.type().equals("jar") || d.type().equals("bundle")))
                         continue;
-                    if (!MavenCentralClient.valid(dep) || !seen.add(dep)) continue;
+                    if (!Coordinates.valid(dep) || !seen.add(dep)) continue;
                     String v = d.rawVersion().isEmpty() ? managed.getOrDefault(dep, "") : resolve(d.rawVersion(), properties);
                     if (!SAFE.matcher(v).matches()) { complete = false; v = ""; }
                     Set<String> exclusions = new HashSet<>();

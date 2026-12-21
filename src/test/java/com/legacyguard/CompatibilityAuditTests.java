@@ -113,7 +113,7 @@ public final class CompatibilityAuditTests {
         Path db = Files.createDirectories(dir.resolve("src/main/resources/db"));
         for (int i = 0; i < 300; i++) Files.writeString(db.resolve(String.format("V%03d__init.sql", i)), "SELECT " + i + ";\n");
         run("1a CLI : 1 pom.xml + 300 SQL acceptés, 100 lus, 200 omis comptés", () -> {
-            var files = Main.projectPoms(dir);
+            var files = PatchCommand.projectPoms(dir);
             var r = ProjectPatcher.patch(files, scan, "extended");
             check("1a CLI : 1 pom.xml + 300 SQL acceptés, 100 lus, 200 omis comptés", "0/0 100/200".equals(coverage(r))
                     && ((List<?>) r.get("notes")).stream().anyMatch(n -> String.valueOf(n).contains("200 script(s) SQL non lu(s)")), coverage(r));
@@ -125,14 +125,14 @@ public final class CompatibilityAuditTests {
             Files.writeString(big.resolve("src/main/resources/data.sql"), "-- x\n".repeat(600_000));
             Files.write(big.resolve("src/main/resources/latin1.sql"), new byte[] {'S', 'E', 'L', (byte) 0xE9, ';'});
             Files.writeString(big.resolve("src/main/resources/application.properties"), "spring.datasource.data=classpath:data.sql\n");
-            var r = ProjectPatcher.patch(Main.projectPoms(big), scan, "extended");
+            var r = ProjectPatcher.patch(PatchCommand.projectPoms(big), scan, "extended");
             check("1b CLI : ressource > 2 Mio omise, patch de build conservé", !String.valueOf(r.get("patch")).isEmpty() && "1/0 0/2".equals(coverage(r))
                     && note(r, "SQL_INIT_PROPERTIES") != null, coverage(r));
         });
         run("1c CLI : fichier de build > 2 Mio refusé explicitement", () -> {
             Path big = Files.createTempDirectory("lg-audit-bigpom-");
             Files.writeString(big.resolve("pom.xml"), pom().replace("</project>", "<!--" + "x".repeat(2_200_000) + "--></project>"));
-            try { Main.projectPoms(big); check("1c CLI : fichier de build > 2 Mio refusé explicitement", false, "accepté"); }
+            try { PatchCommand.projectPoms(big); check("1c CLI : fichier de build > 2 Mio refusé explicitement", false, "accepté"); }
             catch (IllegalArgumentException ex) { check("1c CLI : fichier de build > 2 Mio refusé explicitement", ex.getMessage().contains("pom.xml") && ex.getMessage().contains("2 Mo"), ex.getMessage()); }
         });
         run("1d moteur : 300 fichiers de build + 100 ressources acceptés", () -> {
@@ -416,7 +416,7 @@ public final class CompatibilityAuditTests {
             var previous = System.out;
             try {
                 System.setOut(new java.io.PrintStream(buffer, true, StandardCharsets.UTF_8));
-                Main.class.getDeclaredMethod("patchPom", Path.class, ScanModel.Scan.class, String.class, Path.class, boolean.class)
+                PatchCommand.class.getDeclaredMethod("patchPom", Path.class, ScanModel.Scan.class, String.class, Path.class, boolean.class)
                         .invoke(null, p, scan, "extended", null, false);
             } finally { System.setOut(previous); }
             String out = buffer.toString(StandardCharsets.UTF_8);

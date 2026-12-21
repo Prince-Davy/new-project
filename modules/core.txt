@@ -1,0 +1,33 @@
+# Module core (3.0, lot 1B). Cœur : serveur local, accès par rôle, rapports, exports HTML et CSV, inventaire hors ligne, revue de preuves.
+# Une source par ligne (src/main/java/com/legacyguard/). Liste lue par package.sh ; Capabilities.MODULES porte la même.
+requires: 
+ApiServer.java
+AppInfo.java
+Capabilities.java
+ConsoleText.java
+Coordinates.java
+CvssV3.java
+DependencyGraph.java
+EvidenceBundleReview.java
+HtmlReport.java
+InventoryReconciliation.java
+Json.java
+KevPriority.java
+Launch.java
+LocalAccess.java
+Main.java
+MavenEvidence.java
+MavenEvidenceStore.java
+MavenVersion.java
+MigrationPlanner.java
+Modules.java
+OverrideSnippets.java
+PullRequestConnector.java
+RemediationPlanner.java
+ReportExports.java
+SbomInventory.java
+SbomParser.java
+ScanComparison.java
+ScanModel.java
+ScanStore.java
+SpringBootPlan.java

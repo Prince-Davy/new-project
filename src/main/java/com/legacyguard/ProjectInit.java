@@ -544,7 +544,7 @@ final class ProjectInit {
         // Maven offline is refused first: whatever Maven or wrapper is (or is not) installed, nothing can run offline.
         if (kind == Kind.MAVEN && !online) throw new IllegalStateException(offlineMaven(project));
         Tool tool = tool(project, kind, windows, ProjectInit::onPath);
-        var buildFiles = Main.projectPoms(project);
+        var buildFiles = PatchCommand.projectPoms(project);
         out.accept("LegacyGuard " + AppInfo.version() + " — projet " + (kind == Kind.MAVEN ? "Maven" : "Gradle") + " : " + project);
         Path patchFile = project.resolve("legacyguard.patch");
         if (Files.isRegularFile(patchFile))
@@ -662,7 +662,7 @@ final class ProjectInit {
         }
         out.accept("[3/3] Correction (mode " + mode + ")…");
         var result = ProjectPatcher.patch(buildFiles, scan, mode);
-        Main.requireSameProject(result, scan, force);
+        PatchCommand.requireSameProject(result, scan, force);
         for (Object note : (List<?>) result.get("notes")) out.accept("      " + (Boolean.TRUE.equals(result.get("nothingToFix")) ? "" : "! ") + note);
         if (Boolean.TRUE.equals(result.get("nothingToFix"))) {
             if (Boolean.FALSE.equals(result.get("analysisComplete"))) {
@@ -679,11 +679,11 @@ final class ProjectInit {
             var c = (Map<?,?>) raw;
             out.accept("      - " + c.get("file") + " : " + c.get("coordinate") + " " + c.get("from") + " → " + c.get("to"));
         }
-        Main.printIncoming(result);
+        PatchCommand.printIncoming(result);
         out.accept("Terminé : " + changedFiles + " fichier(s) à modifier, " + ((List<?>) result.get("changes")).size() + " modification(s). "
                 + "Estimation après application : " + result.get("predictedAdvisoriesAfter") + " avis distincts sur " + result.get("distinctAdvisories") + ".");
         out.accept("Patch : " + target);
-        for (String line : Main.verificationLines(result, kind == Kind.GRADLE, windows, Launch.command("init", project.toString())))
+        for (String line : PatchCommand.verificationLines(result, kind == Kind.GRADLE, windows, Launch.command("init", project.toString())))
             out.accept(line);
         return 0;
     }

@@ -164,7 +164,7 @@ public final class OverrideSnippets {
                             scan.targetEvidence().probed(component, best)));
                 }
                 for (String sibling : unit.siblings()) {
-                    if (!MavenCentralClient.valid(sibling) || entries.containsKey(sibling)) continue;
+                    if (!Coordinates.valid(sibling) || entries.containsKey(sibling)) continue;
                     List<String> known = scan.releaseEvidence().versions().get(sibling);
                     if (known != null && !known.contains(best)) continue; // sibling not released in that version
                     entries.put(sibling, new Entry(sibling, unit.current(), best, MavenVersion.changeKind(unit.current(), best),

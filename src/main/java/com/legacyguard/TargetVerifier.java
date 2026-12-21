@@ -27,7 +27,7 @@ public final class TargetVerifier {
     private TargetVerifier() {}
 
     private static void add(Set<String> out, String coordinate, String version, Set<String> installed) {
-        if (coordinate.isBlank() || version.isBlank() || !MavenCentralClient.valid(coordinate)) return;
+        if (coordinate.isBlank() || version.isBlank() || !Coordinates.valid(coordinate)) return;
         if (!version.matches("[A-Za-z0-9_.\\-]{1,100}") || installed.contains(coordinate + "@" + version)) return;
         out.add(coordinate + "@" + version);
     }

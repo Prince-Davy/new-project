@@ -9,7 +9,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
 import java.util.Optional;
-import java.util.function.Predicate;
 
 /**
  * How the person launches LegacyGuard: the exact command to copy (real jar path, quoted for the current shell), a free
@@ -82,7 +81,7 @@ final class Launch {
     static ApiServer startServer(int port, Path data) throws IOException {
         ApiServer server;
         try {
-            server = new ApiServer(port, Path.of("."), data, new ScanEngine());
+            server = new ApiServer(port, Path.of("."), data, Modules.analyzer(Capabilities.current()));
         } catch (BindException ex) {
             int free = freePort();
             throw new IllegalStateException("le port " + port + " n'est pas disponible sur " + LOOPBACK
@@ -103,47 +102,4 @@ final class Launch {
 
     static URI url(ApiServer server) { return URI.create("http://" + LOOPBACK + ":" + server.port() + "/"); }
 
-    /**
-     * Asks the default browser to open the address when this machine has one: Windows, macOS, or Linux with a graphical
-     * session. LEGACYGUARD_NO_BROWSER=1 turns it off. True means « asked »: the launcher started and did not fail at once;
-     * nobody can know whether a window really appeared, so the address is always printed with it.
-     */
-    static boolean openBrowser(URI uri) {
-        return openBrowser(uri, System.getProperty("os.name", ""), System.getenv());
-    }
-
-    static boolean openBrowser(URI uri, String osName, java.util.Map<String,String> env) {
-        if (!"http".equals(uri.getScheme()) || !LOOPBACK.equals(uri.getHost()) || uri.getRawQuery() != null || uri.getRawFragment() != null)
-            throw new IllegalArgumentException("only the local address, without parameters, is opened");
-        if ("1".equals(env.get("LEGACYGUARD_NO_BROWSER"))) return false;
-        String os = osName.toLowerCase(Locale.ROOT);
-        try {
-            if (os.startsWith("windows")) return launched("rundll32", "url.dll,FileProtocolHandler", uri.toString());
-            if (os.contains("mac")) return launched("open", uri.toString());
-            boolean graphical = !env.getOrDefault("DISPLAY", "").isBlank() || !env.getOrDefault("WAYLAND_DISPLAY", "").isBlank();
-            Optional<Path> xdg = onPath("xdg-open", env.getOrDefault("PATH", ""));
-            return graphical && xdg.isPresent() && launched(xdg.get().toString(), uri.toString());
-        } catch (IOException ex) {
-            return false;
-        }
-    }
-
-    /** Started, and not failed within 2 s (launchers hand the address over and exit 0, or fail at once). */
-    private static boolean launched(String... command) throws IOException {
-        Process process = new ProcessBuilder(command).redirectOutput(ProcessBuilder.Redirect.DISCARD)
-                .redirectError(ProcessBuilder.Redirect.DISCARD).start();
-        try {
-            return !process.waitFor(2, java.util.concurrent.TimeUnit.SECONDS) || process.exitValue() == 0;
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            return true;
-        }
-    }
-
-    private static Optional<Path> onPath(String program, String path) {
-        Predicate<Path> runnable = p -> Files.isRegularFile(p) && Files.isExecutable(p);
-        for (String dir : path.split(java.io.File.pathSeparator))
-            if (!dir.isBlank() && runnable.test(Path.of(dir, program))) return Optional.of(Path.of(dir, program));
-        return Optional.empty();
-    }
 }

@@ -1,0 +1,14 @@
+# Module java-analysis (3.0, lot 1B). Analyse en ligne (OSV, CISA KEV, EPSS, Maven Central, BOM Spring Boot) et vérification des cibles.
+# Une source par ligne (src/main/java/com/legacyguard/). Liste lue par package.sh ; Capabilities.MODULES porte la même.
+requires: core pom-model
+BomReader.java
+CandidateVerifier.java
+EpssClient.java
+IncomingDependencies.java
+KevClient.java
+MavenCentralClient.java
+OsvClient.java
+OsvEnrichment.java
+ScanEngine.java
+SpringBootBomClient.java
+TargetVerifier.java

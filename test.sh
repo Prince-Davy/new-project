@@ -17,6 +17,7 @@ java -ea -cp build/classes:build/test-classes com.legacyguard.GradlePatcherTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.CompatibilityTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.CompatibilityAuditTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.CapabilitiesTests
+java -ea -cp build/classes:build/test-classes com.legacyguard.ModularityTests
 LEGACYGUARD_DATA_DIR="$(mktemp -d)/scans" java -ea -cp build/classes:build/test-classes com.legacyguard.ProjectInitTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.GitHubPullRequestTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.IncomingDependenciesTests
@@ -33,3 +34,6 @@ if command -v python3 >/dev/null 2>&1; then python3 -m unittest discover -s test
 if command -v jar >/dev/null 2>&1 && command -v curl >/dev/null 2>&1; then bash tests/jar-smoke.sh; fi
 # 3.0 lot 1: the three distributions as packaged JARs (contents, command line, server, refusals).
 if command -v jar >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then bash tests/profile-smoke.sh; fi
+# 3.0 lot 1B: physical isolation of the distributions (clean source copies, JAR contents, jdeps, tampering, real 2.3.2
+# and lot 1 reports, missions, refusals). Report: build/isolation-1b.json. The browser checks (P10) are tests/browser_1b.py.
+if command -v jdeps >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then python3 tests/isolation_1b.py; fi

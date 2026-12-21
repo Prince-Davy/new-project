@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 3.0 lot 1: the three distributions, as packaged JARs (package.sh), run from a folder with spaces, offline.
-#   - contents: consultation and java-patch = standard minus the GitHub connector classes, plus their descriptor;
+#   - contents: java-patch = standard minus the GitHub connector classes; consultation = the core alone (lot 1B);
+#     plus their descriptor;
 #   - --version, --capabilities, unknown profile (exit 1), standard mission on a restricted JAR (exit 4);
 #   - server on a free port, a report saved by 2.3.2 read back, exports, and every restricted route refused (403) with
 #     no NoClassDefFoundError although the connector classes are physically absent;
@@ -20,13 +21,17 @@ unset JAVA_TOOL_OPTIONS LEGACYGUARD_PROFILE
 export LEGACYGUARD_NO_BROWSER=1
 fail() { echo "PROFILS : $*" >&2; exit 1; }
 
-# 1. Contents.
+# 1. Contents (3.0 lot 1B: java-patch = standard minus the GitHub connector; consultation = the core alone, by
+#    top-level class; tests/isolation_1b.py checks them further, from clean source copies).
+EXPECTED_REMOVED_consultation="BomReader CandidateVerifier Compatibility EpssClient GitHubPullRequest GradlePatcher IncomingDependencies InitCommand KevClient MavenCentralClient OsvClient OsvEnrichment PatchCommand PomModel PomPatcher ProjectInit ProjectPatcher ScanEngine SpringBootBomClient TargetVerifier UnifiedDiff "
+EXPECTED_REMOVED_java_patch="GitHubPullRequest "
 for p in standard consultation java-patch; do jar tf "$WORK/Mes outils/$p.jar" | sort > "$WORK/$p.list"; done
 for p in consultation java-patch; do
-  removed="$(comm -23 "$WORK/standard.list" "$WORK/$p.list" | tr '\n' ' ')"
+  removed="$(comm -23 "$WORK/standard.list" "$WORK/$p.list" | sed -n 's#^com/legacyguard/\([^$.]*\).*[.]class$#\1#p' | sort -u | tr '\n' ' ')"
+  other="$(comm -23 "$WORK/standard.list" "$WORK/$p.list" | grep -v '^com/legacyguard/.*[.]class$' | tr '\n' ' ' || true)"
   added="$(comm -13 "$WORK/standard.list" "$WORK/$p.list" | tr '\n' ' ')"
-  [[ "$removed" == "com/legacyguard/GitHubPullRequest\$GitHubException.class com/legacyguard/GitHubPullRequest\$Request.class com/legacyguard/GitHubPullRequest\$Session.class com/legacyguard/GitHubPullRequest.class " ]] \
-    || fail "$p : classes retirées inattendues : $removed"
+  want="EXPECTED_REMOVED_${p//-/_}"
+  [[ "$removed" == "${!want}" && -z "$other" ]] || fail "$p : classes retirées inattendues : $removed $other"
   [[ "$added" == "META-INF/legacyguard/ META-INF/legacyguard/distribution.properties " ]] || fail "$p : ajouts inattendus : $added"
   (cd "$WORK" && mkdir -p "x-$p" && cd "x-$p" && jar xf "$WORK/Mes outils/$p.jar" web META-INF/legacyguard)
   [[ "$(cat "$WORK/x-$p/META-INF/legacyguard/distribution.properties")" == "distribution=$p" ]] || fail "$p : descripteur"
@@ -222,7 +227,7 @@ rm -f build/dist/.témoin build/dist-java-patch/.témoin build/dist-consultation
   echo "|---|---:|---:|"
   for p in standard consultation java-patch; do echo "| $p | $(stat -c %s "$WORK/Mes outils/$p.jar") | $(wc -l < "$WORK/$p.list") |"; done
   echo
-  echo "Retirées de consultation et java-patch : \`GitHubPullRequest.class\`, \`GitHubPullRequest\$GitHubException.class\`, \`GitHubPullRequest\$Request.class\`, \`GitHubPullRequest\$Session.class\`. Ajouté : \`META-INF/legacyguard/distribution.properties\`. Ressources web identiques."
+  echo "Retirées de java-patch : les classes de \`GitHubPullRequest\`. Retirées de consultation (lot 1B, par classe de premier niveau) : ${EXPECTED_REMOVED_consultation}. Ajouté : \`META-INF/legacyguard/distribution.properties\`. Ressources web identiques."
   echo
   echo "| Serveur (Administrateur, rapport 2.3.2 repris) | GET scans | rapport HTML | CSV | project-patch | github-pr | import SBOM |"
   echo "|---|---|---|---|---|---|---|"
