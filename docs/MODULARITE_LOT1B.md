@@ -87,8 +87,11 @@ que le code soit physiquement absent, il faut livrer le JAR `consultation`.
   pour seul chemin de classes la sortie de ses modules requis (`-implicit:none`, `-sourcepath` vide) ; une source non
   affectée, affectée deux fois ou manquante arrête la construction. Les sources d'un module exclu ne sont ni compilées
   ni nécessaires : elles peuvent être absentes du dossier.
-- **Contrôle de livraison** (`tools/check-distribution.sh JAR PROFIL`, lancé par `package.sh`) : descripteur, classes
-  exactes, ressources exactes, `jdeps --missing-deps`, exécution isolée. En cas d'écart, la sortie est supprimée.
+- **Contrôle de livraison** (`tools/check-distribution.sh`, section 12) : **statique par défaut**, il lit l'archive sans
+  jamais l'exécuter (entrées, doublons, descripteur, classes, ressources, `jdeps` avec son code de sortie) ; à la
+  première anomalie statique, refus immédiat. L'exécution (`--run`) est réservée à un JAR construit ici (`--classes`,
+  comparaison exacte à la sortie de construction) ou authentifié (`--sha256`), et exige le code de sortie 0.
+  `package.sh` l'appelle avec `--classes` et `--run` ; en cas d'écart, la sortie est supprimée.
 - **Publication standard inchangée** : `build/dist/legacyguard-VERSION.jar`, sans descripteur, même workflow de
   release.
 - Tickets n° 47 et n° 48 : commit distinct (section 6).
@@ -96,14 +99,16 @@ que le code soit physiquement absent, il faut livrer le JAR `consultation`.
 ## 4. Commandes reproductibles
 
 ```bash
-bash test.sh                                        # inclut ModularityTests et tests/isolation_1b.py (P1 à P9)
+bash test.sh                                        # inclut ModularityTests et tests/isolation_1b.py (P1 à P9, L1 à L8)
 for p in standard consultation java-patch; do bash package.sh qa --profile "$p"; done
 (cd build/dist && sha256sum --check legacyguard-qa.jar.sha256)    # idem dist-consultation, dist-java-patch
 java -jar build/dist-consultation/legacyguard-qa-consultation.jar --version
 java -jar build/dist-consultation/legacyguard-qa-consultation.jar --capabilities
 jar tf build/dist-consultation/legacyguard-qa-consultation.jar
 jdeps --missing-deps --multi-release 21 build/dist-consultation/legacyguard-qa-consultation.jar   # aucune sortie
-bash tools/check-distribution.sh build/dist-consultation/legacyguard-qa-consultation.jar consultation
+bash tools/check-distribution.sh build/dist-consultation/legacyguard-qa-consultation.jar consultation   # statique, n'exécute rien
+bash tools/check-distribution.sh --classes build/jar-classes-consultation --run \
+     build/dist-consultation/legacyguard-qa-consultation.jar consultation                            # construit ici : identité, puis exécution
 python3 tests/browser_1b.py                         # P10 (Playwright, Chrome)
 ```
 
@@ -146,6 +151,7 @@ code de `7e8f7d2` (JAR de la base fournis par `--jars` quand P1 ne peut pas cons
 | P9 | standard et java-patch : patch Maven et Gradle réels, import, suppression, vérification de cible (réseau intercepté), GitHub (connecteur chargé, dépôt invalide, sans réseau ; le double local est dans `GitHubPullRequestTests`) ; refus de rôle distincts | 26/26 | 26/26 | API et CLI sur les JAR ; `init --offline` avec build double |
 | P10 | navigateur : 6 couples × 3 rôles = 18 combinaisons ; port occupé ; relance ; `init --open` | 94/94 (non-régression : l'interface suivait déjà les décisions du serveur) | 94/94 | Chrome sans interface, Playwright ; étiquette, 6 commandes, rapport, console et réseau, proxy piège |
 | M1 à M6 | registre cohérent, compositions, refus de composition, inventaire identique, refus en ligne avant lecture, chargement par mission | — (nouveaux) | 6/6 | `ModularityTests` |
+| L1 à L8 (correctif de la contre-vérification, section 12) | contrôle de livraison : statique par défaut, JAR invalide jamais exécuté, codes de sortie de Java et de `jdeps`, doublons, classes internes | voir section 12 | 19/19 | `tests/isolation_1b.py` (L) |
 | Ticket 47 | analyse partielle : PR GitHub proposée seulement si `GITHUB_PR` est autorisée ; libellé 2.3.2 en standard | **échec** (libellé avec PR en java-patch) | réussi | `decision.test.cjs`, rendu réel de `renderDetail` |
 | Ticket 48 | note de patch indisponible : mission ≠ distribution, avec les mots du serveur | **échec** (« pas disponible dans cette distribution » pour une mission) | réussi | `decision.test.cjs` |
 
@@ -170,6 +176,7 @@ n'appelait une interface future).
 |---|---|---|---|
 | Isolation physique | P3 et section 7 sur consultation et java-patch | 21/21, 3 preuves par famille | 9/10 : l'écriture et la suppression de rapports restent dans le cœur, refusées logiquement (justifié section 2) |
 | Composition explicite, sans repli | P1, P2, P4, M1 à M3 | 18/18 + 3/3 | 9/10 |
+| Contrôle de livraison | L1 à L8, P4 | 19/19, 12/12 ; aucun JAR non conforme exécuté | 9/10 : garanties structurelles seulement pour un JAR reçu (section 12) |
 | Non-régression | `test.sh`, P5 à P9, P10, corpus, PetClinic 28ea39c (deux modes) | voir compte rendu de la PR | 9/10 si la CI est verte sur le SHA final |
 | Reproductibilité de la livraison | contenu reproductible, binaire non identique | P2 | 8/10 : identité binaire non atteinte (horodatages ZIP) ; aucune note supérieure annoncée |
 | Windows | exécution réelle | non exécutée | non mesuré |
@@ -182,9 +189,14 @@ lisibles des deux côtés (même format), aucun tag ni publication à retirer.
 ## 10. Risques résiduels
 
 - `modules/*.txt` et `Capabilities.MODULES` portent deux fois la liste des classes : M1 échoue s'ils divergent.
-- Le contrôle au démarrage vérifie la présence des classes de premier niveau, pas les classes internes ni le
-  contenu : un JAR altéré de façon ciblée reste détectable par `check-distribution.sh` (classes exactes, `jdeps`),
-  pas forcément au démarrage. Le JAR publié et sa somme SHA-256 restent la référence.
+- Le contrôle au démarrage et le contrôle statique d'un JAR reçu sont **structurels** : ils vérifient les classes de
+  premier niveau, les ressources, les doublons et les dépendances manquantes, pas l'identité de chaque octet. Une
+  classe interne inconnue d'une classe autorisée (`ScanStore$X.class`) ou des octets remplacés dans une classe
+  autorisée passent ce contrôle (L7, L4, limites testées). Seule la comparaison à la sortie de construction
+  (`--classes`, réservée à un JAR construit ici) garantit l'identité exacte de toutes les entrées ; l'authenticité
+  d'un JAR reçu ne se prouve que par la somme SHA-256 publiée.
+- Le dossier temporaire et le délai de 60 s du contrôle dynamique ne sont pas une isolation de sécurité : `--run`
+  n'est accepté que pour un JAR construit ici ou authentifié.
 - Ajouter un module demande d'éditer `modules/ID.txt`, `Capabilities.MODULES` et la liste des profils de
   `package.sh` et `check-distribution.sh` : trois endroits, vérifiés ensemble par M1 et la construction.
 - Windows non exécuté.
@@ -195,3 +207,43 @@ Lot 1B réalisé : la distribution consultation se construit et fonctionne sans 
 l'analyse en ligne, du patch et de GitHub ; java-patch sans GitHub ; standard inchangé dans son usage et sa
 publication. Fusion proposée **après contre-vérification** de la PR, la CI étant verte sur le SHA final. Le lot 2
 n'est pas commencé.
+
+## 12. Correctif de la contre-vérification (PR n° 49)
+
+**Défaut relevé** : `tools/check-distribution.sh` accumulait les anomalies statiques puis exécutait tout de même le
+JAR (`java -jar JAR --capabilities`) avant de conclure. Les JAR altérés de P4 étaient donc lancés par le contrôleur
+avant leur refus. Le code de sortie de Java et celui de `jdeps` n'étaient pas vérifiés, et une entrée en double
+passait.
+
+**Tests écrits avant la correction** (`tests/isolation_1b.py`, série L, attentes indépendantes du contrôleur) :
+
+| Test | Attendu | Avant (`1d8fe01`) | Après |
+|---|---|---|---|
+| L1 | les 3 distributions valides acceptées, contrôle statique par défaut | réussi | réussi |
+| L2 | les 3 distributions valides acceptées en mode de confiance (`--classes`, `--run`) | option inconnue (interface nouvelle) | réussi |
+| L3 | JAR statiquement invalide (classe interdite, `Main` témoin écrivant un fichier) jamais exécuté, dans les 3 modes | **échec : fichier témoin écrit (JAR exécuté)** en mode par défaut | réussi : refus, aucun témoin |
+| L4 | exécution en erreur : sortie attendue mais code de sortie 3, refusée en citant le code | **échec** : l'ancien contrôleur accepte ce JAR (vérifié à part, code 0) ; option `--sha256` inconnue | réussi |
+| L4 | octets d'une classe remplacés : refus avant exécution face à la construction | option inconnue | réussi |
+| L5 | `jdeps` en erreur sans message (code 2) : refus citant `jdeps` | **échec : accepté** | réussi |
+| L5 | classe corrompue | refus seulement **après exécution** (`UnsupportedClassVersionError`) | réussi : refus statique par `jdeps` |
+| L6 | entrée en double | **échec : accepté** | réussi |
+| L7 | classe interne inconnue d'une classe autorisée : acceptée par le contrôle statique d'un JAR reçu (limite documentée), refusée face à la construction | réussi / option inconnue | réussi / réussi |
+| L7 | classe interne d'une classe exclue (`ProjectInit$Kind`) | réussi | réussi |
+| L8 | `--run` sans `--classes` ni `--sha256`, ou avec une empreinte fausse : jamais exécuté | — (nouveau) | réussi |
+
+Avant : 8/17 sur le contrôleur de `1d8fe01` (L8 n'existait pas). Sur les 9 échecs, 3 sont des défauts réels (L3
+exécution d'un JAR invalide, L5 erreur de `jdeps` ignorée, L6 doublon accepté) et 6 viennent d'options nouvelles
+(`--run`, `--classes`, `--sha256`), signalés comme tels ; le défaut du code de sortie ignoré (L4) a été reproduit à
+part sur l'ancien contrôleur (JAR sortant en code 3 accepté, code 0). Après : 19/19, P4 12/12.
+
+**Garanties obtenues**, sans les présenter comme une preuve d'intégrité ou d'authenticité :
+
+| Contrôle | JAR reçu (statique, défaut) | JAR construit ici (`--classes`) |
+|---|---|---|
+| Classes de premier niveau exactes par module | oui | oui |
+| Classes internes | acceptées si leur classe de premier niveau est autorisée ; nom et octets non vérifiés | identité exacte de chaque entrée (nom et octets) |
+| Doublons, chemins absolus ou `..` | refusés | refusés |
+| Ressources exactes | oui (noms) | oui (noms et octets) |
+| Dépendances manquantes | `jdeps`, code de sortie et rapport | idem |
+| Exécution | jamais | après tous les contrôles statiques, code de sortie 0 exigé |
+| Authenticité | non : somme SHA-256 publiée | — |

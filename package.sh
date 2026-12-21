@@ -8,8 +8,8 @@
 # output folder is never touched, so a release (build/dist/*) never carries a restricted JAR.
 # 3.0, lot 1B: each distribution is compiled from an explicit selection of module sources (modules/ID.txt), module by
 # module, each against the modules it declares only; the sources of an excluded module are never compiled and may be
-# absent from the folder. The JAR produced is then checked by tools/check-distribution.sh (contents, missing
-# dependencies, the distribution it reports when run); on any difference the output is deleted.
+# absent from the folder. The JAR produced is then checked by tools/check-distribution.sh, statically first (contents,
+# identity with the build output, missing dependencies), then by running it; on any difference the output is deleted.
 set -euo pipefail
 cd "$(dirname "$0")"
 die() { echo "package.sh : $*" >&2; echo "Usage : ./package.sh [VERSION] [--profile standard|consultation|java-patch]" >&2; exit 1; }
@@ -90,8 +90,10 @@ MANIFEST="$CLASSES.manifest.txt"
 [[ "$PROFILE" == standard ]] && MANIFEST=build/manifest.txt
 printf 'Main-Class: com.legacyguard.Main\nImplementation-Title: LegacyGuard\nImplementation-Version: %s\n' "$VERSION" > "$MANIFEST"
 jar --create --file "$DIST/$JAR" --manifest "$MANIFEST" -C "$CLASSES" .
-# The product really built, checked as delivered: exact contents, no missing dependency, the distribution it reports.
-if ! bash tools/check-distribution.sh "$DIST/$JAR" "$PROFILE" >&2; then
+# The product really built, checked as delivered: first statically (exact contents, every entry identical to this build
+# output, no missing dependency; the JAR is not run if anything differs), then, since it was built here, by running it
+# (exit code 0 and the distribution it reports).
+if ! bash tools/check-distribution.sh --classes "$CLASSES" --run "$DIST/$JAR" "$PROFILE" >&2; then
   rm -rf "$DIST"
   echo "package.sh : le JAR produit ne correspond pas au profil $PROFILE ; sortie supprimée" >&2; exit 1
 fi
