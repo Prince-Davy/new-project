@@ -6,7 +6,7 @@ const vm = require('node:vm');
 const {test} = require('node:test');
 
 function load() {
-  const ctx = vm.createContext({console, document: {getElementById: () => null, addEventListener() {}}, sessionStorage: {getItem: () => null, setItem() {}, removeItem() {}}, fetch: async () => ({ok: false, json: async () => ({})})});
+  const ctx = vm.createContext({console, TextEncoder, document: {getElementById: () => null, addEventListener() {}}, sessionStorage: {getItem: () => null, setItem() {}, removeItem() {}}, fetch: async () => ({ok: false, json: async () => ({})})});
   vm.runInContext(fs.readFileSync(__dirname + '/decision.js', 'utf8') + '\n' + fs.readFileSync(__dirname + '/app.js', 'utf8'), ctx);
   return ctx;
 }
@@ -239,7 +239,7 @@ function liveApp(responses) {
   }});
   detail.querySelectorAll = (sel) => sel === '.pom-patch-run' ? buttons : [];
   nodes.set('detail-panel', detail);
-  const ctx = vm.createContext({console, Blob, Date, String, Map, Number, encodeURIComponent, setTimeout: () => 0, clearTimeout() {},
+  const ctx = vm.createContext({console, Blob, Date, String, Map, Number, encodeURIComponent, TextEncoder, setTimeout: () => 0, clearTimeout() {},
     document: {getElementById: id => { if (!nodes.has(id)) nodes.set(id, node(id)); return nodes.get(id); }, addEventListener() {}},
     sessionStorage: {getItem: () => null, setItem() {}, removeItem() {}},
     fetch: (path) => new Promise(resolve => pending.push({path, resolve: (body) => resolve({ok: true, status: 200, json: async () => body})}))});
@@ -366,7 +366,7 @@ function launchApp({launch, remembered, scans}) {
   };
   const store = new Map(remembered ? [['legacyguard:selectedScanId', remembered]] : []);
   const window = {LegacyGuardAuth: {getLaunchScan: () => launch, withAuth: (o) => o, can: () => true, expired() {}}};
-  const ctx = vm.createContext({console, Blob, Date, String, Map, Number, encodeURIComponent, decodeURIComponent, setTimeout: () => 0, clearTimeout() {}, window,
+  const ctx = vm.createContext({console, Blob, Date, String, Map, Number, encodeURIComponent, TextEncoder, decodeURIComponent, setTimeout: () => 0, clearTimeout() {}, window,
     document: {getElementById: id => { if (!nodes.has(id)) nodes.set(id, node(id)); return nodes.get(id); }, addEventListener() {}, createElement: () => node('x')},
     sessionStorage: {getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k)},
     fetch: async (path) => { const body = respond(path); return {ok: !body.error, status: body.error ? 404 : 200, json: async () => body}; }});
@@ -445,4 +445,39 @@ test('2.3.2 project import: configuration files and SQL scripts read, capped, ne
     f('target/classes/application.properties'), f('api/src/main/resources/application-prod.yml')]});
   assert.deepEqual([...entries].sort(), ['api/src/main/resources/application-prod.yml', 'pom.xml', 'src/main/resources/application.properties',
     'src/main/resources/db/h2/schema.sql'].sort());
+});
+
+test('PR 45 counter-audit: project upload — builds all sent or refused, resources by the engine rule, omissions counted, request under 24 MiB', async () => {
+  const ctx = load();
+  const entry = (path, size, text) => ({path, file: {size}, text: text ?? 'x'.repeat(size)});
+  const read = e => Promise.resolve(e.text);
+  // 1 pom.xml + 300 small SQL scripts: accepted, 100 read in path order, 200 counted.
+  const many = [entry('pom.xml', 40, '<project></project>')];
+  for (let i = 0; i < 300; i++) many.push(entry(`src/main/resources/db/V${String(i).padStart(3, '0')}.sql`, 9, 'SELECT 1;'));
+  many.push(entry('src/main/resources/application.properties', 30, 'spring.datasource.data=classpath:x'));
+  const r = await run(ctx, 'projectPayload(e, read)', {e: [...many].reverse(), read});
+  assert.equal(r.error, undefined);
+  const body = JSON.parse(r.json);
+  assert.equal(body.files.length, 1 + 100);
+  assert.equal(body.files[1].path, 'src/main/resources/application.properties', 'application files first');
+  assert.equal(body.files[2].path, 'src/main/resources/db/V000.sql', 'then SQL scripts by path');
+  assert.deepEqual({...body.omitted}, {application: 0, sql: 201});
+  // A resource over 512 KiB or unreadable is counted, never a reason to stop.
+  const odd = await run(ctx, 'projectPayload(e, read)', {e: [entry('pom.xml', 20, '<project></project>'), entry('src/main/resources/big.sql', 3 * 1024 * 1024),
+    {path: 'src/main/resources/bad.sql', file: {size: 3}}], read: e => e.text === undefined ? Promise.reject(new Error('unreadable')) : Promise.resolve(e.text)});
+  assert.deepEqual({...JSON.parse(odd.json).omitted}, {application: 0, sql: 2});
+  // Near the transport limit: 16 MiB of build files + 8 MiB of scripts → scripts dropped from the end, counted, body under 24 MiB.
+  const heavy = [];
+  for (let i = 0; i < 8; i++) heavy.push(entry(`m${i}/pom.xml`, 2 * 1024 * 1024 - 100));
+  for (let i = 0; i < 16; i++) heavy.push(entry(`src/main/resources/s${String(i).padStart(2, '0')}.sql`, 512 * 1024));
+  const h = await run(ctx, 'projectPayload(e, read)', {e: heavy, read});
+  const size = new TextEncoder().encode(h.json).length;
+  assert.ok(size <= 24 * 1024 * 1024, `request of ${size} bytes`);
+  assert.equal(JSON.parse(h.json).files.filter(f => f.path.endsWith('pom.xml')).length, 8, 'every build file sent');
+  assert.ok(h.omitted.sql > 0 && h.omitted.sql + h.sent === 16, JSON.stringify(h.omitted));
+  // Build files: refused explicitly past their own budget.
+  assert.match((await run(ctx, 'projectPayload(e, read)', {e: [entry('pom.xml', 3 * 1024 * 1024)], read})).error, /pom.xml dépasse 2 Mo/);
+  const tooMany = [];
+  for (let i = 0; i < 301; i++) tooMany.push(entry(`m${i}/pom.xml`, 10));
+  assert.match((await run(ctx, 'projectPayload(e, read)', {e: tooMany, read})).error, /300 maximum/);
 });

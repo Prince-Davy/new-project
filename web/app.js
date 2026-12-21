@@ -382,6 +382,61 @@ function isBuildFile(path) {
   return name === 'pom.xml' || ['build.gradle', 'build.gradle.kts', 'settings.gradle', 'settings.gradle.kts', 'gradle.properties'].includes(name)
     || (parts.length >= 2 && parts[parts.length - 2] === 'gradle' && name.endsWith('.versions.toml'));
 }
+// Limits shared with the engine (ProjectPatcher): build files all sent or refused; resources read only, by a fixed
+// rule, the others counted as not read. The request stays under the server's 24 MiB, measured in UTF-8 bytes.
+const PROJECT_LIMITS = {builds: 300, buildFile: 2 * 1024 * 1024, buildTotal: 16 * 1024 * 1024,
+  resources: 100, resourceFile: 512 * 1024, resourceTotal: 8 * 1024 * 1024, request: 24 * 1024 * 1024 - 64 * 1024};
+function projectBuildError(builds) {
+  if (!builds.length) return 'Choisissez d’abord le dossier du projet (Maven ou Gradle) ou son pom.xml.';
+  if (builds.length > PROJECT_LIMITS.builds) return `Trop de fichiers de build (${PROJECT_LIMITS.builds} maximum).`;
+  const big = builds.find(e => e.file.size > PROJECT_LIMITS.buildFile);
+  if (big) return `${big.path} dépasse 2 Mo.`;
+  if (builds.reduce((n, e) => n + e.file.size, 0) > PROJECT_LIMITS.buildTotal) return 'Projet trop volumineux (16 Mo de fichiers de build maximum).';
+  return '';
+}
+// Same order and limits as ProjectPatcher.resourcesToRead: application files, then SQL scripts, each by path.
+function resourceOrder(a, b) {
+  const ka = a.path.endsWith('.sql') ? 1 : 0, kb = b.path.endsWith('.sql') ? 1 : 0;
+  return ka - kb || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+}
+function resourcesToSend(resources) {
+  const keep = [];
+  let total = 0;
+  for (const r of [...resources].sort(resourceOrder)) {
+    if (r.file.size > PROJECT_LIMITS.resourceFile || keep.length >= PROJECT_LIMITS.resources || total + r.file.size > PROJECT_LIMITS.resourceTotal) continue;
+    keep.push(r);
+    total += r.file.size;
+  }
+  return keep;
+}
+// {json} of the request, or {error}. Resources that do not fit (limits, unreadable, transport) are dropped from the
+// end and counted by kind in "omitted", so the result says what was not read: never a silent cut.
+async function projectPayload(entries, readText) {
+  const builds = entries.filter(e => isBuildFile(e.path)), resources = entries.filter(e => !isBuildFile(e.path) && isResourceFile(e.path));
+  const refused = projectBuildError(builds);
+  if (refused) return {error: refused};
+  const files = [];
+  for (const b of builds) files.push({path: b.path, content: await readText(b)});
+  const sent = [];
+  for (const r of resourcesToSend(resources)) {
+    try { sent.push({path: r.path, content: await readText(r)}); } catch (unreadable) { /* counted below */ }
+  }
+  const size = text => new TextEncoder().encode(text).length;
+  const json = list => JSON.stringify({files: files.concat(list), omitted: omittedOf(resources, list)});
+  const base = size(json([]));
+  if (base > PROJECT_LIMITS.request) return {error: 'Projet trop volumineux pour une requête (24 Mo maximum avec les fichiers de build).'};
+  // Each resource costs its own JSON plus a comma; the 64 KiB margin covers the change in the omission counts.
+  let total = base + sent.reduce((n, f) => n + size(JSON.stringify(f)) + 1, 0);
+  while (sent.length && total > PROJECT_LIMITS.request) total -= size(JSON.stringify(sent.pop())) + 1;
+  let body = json(sent);
+  while (sent.length && size(body) > PROJECT_LIMITS.request) { sent.pop(); body = json(sent); }
+  return {json: body, sent: sent.length, omitted: omittedOf(resources, sent)};
+}
+function omittedOf(resources, sent) {
+  const done = new Set(sent.map(f => f.path));
+  const left = resources.filter(r => !done.has(r.path));
+  return {application: left.filter(r => !r.path.endsWith('.sql')).length, sql: left.filter(r => r.path.endsWith('.sql')).length};
+}
 // Build files of an imported folder, with paths relative to the project root (its top folder removed).
 function projectPomEntries(files) {
   const out = [];
@@ -641,19 +696,16 @@ function renderDetail(s) {
       const folder = projectPomEntries(box.querySelector('.pom-dir').files || []);
       const single = box.querySelector('.pom-file').files[0];
       const all = folder.length ? folder : single ? [{path: 'pom.xml', file: single}] : [];
-      // Read only, for the compatibility notes: at most 100 configuration files or SQL scripts of 512 KB, never a reason to stop.
       const builds = all.filter(e => isBuildFile(e.path));
-      const entries = builds.concat(all.filter(e => !isBuildFile(e.path) && e.file.size <= 512 * 1024).slice(0, 100));
-      if (!builds.length) { output.textContent = 'Choisissez d’abord le dossier du projet (Maven ou Gradle) ou son pom.xml.'; return; }
-      if (builds.length > 300) { output.textContent = 'Trop de fichiers de build (300 maximum).'; return; }
-      if (builds.some(e => e.file.size > 2 * 1024 * 1024)) { output.textContent = 'Un fichier de build dépasse 2 Mo.'; return; }
-      if (builds.reduce((n, e) => n + e.file.size, 0) > 16 * 1024 * 1024) { output.textContent = 'Projet trop volumineux (16 Mo de fichiers de build maximum).'; return; }
+      const refused = projectBuildError(builds);
+      if (refused) { output.textContent = refused; return; }
       output.textContent = `Correction en cours (${builds.length} fichier(s) de build)…`;
       const token = ++patchRequestSeq, scanId = s.id;
       try {
-        const files = await Promise.all(entries.map(async e => ({path: e.path, content: await e.file.text()})));
+        const body = await projectPayload(all, e => e.file.text());
+        if (body.error) { output.textContent = body.error; return; }
         const result = await request(`${api}/${encodeURIComponent(scanId)}/project-patch?mode=${encodeURIComponent(button.dataset.mode)}`,
-          {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({files})});
+          {method: 'POST', headers: {'Content-Type': 'application/json'}, body: body.json});
         // Another report was opened, or a newer patch was requested, while this one was running: its result is obsolete.
         if (!patchResponseCurrent(token, scanId)) return;
         output.innerHTML = projectPatchResult(result);

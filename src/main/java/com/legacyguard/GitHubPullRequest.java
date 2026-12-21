@@ -86,20 +86,21 @@ public final class GitHubPullRequest {
             throw new GitHubException(422, "Dépôt trop volumineux pour être lu en une fois par l'API GitHub : utilisez la ligne de commande (--patch-pom).");
         Map<String,String> modes = new LinkedHashMap<>();
         List<ProjectPatcher.PomFile> files = new ArrayList<>();
-        int builds = 0, resources = 0, skipped = 0;
+        Map<String,Long> resourceSizes = new LinkedHashMap<>();
+        Map<String,String> resourceShas = new LinkedHashMap<>();
+        int builds = 0;
         for (Object raw : Json.arrayOrEmpty(tree.get("tree"))) {
             var entry = Json.object(raw);
             String path = Json.string(entry.get("path"));
             if (!"blob".equals(entry.get("type")) || !ProjectPatcher.isProjectFile(path)) continue;
             if (List.of(path.split("/")).stream().anyMatch(SKIPPED::contains)) continue;
             if (!ProjectPatcher.isBuildFile(path)) {
-                // Read only, for the compatibility notes: never more than the patcher reads, never a reason to fail.
-                if (resources >= ProjectPatcher.MAX_RESOURCES || (entry.get("size") instanceof Number n && n.longValue() > ProjectPatcher.MAX_RESOURCE_CHARS)) {
-                    skipped++;
-                    continue;
-                }
-                resources++;
-            } else if (++builds > ProjectPatcher.MAX_FILES)
+                // Read only, for the compatibility notes: chosen by the patcher's rule before any download.
+                resourceSizes.put(path, entry.get("size") instanceof Number n ? n.longValue() : -1L);
+                resourceShas.put(path, Json.string(entry.get("sha")));
+                continue;
+            }
+            if (++builds > ProjectPatcher.MAX_FILES)
                 throw new GitHubException(422, "Trop de fichiers de build dans le dépôt (" + ProjectPatcher.MAX_FILES + " maximum)");
             if (entry.get("size") instanceof Number n && n.longValue() > MAX_POM) throw new GitHubException(422, path + " dépasse 2 Mo");
             var blob = Json.object(s.call("GET", "git/blobs/" + sha(Json.string(entry.get("sha"))), null));
@@ -107,17 +108,22 @@ public final class GitHubPullRequest {
             modes.put(path, Json.string(entry.get("mode")));
         }
         if (builds == 0) throw new GitHubException(422, "Aucun pom.xml ni script Gradle sur la branche " + base + " : ce dépôt n'est pas un projet Maven ou Gradle.");
+        // Resources not read (beyond the limits, unreadable) stay listed without text: the patch counts them as not read.
+        Set<String> read = new java.util.HashSet<>(ProjectPatcher.resourcesToRead(resourceSizes));
+        for (String path : resourceSizes.keySet()) {
+            String text = null;
+            if (read.contains(path)) {
+                var blob = Json.object(s.call("GET", "git/blobs/" + sha(resourceShas.get(path)), null));
+                try { text = utf8(path, Base64.getMimeDecoder().decode(Json.string(blob.get("content")))); }
+                catch (GitHubException unreadable) { text = null; }
+            }
+            files.add(new ProjectPatcher.PomFile(path, text));
+        }
 
         // 3. The fix.
         Map<String,Object> patch;
         try { patch = ProjectPatcher.patch(files, scan, mode); }
         catch (IllegalArgumentException | IllegalStateException ex) { throw new GitHubException(422, ex.getMessage()); }
-        if (skipped > 0 && !Json.arrayOrEmpty(patch.get("compatibility")).isEmpty()) {
-            List<Object> notes = new ArrayList<>(Json.arrayOrEmpty(patch.get("notes")));
-            notes.add(skipped + " fichier(s) de configuration ou script(s) SQL non lus (plus de " + ProjectPatcher.MAX_RESOURCES
-                    + " fichiers ou plus de 512 Ko) : les points de compatibilité peuvent être incomplets.");
-            patch.put("notes", notes);
-        }
         if (Boolean.FALSE.equals(patch.get("projectMatch")))
             throw new GitHubException(422, "La branche " + base + " de " + repository + " ne contient pas le projet analysé « "
                     + scan.project() + " » (" + ("gradle".equals(patch.get("buildSystem")) ? "aucun projet Gradle de ce nom" : "aucun pom.xml avec cet artifactId")

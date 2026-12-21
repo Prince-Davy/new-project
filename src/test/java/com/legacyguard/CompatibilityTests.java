@@ -151,8 +151,7 @@ public final class CompatibilityTests {
                 && !Compatibility.otherDatabase("src/main/resources/db/h2/schema.sql") && !Compatibility.otherDatabase("src/main/resources/schema.sql"), "scripts d'autres bases");
 
         // Identity restarts: column lists, several rows, IF NOT EXISTS; an identity column not declared first is not guessed.
-        List<String> where = new ArrayList<>();
-        var restarts = Compatibility.identityRestarts(List.of(new PomFile("src/main/resources/schema.sql", """
+        var report = Compatibility.h2(List.of(new PomFile("src/main/resources/schema.sql", """
                 CREATE TABLE IF NOT EXISTS owners (
                   id INTEGER IDENTITY PRIMARY KEY,
                   name VARCHAR(30)
@@ -166,15 +165,17 @@ public final class CompatibilityTests {
                 INSERT INTO owners VALUES (7, 'c');
                 INSERT INTO owners (name) VALUES ('d');
                 INSERT INTO tags VALUES ('x', 40);
-                """)), where);
-        ok(restarts.equals(List.of("ALTER TABLE owners ALTER COLUMN id RESTART WITH 13;")), "redémarrages " + restarts);
-        ok(where.equals(List.of("src/main/resources/schema.sql:2", "src/main/resources/schema.sql:7")), "lignes IDENTITY " + where);
+                """)), true);
+        ok(report.restarts().equals(List.of("après src/main/resources/data.sql : ALTER TABLE owners ALTER COLUMN id RESTART WITH 13; "
+                + "ALTER TABLE tags ALTER COLUMN id RESTART WITH 41;")), "redémarrages " + report.restarts());
+        ok(report.identityLines().equals(List.of("src/main/resources/schema.sql:2", "src/main/resources/schema.sql:7")), "lignes IDENTITY " + report.identityLines());
+        ok(report.toCheck().isEmpty(), "rien d'incertain " + report.toCheck());
 
         // Many SQL scripts (migrations): never a reason to refuse the patch; what was not read is said.
         List<PomFile> many = new ArrayList<>(project(true));
         for (int i = 0; i < ProjectPatcher.MAX_RESOURCES + 20; i++) many.add(new PomFile("src/main/resources/db/migration/V" + i + "__x.sql", "SELECT 1;"));
         var capped = ProjectPatcher.patch(many, scan, "extended");
-        ok(((List<?>) capped.get("notes")).stream().anyMatch(n -> String.valueOf(n).contains("non lus")), "ressources plafonnées : signalé");
+        ok(((List<?>) capped.get("notes")).stream().anyMatch(n -> String.valueOf(n).contains("script(s) SQL non lu(s)")), "ressources plafonnées : signalé");
         try {
             ProjectPatcher.patch(List.of(new PomFile("src/main/resources/application.properties", "x=1")), scan, "extended");
             throw new AssertionError("des ressources seules ne sont pas un projet");

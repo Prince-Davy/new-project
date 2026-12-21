@@ -260,13 +260,18 @@ public final class ApiServer implements AutoCloseable {
                     String mode = query.contains("mode=extended") ? "extended" : "compatible";
                     try {
                         var body = Json.object(Json.parse(new String(bytes, StandardCharsets.UTF_8)));
+                        // Every entry is passed on: the patcher checks build files (explicit refusal past its limits) and
+                        // reads resources by its own rule. A resource without content was listed but not sent.
                         List<ProjectPatcher.PomFile> files = new java.util.ArrayList<>();
                         for (Object raw : Json.array(body.get("files"))) {
                             var f = Json.object(raw);
-                            files.add(new ProjectPatcher.PomFile(Json.string(f.get("path")), Json.string(f.get("content"))));
-                            if (files.size() > ProjectPatcher.MAX_FILES) break;
+                            Object content = f.get("content");
+                            files.add(new ProjectPatcher.PomFile(Json.string(f.get("path")), content == null ? null : Json.string(content)));
+                            if (files.size() > ProjectPatcher.MAX_ENTRIES) throw new IllegalArgumentException("Trop de fichiers listés (" + ProjectPatcher.MAX_ENTRIES + " maximum)");
                         }
-                        json(exchange, 200, ProjectPatcher.patch(files, found.get(), mode));
+                        var omitted = Json.objectOrEmpty(body.get("omitted"));
+                        var notSent = new ProjectPatcher.Omitted(count(omitted.get("application")), count(omitted.get("sql")));
+                        json(exchange, 200, ProjectPatcher.patch(files, found.get(), mode, notSent));
                     } catch (IllegalArgumentException | IllegalStateException | ClassCastException ex) {
                         error(exchange, 400, ex.getMessage() == null ? "Requête invalide" : ex.getMessage());
                     }
@@ -377,6 +382,14 @@ public final class ApiServer implements AutoCloseable {
     private static void error(HttpExchange exchange, int code, String message) throws IOException {
         json(exchange, code, Map.of("error", message));
     }
+    /** A count sent by the interface: a whole number, 0 when absent. */
+    private static int count(Object value) {
+        if (value == null) return 0;
+        if (!(value instanceof Number n) || n.doubleValue() != Math.rint(n.doubleValue()) || n.doubleValue() < 0 || n.doubleValue() > ProjectPatcher.MAX_ENTRIES)
+            throw new IllegalArgumentException("Omissions invalides");
+        return n.intValue();
+    }
+
     private static void json(HttpExchange exchange, int code, Object data) throws IOException {
         send(exchange, code, "application/json; charset=utf-8", Json.stringify(data).getBytes(StandardCharsets.UTF_8));
     }

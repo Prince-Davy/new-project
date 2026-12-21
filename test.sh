@@ -15,6 +15,7 @@ java -ea -cp build/classes:build/test-classes com.legacyguard.PomPatcherTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.ProjectPatcherTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.GradlePatcherTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.CompatibilityTests
+java -ea -cp build/classes:build/test-classes com.legacyguard.CompatibilityAuditTests
 LEGACYGUARD_DATA_DIR="$(mktemp -d)/scans" java -ea -cp build/classes:build/test-classes com.legacyguard.ProjectInitTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.GitHubPullRequestTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.IncomingDependenciesTests

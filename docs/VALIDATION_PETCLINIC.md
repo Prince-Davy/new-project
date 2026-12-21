@@ -75,18 +75,41 @@ nombres figés.
 
 Ce que fait le patch et ce qu'il laisse à l'équipe :
 
-- **Appliqué** : `mysql:mysql-connector-java` sans version devient `com.mysql:mysql-connector-j`. À partir de
-  Spring Boot 2.7.8, la version n'est gérée que sous ces coordonnées. Une version explicite n'est jamais modifiée : elle
-  est seulement signalée.
-- **À vérifier** : les propriétés `spring.datasource.schema`, `.data` et `.initialization-mode`, retirées en 2.7, sont
-  listées avec fichier, ligne et nom de remplacement (`spring.sql.init.*`).
-- **À vérifier** : le passage de H2 1.4.200 à 2.1.214. Les lignes `INTEGER IDENTITY` des scripts H2 sont listées, et les
-  scripts HSQLDB, MySQL et PostgreSQL ignorés. Pour chaque table qui reçoit des identifiants explicites, LegacyGuard
-  calcule la commande `ALTER TABLE … ALTER COLUMN id RESTART WITH n`. Il ne réécrit aucun script SQL.
+- **Appliqué** : `mysql:mysql-connector-java` sans version devient `com.mysql:mysql-connector-j`, uniquement dans une
+  déclaration de dépendance d'un module dont les versions viennent du Spring Boot mis à jour. Maven : héritage du parent
+  ou import du BOM. Gradle : plugins Spring Boot et `io.spring.dependency-management`, ou import du BOM. À partir de
+  Spring Boot 2.7.8, la version n'est gérée que sous ces nouvelles coordonnées. Les autres cas gardent leur texte et
+  sont signalés : version explicite, catalogue de versions, affectation ou autre mention, module hors de cette gestion.
+- **À vérifier** : les propriétés `spring.datasource.schema`, `.data`, `.initialization-mode`… retirées en 2.7.
+  LegacyGuard les repère par leur chemin complet : clés pointées, imbrication YAML, plusieurs documents, forme relâchée.
+  Chacune est listée avec fichier, ligne et nom de remplacement (`spring.sql.init.*`). Une forme qu'il ne sait pas lire
+  avec certitude (mapping en ligne, ancre YAML) est signalée sans remplacement inventé. Les valeurs ne sont jamais
+  affichées.
+- **À vérifier** : le passage de H2 1.4.200 à 2.1.214.
+  - Les lignes `INTEGER IDENTITY` des scripts H2 sont listées ; les scripts HSQLDB, MySQL et PostgreSQL sont ignorés.
+    Les scripts sont lus instruction par instruction, commentaires et chaînes compris.
+  - La commande `ALTER TABLE … RESTART WITH n` n'est donnée que si le maximum est certain pour les données de ces
+    scripts : tous les scripts SQL lus, valeurs littérales, borne du type respectée.
+  - Sinon, LegacyGuard indique la requête `SELECT MAX(id)` à lancer.
+  - Aucun script SQL n'est réécrit.
 
-Limites : les points « à vérifier » reposent sur une lecture des fichiers (`application*.properties|yml` à la racine
-de `src/main/resources`, scripts `.sql` dessous : 100 fichiers et 512 Ko par fichier au plus) et ne remplacent pas les
-tests. Ne sont pas couverts : les variables d'environnement, les profils externes, les bases fichier H2 existantes
-(export `SCRIPT` puis `RUNSCRIPT`) et les mots réservés de H2 2.x. L'état du patch indique toujours
-« compilation non vérifiée, tests non vérifiés, nouvelle analyse à faire ». LegacyGuard n'exécute ni la compilation
-ni les tests.
+Lecture des ressources : les fichiers `application*.properties|yml` à la racine de `src/main/resources` et les `.sql`
+qu'elle contient sont lus en lecture seule.
+
+- Ordre de lecture : fichiers application, puis scripts SQL, chacun par chemin.
+- Limites : 100 fichiers, 512 Ko par fichier et 8 Mo en tout.
+- Cette règle vaut pour la ligne de commande, l'interface et GitHub.
+- Ce qui n'est pas lu (limites, fichier illisible, fichier non envoyé par le navigateur) est compté séparément pour les
+  fichiers application et les scripts SQL, puis affiché. Cela n'empêche jamais le patch des fichiers de build.
+- Les fichiers de build sont tous lus ; au-delà de leurs propres limites (300 fichiers, 2 Mo par fichier, 16 Mo en
+  tout), la correction est refusée explicitement.
+
+Limites : les points « à vérifier » ne remplacent pas les tests. Ne sont pas couverts :
+
+- les variables d'environnement et les profils externes ;
+- les scripts SQL hors de `src/main/resources` ;
+- les bases fichier H2 existantes (export `SCRIPT` puis `RUNSCRIPT`) ;
+- les mots réservés de H2 2.x.
+
+L'état du patch indique toujours « compilation non vérifiée, tests non vérifiés, nouvelle analyse à faire », y compris
+pour un `pom.xml` isolé. LegacyGuard n'exécute ni la compilation ni les tests.
