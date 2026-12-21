@@ -1,3 +1,11 @@
+## 3.0 · lot 1C-1 — rapports clients en français et en anglais (sur branche, non publié)
+
+- Langue du rapport choisie indépendamment de l'interface : sélecteur « Langue du rapport » à côté des téléchargements, `?lang=fr|en` sur le rapport HTML/PDF et les 4 exports CSV ; toute autre valeur refusée (400).
+- Français par défaut, octet pour octet identique à main `8db839c` (11 rapports × 5 sorties) ; identifiants, versions, scores, statuts, codes et blocs de code jamais traduits ; descriptions des sources conservées.
+- Aucun champ ajouté aux rapports enregistrés : les phrases enregistrées sont reconnues depuis leurs modèles centraux ; un texte inconnu reste dans sa langue d'origine et est signalé. Anciens rapports jamais réécrits.
+- Catalogue `ReportCatalog` (204 libellés, 19 phrases), sans service externe ni dépendance, extensible à d'autres langues.
+- Tests : `tests/report_i18n_1c1.py` (86 vérifications, 19 avant / 86 après, PDF dans Chrome), `ReportI18nTests`. Détails : `docs/RAPPORTS_FR_EN_LOT1C1.md`.
+
 ## 3.0 · lot 1B — isolation physique des distributions (sur branche, non publié)
 
 - La distribution `consultation` ne contient plus que le cœur : build (`init`), analyse en ligne et vérification de cible, patch et GitHub en sont physiquement absents ; `java-patch` sans GitHub ; `standard` et sa publication inchangés.

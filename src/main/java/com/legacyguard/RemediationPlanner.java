@@ -1,5 +1,7 @@
 package com.legacyguard;
 
+import static com.legacyguard.ReportText.t;
+
 import com.legacyguard.ScanModel.Scan;
 import com.legacyguard.ScanModel.Vulnerability;
 import java.util.ArrayList;
@@ -147,12 +149,12 @@ public final class RemediationPlanner {
                 "Regenerer un SBOM, rescanner OSV, comparer les resultats et valider manuellement."
         ));
         data.put("warning", "RANGES_CLEAR_FOR_KNOWN_ADVISORIES".equals(status)
-                ? "La cible est hors des plages affectées par les avis OSV connus pour la version installée. "
+                ? t("remediation.warning.clear", "La cible est hors des plages affectées par les avis OSV connus pour la version installée. "
                   + "Elle n'est pas testée : d'autres avis peuvent viser la version cible. Contrôler la cible sur OSV, "
-                  + "vérifier le graphe Maven/BOM, compiler, tester et rescanner."
-                : "La première borne commune calculée depuis les événements fixed OSV n'est PAS une version minimale "
+                  + "vérifier le graphe Maven/BOM, compiler, tester et rescanner.")
+                : t("remediation.warning.threshold", "La première borne commune calculée depuis les événements fixed OSV n'est PAS une version minimale "
                   + "corrigée prouvée : branches, réintroductions et nouveaux avis restent possibles. Utiliser le contrôle "
-                  + "OSV en direct, vérifier le graphe Maven/BOM et les tests.");
+                  + "OSV en direct, vérifier le graphe Maven/BOM et les tests."));
         return data;
     }
 
@@ -267,11 +269,11 @@ public final class RemediationPlanner {
                 f.put("familyStayOnMajor", stayOnMajor);
                 f.put("familyChange", aligned.isEmpty() ? "" : MavenVersion.changeKind(current, aligned));
                 f.put("note", aligned.isEmpty()
-                        ? "Cible commune non déterminable pour la famille " + group + " " + current + " : revue manuelle."
-                        : "Monter ensemble les modules " + group + " " + current + " (" + String.join(", ", modules)
-                          + (unaffected.isEmpty() ? "" : " et " + String.join(", ", unaffected)) + ") : "
-                          + artifactId(Json.string(p.get("component"))) + " → " + aligned
-                          + ". Vérifier l'existence de chaque module dans cette version (Maven Central / BOM).");
+                        ? t("remediation.family.unknown", "Cible commune non déterminable pour la famille {0} {1} : revue manuelle.", group, current)
+                        : t("remediation.family.align", "Monter ensemble les modules {0} {1} ({2}{3}) : {4} → {5}. "
+                          + "Vérifier l'existence de chaque module dans cette version (Maven Central / BOM).", group, current, String.join(", ", modules),
+                          unaffected.isEmpty() ? "" : t("remediation.family.and", " et {0}", String.join(", ", unaffected)),
+                          artifactId(Json.string(p.get("component"))), aligned));
                 p.put("family", f);
             }
         }
@@ -404,15 +406,15 @@ public final class RemediationPlanner {
         String branch = MavenVersion.branch(current);
         return switch (status) {
             case "RANGES_CLEAR_FOR_KNOWN_ADVISORIES" -> ranges.patch().isEmpty()
-                    ? "Aucune version de la branche " + branch + " ne couvre tous les avis connus : "
-                      + ("MAJOR".equals(MavenVersion.changeKind(current, target))
-                         ? "montée de version MAJEURE nécessaire (compatibilité Java, API et framework à évaluer)."
-                         : "montée de version mineure nécessaire.")
-                    : "Correctif disponible sur la branche " + branch + " pour tous les avis connus.";
-            case "NO_FIX_DOCUMENTED" -> "Aucune version documentée par OSV ne couvre tous les avis connus : "
-                    + "remplacement, atténuation ou support commercial à étudier.";
-            case "FIX_EVENTS_ONLY_NOT_VERIFIED" -> "Seuil calculé sans plages OSV (ancien scan) : relancer l'analyse.";
-            default -> "Données OSV insuffisantes pour proposer une cible : revue manuelle.";
+                    ? ("MAJOR".equals(MavenVersion.changeKind(current, target))
+                         ? t("remediation.target.major", "Aucune version de la branche {0} ne couvre tous les avis connus : "
+                            + "montée de version MAJEURE nécessaire (compatibilité Java, API et framework à évaluer).", branch)
+                         : t("remediation.target.minor", "Aucune version de la branche {0} ne couvre tous les avis connus : montée de version mineure nécessaire.", branch))
+                    : t("remediation.target.patch", "Correctif disponible sur la branche {0} pour tous les avis connus.", branch);
+            case "NO_FIX_DOCUMENTED" -> t("remediation.target.noFix", "Aucune version documentée par OSV ne couvre tous les avis connus : "
+                    + "remplacement, atténuation ou support commercial à étudier.");
+            case "FIX_EVENTS_ONLY_NOT_VERIFIED" -> t("remediation.target.oldScan", "Seuil calculé sans plages OSV (ancien scan) : relancer l'analyse.");
+            default -> t("remediation.target.insufficient", "Données OSV insuffisantes pour proposer une cible : revue manuelle.");
         };
     }
 

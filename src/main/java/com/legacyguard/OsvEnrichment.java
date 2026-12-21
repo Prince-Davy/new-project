@@ -79,7 +79,7 @@ public final class OsvEnrichment {
         var calculated = CvssV3.assess(vector);
         if (calculated.isPresent()) {
             severity = calculated.get().severity();
-            source = "CVSS v" + calculated.get().version() + " base calculé depuis le vecteur OSV";
+            source = ReportText.stored("stored.cvssSource", calculated.get().version());
         }
         return new Vulnerability(existing.id(), existing.component(), existing.version(), existing.sourceUrl(),
                 limit(Json.string(detail.get("summary")), 400), List.copyOf(aliases), severity,

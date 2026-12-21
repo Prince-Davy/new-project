@@ -1,5 +1,7 @@
 package com.legacyguard;
 
+import static com.legacyguard.ReportText.t;
+
 import com.legacyguard.ScanModel.Scan;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -185,11 +187,11 @@ public final class DependencyGraph {
         }
         variants.sort(Comparator.comparing(m -> (String)m.get("component")));
         List<String> warnings = new ArrayList<>();
-        if (!data.declared()) warnings.add("Aucune section CycloneDX dependencies : impossible de classer direct/transitif.");
-        else if (!canTraverse) warnings.add("Racine du projet absente des relations : le classement direct/transitif est inconnu.");
-        if (!missingRefs.isEmpty()) warnings.add("References bom-ref absentes de l'inventaire : couverture partielle.");
-        if (unclassified > 0) warnings.add("Certains composants ne sont pas atteignables depuis la racine declaree.");
-        warnings.add("Un SBOM ne prouve pas l'origine d'une version geree par un BOM Maven ou un parent POM. Utiliser effective-pom et dependency:tree.");
+        if (!data.declared()) warnings.add(t("graph.warning.noDependencies", "Aucune section CycloneDX dependencies : impossible de classer direct/transitif."));
+        else if (!canTraverse) warnings.add(t("graph.warning.noRoot", "Racine du projet absente des relations : le classement direct/transitif est inconnu."));
+        if (!missingRefs.isEmpty()) warnings.add(t("graph.warning.missingRefs", "References bom-ref absentes de l'inventaire : couverture partielle."));
+        if (unclassified > 0) warnings.add(t("graph.warning.unreachable", "Certains composants ne sont pas atteignables depuis la racine declaree."));
+        warnings.add(t("graph.warning.bom", "Un SBOM ne prouve pas l'origine d'une version geree par un BOM Maven ou un parent POM. Utiliser effective-pom et dependency:tree."));
         String status = !canTraverse ? "UNAVAILABLE" : missingRefs.isEmpty() && unclassified == 0 ? "DECLARED_GRAPH" : "PARTIAL_GRAPH";
         int edgeCount = adjacency.values().stream().mapToInt(Set::size).sum();
         Map<String,Object> summary = new LinkedHashMap<>();

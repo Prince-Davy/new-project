@@ -37,7 +37,7 @@ public final class SbomInventory implements Modules.Analyzer {
     static Scan offline(SbomParser.Inventory inventory) {
         List<String> warnings = new ArrayList<>();
         List<OsvGap> gaps = new ArrayList<>();
-        warnings.add("Mode hors ligne : les vulnérabilités n’ont PAS été vérifiées. Zéro résultat ne garantit pas la sécurité.");
+        warnings.add(ReportText.stored("stored.offline"));
         for (int i = 0; i < inventory.components().size(); i++) {
             var component = inventory.components().get(i);
             gaps.add(new OsvGap(i, component.coordinate(), component.version(), "NOT_REQUESTED"));
@@ -54,8 +54,8 @@ public final class SbomInventory implements Modules.Analyzer {
     static void closeWarnings(SbomParser.Inventory inventory, List<String> warnings, List<OsvGap> gaps, int confirmedQueries, boolean online) {
         if (gaps.size() != inventory.components().size() - confirmedQueries)
             throw new IllegalStateException("OSV coverage and detailed gaps are inconsistent");
-        warnings.add("Un inventaire de dépendances ne détecte pas les failles de logique applicative, de configuration ou d’exécution.");
-        if (online) warnings.add("La gravité d'un avis OSV est déclarée par la source ou calculée depuis un vecteur CVSS v3 de base complet. P0/P1/P2/P3 restent indicatifs, sans preuve d'exploitabilité ou de compatibilité des correctifs.");
+        warnings.add(ReportText.stored("stored.inventoryLimit"));
+        if (online) warnings.add(ReportText.stored("stored.severity"));
     }
 
     /** Recommendations and the report, from what the analysis found (nothing online for an inventory). */
@@ -65,11 +65,11 @@ public final class SbomInventory implements Modules.Analyzer {
         List<String> recommendations = new ArrayList<>();
         String boot = inventory.springBootVersion();
         if (!boot.isBlank() && boot.startsWith("2."))
-            recommendations.add("Préparer la migration Spring Boot 2 vers 3 (Jakarta et configuration de sécurité), puis valider avant d’envisager Spring Boot 4.");
+            recommendations.add(ReportText.stored("stored.rec.boot2"));
         else if (!boot.isBlank() && boot.startsWith("3."))
-            recommendations.add("Étudier la compatibilité avec Spring Boot 4, les notes de migration et les bibliothèques associées avant toute mise à jour.");
+            recommendations.add(ReportText.stored("stored.rec.boot3"));
         else if (boot.isBlank())
-            recommendations.add("Aucune dépendance principale Spring Boot identifiée ; vérifier manuellement le framework et la configuration de build.");
+            recommendations.add(ReportText.stored("stored.rec.noBoot"));
         if (!vulnerabilities.isEmpty()) {
             long high = vulnerabilities.stream().filter(v -> !v.withdrawn() &&
                     (v.severity().equals("CRITICAL") || v.severity().equals("HIGH"))).count();
@@ -77,19 +77,17 @@ public final class SbomInventory implements Modules.Analyzer {
                     !v.enriched() || v.severity().equals("UNKNOWN") || v.severity().equals("NONE")).count();
             long fixes = vulnerabilities.stream().filter(v -> !v.withdrawn()
                     && !v.fixedVersions().isEmpty()).count();
-            if (high > 0) recommendations.add("Qualifier en priorité les " + high
-                    + " avis de gravité élevée ou critique (déclarée ou calculée depuis CVSS v3) : vérifier le contexte d'exécution, l'atteignabilité et l'exposition métier.");
-            if (unqualified > 0) recommendations.add("Qualifier " + unqualified
-                    + " avis sans gravité exploitable, à détails incomplets ou retirés. Un compteur HIGH/CRITICAL à zéro n'exclut pas des vulnérabilités graves.");
-            if (fixes > 0) recommendations.add(fixes + " avis citent des versions corrigées dans OSV : contrôler chaque candidat sur tous les avis, la compatibilité et les tests, sans approbation automatique.");
-            else recommendations.add("Aucune version candidate non retirée n'est documentée dans cet instantané OSV ; consulter les avis sources et les guides de migration.");
+            if (high > 0) recommendations.add(ReportText.stored("stored.rec.high", high));
+            if (unqualified > 0) recommendations.add(ReportText.stored("stored.rec.unqualified", unqualified));
+            if (fixes > 0) recommendations.add(ReportText.stored("stored.rec.fixes", fixes));
+            else recommendations.add(ReportText.stored("stored.rec.noFix"));
         }
-        else if ("CHECKED".equals(status)) recommendations.add("Aucun avis OSV connu correspondant aux dépendances Maven contrôlées ; poursuivre la surveillance.");
+        else if ("CHECKED".equals(status)) recommendations.add(ReportText.stored("stored.rec.noAdvisory"));
         if (online && !gaps.isEmpty())
-            recommendations.add("Examiner les dépendances non interrogées dans le diagnostic de couverture OSV, corriger la cause indiquée et relancer l’analyse.");
+            recommendations.add(ReportText.stored("stored.rec.gaps"));
         if (inventory.components().stream().anyMatch(c -> c.version().contains("SNAPSHOT")))
-            recommendations.add("Examiner les dépendances SNAPSHOT et la reproductibilité des builds de livraison.");
-        recommendations.add("Exécuter la compilation, les tests unitaires et d’intégration après chaque migration de dépendance ou de framework.");
+            recommendations.add(ReportText.stored("stored.rec.snapshot"));
+        recommendations.add(ReportText.stored("stored.rec.build"));
         return new Scan(UUID.randomUUID().toString(), inventory.project(), Instant.now().toString(),
                 status, score, boot, inventory.javaVersion(), inventory.components(),
                 List.copyOf(vulnerabilities), List.copyOf(recommendations), List.copyOf(warnings), inventory.graph(),

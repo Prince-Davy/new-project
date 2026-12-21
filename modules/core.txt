@@ -24,7 +24,10 @@ Modules.java
 OverrideSnippets.java
 PullRequestConnector.java
 RemediationPlanner.java
+ReportCatalog.java
 ReportExports.java
+ReportLanguage.java
+ReportText.java
 SbomInventory.java
 SbomParser.java
 ScanComparison.java
