@@ -331,7 +331,8 @@ public final class ProjectInitTests {
                 ProjectInit.execute(maven, "compatible", false, s -> {});
                 throw new AssertionError("Maven run offline");
             } catch (IllegalStateException ex) {
-                ok(ex.getMessage().contains("Mode hors ligne impossible pour un projet Maven") && ex.getMessage().contains("--scan target/bom.json"), ex.getMessage());
+                ok(ex.getMessage().contains("Mode hors ligne impossible pour un projet Maven")
+                        && ex.getMessage().contains(Launch.command("--scan", maven.toAbsolutePath().normalize().resolve("target").resolve("bom.json").toString())), ex.getMessage());
             }
             ok(!Files.exists(maven.resolve("ran")), "nothing launched: the Maven wrapper cannot download anything");
             ok(ProjectInit.diagnose("[ERROR] Failed to execute goal org.cyclonedx:cyclonedx-maven-plugin:2.9.3:makeAggregateBom (default-cli) on project mw: Goal requires online mode for execution but Maven is currently offline.",
@@ -341,7 +342,90 @@ public final class ProjectInitTests {
         }
     }
 
+    /**
+     * 2.3.1: init names the real command of this LegacyGuard (never « legacyguard.jar » nor port 8080), and --open changes
+     * only the closing hint: same exit codes (0, and 3 for an incomplete analysis), same patch.
+     */
+    private static void openOption() throws Exception {
+        if (System.getProperty("os.name", "").toLowerCase().startsWith("windows")) return;
+        Path project = temp();
+        try {
+            Files.writeString(project.resolve("settings.gradle"), "rootProject.name = 'overrides'\n");
+            Files.writeString(project.resolve("build.gradle"), "plugins { id 'java' }\ndependencies {\n  implementation 'com.google.guava:guava:29.0-jre'\n}\n");
+            Path sample = Path.of("samples/demo-sbom.json").toAbsolutePath();
+            Path gradlew = project.resolve("gradlew");
+            Files.writeString(gradlew, "#!/bin/sh\nmkdir -p build/reports/cyclonedx\nprintf '{\"serialNumber\":\"urn:uuid:%s\",' \"$$\" > build/reports/cyclonedx/bom.json\n"
+                    + "tail -c +2 '" + sample + "' >> build/reports/cyclonedx/bom.json\n");
+            gradlew.toFile().setExecutable(true);
+            var partial = new java.util.LinkedHashMap<String,Object>(OverrideSnippetsTests.sample().toMap(true));
+            partial.put("vulnerabilities", List.of());
+            partial.put("status", "PARTIAL");
+            partial.put("osvCoverage", Map.of("available", true, "total", 5, "queried", 2));
+            var incomplete = ScanModel.Scan.fromMap(partial);
+            for (boolean open : new boolean[] {false, true}) {
+                List<String> said = new ArrayList<>();
+                int code = ProjectInit.execute(project, "compatible", true, true, open, said::add, (sbom, live) -> OverrideSnippetsTests.sample());
+                String text = String.join("\n", said);
+                ok(code == 0 && Files.exists(project.resolve("legacyguard.patch")), "--open=" + open + ": exit 0 and patch written");
+                ok(!text.contains("legacyguard.jar") && !text.contains(":8080"), "--open=" + open + ": no hard-coded jar name or port: " + text);
+                ok(open ? text.contains("L'interface web s'ouvre à la fin de l'analyse.")
+                        : text.contains(Launch.command("--server", "0")) && text.contains("--open"), "--open=" + open + " closing hint: " + text);
+                Files.delete(project.resolve("legacyguard.patch"));
+                int partialCode = ProjectInit.execute(project, "compatible", true, true, open, s -> {}, (sbom, live) -> incomplete);
+                ok(partialCode == 3, "--open=" + open + ": incomplete analysis keeps exit code 3, got " + partialCode);
+            }
+            // The report saved by this run is the one --open shows; when saving fails there is no id, and nothing is shown.
+            var saved = ProjectInit.run(project, "compatible", true, true, true, s -> {}, (sbom, live) -> OverrideSnippetsTests.sample());
+            ok(saved.code() == 0 && saved.scanId() != null && Files.isRegularFile(AppInfo.dataDir().resolve(saved.scanId() + ".json")),
+                    "saved report id " + saved);
+            Path data = AppInfo.dataDir();
+            Path moved = data.resolveSibling(data.getFileName() + ".moved");
+            Files.move(data, moved);
+            Files.writeString(data, "not a folder");
+            try {
+                List<String> said = new ArrayList<>();
+                var failed = ProjectInit.run(project, "compatible", true, true, true, said::add, (sbom, live) -> OverrideSnippetsTests.sample());
+                String text = String.join("\n", said);
+                ok(failed.scanId() == null && text.contains("analyse non enregistrée"), "save failure: no id " + failed);
+                ok(!text.contains("s'ouvre") && !text.contains("Rapport détaillé"), "save failure: no announced interface: " + text);
+            } finally {
+                Files.delete(data);
+                Files.move(moved, data);
+            }
+            Files.deleteIfExists(project.resolve("legacyguard.patch"));
+            // Maven project with neither mvnw nor Maven installed, named from another folder: offline is refused first (never the
+            // « Maven introuvable » advice with --online), and online the advice names that project by absolute path, not « . ».
+            Path bare = project.resolve("projet maven nu");
+            Files.createDirectories(bare);
+            Files.writeString(bare.resolve("pom.xml"), "<project><modelVersion>4.0.0</modelVersion><groupId>g</groupId><artifactId>nu</artifactId><version>1</version></project>\n");
+            try {
+                ProjectInit.execute(bare, "compatible", false, s -> {});
+                throw new AssertionError("Maven offline accepted");
+            } catch (IllegalStateException ex) {
+                ok(ex.getMessage().equals(ProjectInit.offlineMaven(bare.toAbsolutePath().normalize())) && !ex.getMessage().contains("--online"),
+                        "offline refused before any tool lookup: " + ex.getMessage());
+            }
+            String absolute = bare.toAbsolutePath().normalize().toString();
+            for (boolean windows : new boolean[] {false, true}) {
+                try {
+                    ProjectInit.tool(bare, ProjectInit.Kind.MAVEN, windows, name -> java.util.Optional.empty());
+                    throw new AssertionError("Maven found");
+                } catch (IllegalArgumentException ex) {
+                    ok(ex.getMessage().contains(Launch.command("--scan", absolute, "--online", "--patch-pom", absolute))
+                            && !ex.getMessage().contains("--scan . ") && !ex.getMessage().contains("--patch-pom ."), ex.getMessage());
+                }
+            }
+            // Maven offline: the fallback command names the requested project's own SBOM, by absolute path.
+            Path spaced = project.resolve("projet maven");
+            ok(ProjectInit.offlineMaven(spaced).contains(Launch.command("--scan", spaced.toAbsolutePath().normalize().resolve("target").resolve("bom.json").toString()))
+                    && !ProjectInit.offlineMaven(spaced).contains("--scan target/bom.json"), ProjectInit.offlineMaven(spaced));
+        } finally {
+            delete(project);
+        }
+    }
+
     public static void main(String[] args) throws Exception {
+        openOption();
         reliability();
         offlineWithoutGradle();
         versions();

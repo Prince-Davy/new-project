@@ -44,9 +44,26 @@ public final class ApiServer implements AutoCloseable {
         server.createContext("/", this::route);
     }
     public int port() { return server.getAddress().getPort(); }
+    /** The listening address: always 127.0.0.1 (tests check it, nothing else may be bound). */
+    InetSocketAddress address() { return server.getAddress(); }
     /** Tests point the GitHub client at a local fake API. */
     void githubForTests(GitHubPullRequest client) { this.github = client; }
     public void printAccessCodes() { System.out.println(localAccess.consoleHelp()); }
+    String accessCodes() { return localAccess.consoleHelp(); }
+    /** init --open: the report produced by that run, shown first after sign-in (never in the address). */
+    private volatile String focusScan;
+    void focus(String scanId) { this.focusScan = scanId; }
+    private Map<String,Object> sessionBody(LocalAccess.Session signed, boolean withNotice) {
+        Map<String,Object> body = new java.util.LinkedHashMap<>();
+        body.put("authenticated", true);
+        body.put("role", signed.role().name());
+        body.put("csrfToken", signed.csrf());
+        if (withNotice) body.put("notice", "Local ephemeral access only; no customer identity verification");
+        body.put("idleTimeoutMinutes", 30);
+        body.put("absoluteTimeoutHours", 8);
+        if (focusScan != null) body.put("launchScan", focusScan);
+        return body;
+    }
     String localCodeForTests(LocalAccess.Role role) { return localAccess.testCode(role); }
     public void start() { server.start(); }
     @Override public void close() { server.stop(0); }
@@ -68,13 +85,12 @@ public final class ApiServer implements AutoCloseable {
                     Map<String,Object> request=Json.object(Json.parse(new String(bytes,StandardCharsets.UTF_8)));
                     LocalAccess.Session signed=localAccess.signIn(Json.string(request.get("role")),Json.string(request.get("code")));
                     exchange.getResponseHeaders().set("Set-Cookie",localAccess.cookie(signed));
-                    json(exchange, 200, Map.of("authenticated",true,"role",signed.role().name(),"csrfToken",signed.csrf(),
-                            "notice","Local ephemeral access only; no customer identity verification","idleTimeoutMinutes",30,"absoluteTimeoutHours",8)); return;
+                    json(exchange, 200, sessionBody(signed, true)); return;
                 }
                 LocalAccess.Session signed=localAccess.current(exchange);
                 if (method.equals("GET")) {
                     if (signed==null) { error(exchange, 401, "Authentication required"); return; }
-                    json(exchange,200,Map.of("authenticated",true,"role",signed.role().name(),"csrfToken",signed.csrf(),"idleTimeoutMinutes",30,"absoluteTimeoutHours",8)); return;
+                    json(exchange,200,sessionBody(signed, false)); return;
                 }
                 if (method.equals("DELETE")) {
                     if (signed==null) { error(exchange, 401, "Authentication required"); return; }

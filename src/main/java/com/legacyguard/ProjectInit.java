@@ -67,7 +67,8 @@ final class ProjectInit {
         throw new IllegalArgumentException(kind == Kind.MAVEN
                 ? "Projet Maven sans script mvnw et Maven introuvable sur ce PC. Installez Maven (https://maven.apache.org/download.cgi) "
                     + "et ajoutez son dossier bin au PATH, ou générez le SBOM depuis l'IDE (panneau Maven, commande « " + MAVEN_PLUGIN
-                    + " -DoutputFormat=json »), puis lancez : --scan . --online --patch-pom ."
+                    + " -DoutputFormat=json », dans " + dir.toAbsolutePath().normalize() + "), puis lancez : "
+                    + Launch.command("--scan", dir.toAbsolutePath().normalize().toString(), "--online", "--patch-pom", dir.toAbsolutePath().normalize().toString())
                 : "Projet Gradle sans script gradlew et Gradle introuvable sur ce PC. Ajoutez le wrapper (gradle wrapper) ou installez Gradle, "
                     + "puis relancez init.");
     }
@@ -133,6 +134,13 @@ final class ProjectInit {
                 || f.text().contains("libs.plugins.cyclonedx"));
     }
 
+    /** Where to read the detailed report: the exact command of this jar on a free port, or nothing to do with --open. */
+    static String reportHint(boolean open) {
+        return open ? "L'interface web s'ouvre à la fin de l'analyse."
+                : "Rapport détaillé dans l'interface web : " + Launch.command("--server", "0")
+                  + " puis ouvrez l'adresse affichée (ou relancez init avec --open).";
+    }
+
     static List<String> gradleArgs(String initScript, boolean offline) {
         List<String> args = new ArrayList<>(List.of("--console=plain"));
         if (offline) args.add("--offline");
@@ -141,10 +149,14 @@ final class ProjectInit {
         return args;
     }
 
-    static final String OFFLINE_MAVEN = "Mode hors ligne impossible pour un projet Maven : le plugin CycloneDX Maven exige le mode en ligne "
+    /** The project's own SBOM by absolute path: launched from another folder, a relative path would analyse that folder's. */
+    static String offlineMaven(Path project) {
+        return "Mode hors ligne impossible pour un projet Maven : le plugin CycloneDX Maven exige le mode en ligne "
             + "(« Goal requires online mode »), et le wrapper Maven pourrait télécharger sa distribution. Rien n'a été lancé. Sans réseau "
-            + "pendant l'analyse : générez le SBOM une fois en ligne (mvn " + MAVEN_PLUGIN + " -DoutputFormat=json), puis "
-            + "java -jar legacyguard.jar --scan target/bom.json (analyse locale, rien n'est envoyé).";
+            + "pendant l'analyse : générez le SBOM une fois en ligne (mvn " + MAVEN_PLUGIN + " -DoutputFormat=json, dans " + project + "), puis "
+            + Launch.command("--scan", project.toAbsolutePath().normalize().resolve("target").resolve("bom.json").toString())
+            + " (analyse locale, rien n'est envoyé).";
+    }
 
     static List<String> mavenArgs(boolean offline) {
         List<String> args = new ArrayList<>(List.of("-B"));
@@ -367,7 +379,7 @@ final class ProjectInit {
     static String diagnose(String output, Kind kind, Path project, boolean windows) {
         String o = output == null ? "" : output;
         String gradlew = windows ? ".\\gradlew.bat" : "./gradlew";
-        if (o.contains("Goal requires online mode")) return OFFLINE_MAVEN;
+        if (o.contains("Goal requires online mode")) return offlineMaven(project);
         if (o.contains("No cached version of") || o.contains("available for offline mode") || o.contains("in offline mode")
                 || o.contains("offline mode and the artifact"))
             return "Mode hors ligne : le plugin CycloneDX ou une dépendance du projet n'est pas encore dans le cache local de "
@@ -487,17 +499,48 @@ final class ProjectInit {
     }
 
     static int execute(Path dir, String mode, boolean online, boolean force, Consumer<String> out) throws Exception {
-        return execute(dir, mode, online, force, out, (sbom, live) -> new ScanEngine().scan(sbom, live));
+        return execute(dir, mode, online, force, false, out);
+    }
+
+    /** open: init --open, the interface is started right after; the closing hint says so instead of giving the command. */
+    static int execute(Path dir, String mode, boolean online, boolean force, boolean open, Consumer<String> out) throws Exception {
+        return execute(dir, mode, online, force, open, out, (sbom, live) -> new ScanEngine().scan(sbom, live));
     }
 
     /** Same flow with the analysis step supplied (tests run it without network). */
     static int execute(Path dir, String mode, boolean online, boolean force, Consumer<String> out,
                        java.util.function.BiFunction<String,Boolean,ScanModel.Scan> analyse) throws Exception {
+        return execute(dir, mode, online, force, false, out, analyse);
+    }
+
+    static int execute(Path dir, String mode, boolean online, boolean force, boolean open, Consumer<String> out,
+                       java.util.function.BiFunction<String,Boolean,ScanModel.Scan> analyse) throws Exception {
+        return run(dir, mode, online, force, open, out, analyse).code();
+    }
+
+    /** Exit code, and the id of the report this run saved (null when saving failed): init --open shows that report only. */
+    record Outcome(int code, String scanId) {}
+
+    static Outcome run(Path dir, String mode, boolean online, boolean force, boolean open, Consumer<String> out) throws Exception {
+        return run(dir, mode, online, force, open, out, (sbom, live) -> new ScanEngine().scan(sbom, live));
+    }
+
+    static Outcome run(Path dir, String mode, boolean online, boolean force, boolean open, Consumer<String> out,
+                       java.util.function.BiFunction<String,Boolean,ScanModel.Scan> analyse) throws Exception {
+        String[] saved = new String[1];
+        int code = flow(dir, mode, online, force, open, out, analyse, saved);
+        return new Outcome(code, saved[0]);
+    }
+
+    private static int flow(Path dir, String mode, boolean online, boolean force, boolean open, Consumer<String> out,
+                            java.util.function.BiFunction<String,Boolean,ScanModel.Scan> analyse, String[] saved) throws Exception {
         Path project = dir.toAbsolutePath().normalize();
         if (!Files.isDirectory(project)) throw new java.nio.file.NoSuchFileException(dir.toString());
         boolean windows = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).startsWith("windows");
         Kind kind = kind(project).orElseThrow(() -> new IllegalArgumentException(
                 "Ni pom.xml ni build.gradle(.kts) / settings.gradle(.kts) dans " + project + " : lancez init à la racine du projet Maven ou Gradle."));
+        // Maven offline is refused first: whatever Maven or wrapper is (or is not) installed, nothing can run offline.
+        if (kind == Kind.MAVEN && !online) throw new IllegalStateException(offlineMaven(project));
         Tool tool = tool(project, kind, windows, ProjectInit::onPath);
         var buildFiles = Main.projectPoms(project);
         out.accept("LegacyGuard " + AppInfo.version() + " — projet " + (kind == Kind.MAVEN ? "Maven" : "Gradle") + " : " + project);
@@ -548,9 +591,7 @@ final class ProjectInit {
             out.accept("[1/3] SBOM : " + tool.label() + " cyclonedxBom" + (declared ? " (plugin CycloneDX déjà déclaré par le projet)"
                     : " (plugin CycloneDX " + pluginVersion + " ajouté pour cette commande seulement, aucun fichier du projet modifié)") + "…");
         } else {
-            // The CycloneDX Maven plugin declares requiresOnline: Maven refuses it with -o. Stop before running anything
-            // (the Maven wrapper could otherwise download its distribution) and say how to work without network.
-            if (!online) throw new IllegalStateException(OFFLINE_MAVEN);
+            // Online only: the CycloneDX Maven plugin declares requiresOnline, so offline Maven was refused before any lookup.
             args = mavenArgs(false);
             out.accept("[1/3] SBOM : " + tool.label() + " " + MAVEN_PLUGIN + " (aucun fichier du projet modifié)…");
         }
@@ -588,7 +629,12 @@ final class ProjectInit {
         // 2. Analysis
         out.accept("[2/3] Analyse " + (online ? "en ligne (OSV, CISA KEV, EPSS, Maven Central)" : "hors ligne (inventaire seulement)") + "…");
         var scan = analyse.apply(body, online);
-        try { new ScanStore(AppInfo.dataDir()).save(scan); } catch (IOException ex) { out.accept("      ! analyse non enregistrée : " + ex.getMessage()); }
+        try {
+            new ScanStore(AppInfo.dataDir()).save(scan);
+            saved[0] = scan.id();
+        } catch (IOException ex) {
+            out.accept("      ! analyse non enregistrée : " + ex.getMessage());
+        }
         long distinct = scan.vulnerabilities().stream().map(ScanModel.Vulnerability::id).distinct().count();
         Map<String,Integer> byPriority = new TreeMap<>();
         for (var v : scan.vulnerabilities()) byPriority.merge(v.triage(), 1, Integer::sum);
@@ -605,7 +651,7 @@ final class ProjectInit {
             var c = scan.osvCoverage();
             out.accept("      ! Analyse incomplète : " + (c == null ? "couverture OSV inconnue" : (c.total() - c.queried()) + " dépendance(s) sur " + c.total() + " non vérifiée(s) sur OSV") + ".");
         }
-        out.accept("      Statut : " + scan.status() + ". Rapport détaillé dans l'interface web (java -jar legacyguard.jar, puis http://127.0.0.1:8080).");
+        out.accept("      Statut : " + scan.status() + "." + (saved[0] == null ? "" : " " + reportHint(open)));
 
         // 3. Patch
         if (!online) {

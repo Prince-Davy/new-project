@@ -41,7 +41,7 @@ final class LocalAccess {
         for (Role role : Role.values()) codes.put(role, random(24));
     }
     private String random(int n) { byte[] bytes = new byte[n]; rng.nextBytes(bytes); return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes); }
-    String consoleHelp() { return "\nLegacyGuard V1.2 : acces local temporaire (8 h max, 30 min d'inactivite).\n"
+    String consoleHelp() { return "\nLegacyGuard " + AppInfo.version() + " : codes d'accès local temporaires (8 h au plus, 30 min d'inactivité).\n"
          + "LECTEUR : " + codes.get(Role.VIEWER) + "\n"
          + "VALIDATEUR : " + codes.get(Role.REVIEWER) + "\n"
          + "ADMIN : " + codes.get(Role.ADMIN) + "\n"

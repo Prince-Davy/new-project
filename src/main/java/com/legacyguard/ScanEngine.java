@@ -142,7 +142,7 @@ public final class ScanEngine {
         }
         else if ("CHECKED".equals(status)) recommendations.add("Aucun avis OSV connu correspondant aux dépendances Maven contrôlées ; poursuivre la surveillance.");
         if (online && !gaps.isEmpty())
-            recommendations.add("Examiner les dépendances non interrogées dans le diagnostic OSV V1.4, corriger la cause indiquée et relancer l’analyse.");
+            recommendations.add("Examiner les dépendances non interrogées dans le diagnostic de couverture OSV, corriger la cause indiquée et relancer l’analyse.");
         if (inventory.components().stream().anyMatch(c -> c.version().contains("SNAPSHOT")))
             recommendations.add("Examiner les dépendances SNAPSHOT et la reproductibilité des builds de livraison.");
         recommendations.add("Exécuter la compilation, les tests unitaires et d’intégration après chaque migration de dépendance ou de framework.");
