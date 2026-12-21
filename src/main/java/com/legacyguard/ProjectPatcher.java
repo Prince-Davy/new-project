@@ -38,6 +38,9 @@ public final class ProjectPatcher {
 
     static final int MAX_FILES = 300;
     static final long MAX_TOTAL_CHARS = 16L * 1024 * 1024;
+    /** Application properties and SQL scripts read, read only, for the compatibility notes. */
+    static final int MAX_RESOURCES = 100;
+    static final int MAX_RESOURCE_CHARS = 512 * 1024;
     private static final String BOOT_PARENT = "org.springframework.boot:spring-boot-starter-parent";
     private static final String BOOT_BOM = "org.springframework.boot:spring-boot-dependencies";
     private static final Pattern SAFE = Pattern.compile("[A-Za-z0-9_.\\-]{1,120}");
@@ -119,17 +122,32 @@ public final class ProjectPatcher {
         return path.equals("pom.xml") || path.endsWith("/pom.xml") || GradlePatcher.isGradleFile(path);
     }
 
+    /** Files read for the patch: build files (changed) and, read only, application properties and SQL scripts. */
+    static boolean isProjectFile(String path) { return isBuildFile(path) || Compatibility.isResourceFile(path); }
+
     public static Map<String,Object> patch(List<PomFile> files, Scan scan, String mode) {
         // Maven or Gradle: a root pom.xml makes it a Maven build; otherwise Gradle build scripts make it a Gradle build.
         if (files == null || files.isEmpty()) throw new IllegalArgumentException("Aucun fichier de build fourni");
-        if (files.size() > MAX_FILES) throw new IllegalArgumentException("Trop de fichiers (" + MAX_FILES + " maximum)");
-        List<PomFile> normalized = new ArrayList<>();
+        if (files.size() > MAX_FILES + MAX_RESOURCES) throw new IllegalArgumentException("Trop de fichiers (" + MAX_FILES + " maximum)");
+        // Build files are all read (and capped); application properties and SQL scripts are only read for the compatibility
+        // notes, so too many or too large ones are left out, and said so, rather than blocking the patch.
+        List<PomFile> normalized = new ArrayList<>(), resources = new ArrayList<>();
+        int resourcesLeft = 0;
         long total = 0;
         for (PomFile f : files) {
-            normalized.add(new PomFile(normalize(f.path()), f.text()));
+            var n = new PomFile(normalize(f.path()), f.text());
+            if (Compatibility.isResourceFile(n.path()) && !isBuildFile(n.path())) {
+                if (resources.size() < MAX_RESOURCES && n.text() != null && n.text().length() <= MAX_RESOURCE_CHARS) resources.add(n);
+                else resourcesLeft++;
+                continue;
+            }
+            normalized.add(n);
             total += f.text() == null ? 0 : f.text().length();
             if (total > MAX_TOTAL_CHARS) throw new IllegalArgumentException("Projet trop volumineux (16 Mo maximum)");
         }
+        if (normalized.size() > MAX_FILES) throw new IllegalArgumentException("Trop de fichiers de build (" + MAX_FILES + " maximum)");
+        if (normalized.isEmpty()) throw new IllegalArgumentException("Aucun pom.xml ni script Gradle (build.gradle, build.gradle.kts) fourni");
+        int skippedResources = resourcesLeft;
         boolean rootPom = normalized.stream().anyMatch(f -> f.path().equals("pom.xml"));
         List<PomFile> gradle = normalized.stream().filter(f -> GradlePatcher.isGradleFile(f.path())).toList();
         boolean gradleBuild = gradle.stream().anyMatch(f -> f.path().endsWith("build.gradle") || f.path().endsWith("build.gradle.kts")
@@ -139,12 +157,13 @@ public final class ProjectPatcher {
         if (!Boolean.TRUE.equals(available.get("available"))) {
             if (!"CHECKED".equals(scan.status()) && !"PARTIAL".equals(scan.status()))
                 throw new IllegalArgumentException("Analyse non vérifiée en ligne : relancez l'analyse avec --online (OSV) avant de corriger le projet");
-            return withCoverage(nothingToFix(normalized, scan, !rootPom && gradleBuild ? "gradle" : "maven"), scan);
+            return withCoverage(nothingToFix(normalized.stream().filter(f -> isBuildFile(f.path())).toList(), scan, !rootPom && gradleBuild ? "gradle" : "maven"), scan);
         }
-        if (!rootPom && gradleBuild) return reconcile(GradlePatcher.patch(gradle, scan, mode), available, mode, scan);
+        if (!rootPom && gradleBuild)
+            return withCompatibility(reconcile(GradlePatcher.patch(gradle, scan, mode), available, mode, scan), scan, mode, resources, skippedResources);
         List<PomFile> poms = normalized.stream().filter(f -> f.path().equals("pom.xml") || f.path().endsWith("/pom.xml")).toList();
         if (poms.isEmpty()) throw new IllegalArgumentException("Aucun pom.xml ni script Gradle (build.gradle, build.gradle.kts) fourni");
-        return reconcile(maven(poms, scan, mode), available, mode, scan);
+        return withCompatibility(reconcile(maven(poms, scan, mode), available, mode, scan), scan, mode, resources, skippedResources);
     }
 
     /** OSV coverage of the analysis: every dependency queried, or how many were not. */
@@ -268,6 +287,26 @@ public final class ProjectPatcher {
                             setVersion(m, d, BOOT_BOM, d.rawVersion(), bootParent, "BOM Spring Boot importé", changes, notes);
         }
 
+        // 1b. The Boot upgrade placed above may move the MySQL driver coordinates (Spring Boot 2.7.8): a versionless
+        // mysql:mysql-connector-java would leave the pom invalid, so its coordinates follow; explicit versions are left.
+        List<String> relocated = new ArrayList<>(), explicitMysql = new ArrayList<>();
+        String[] boot = bootUpgrade(changes);
+        if (Compatibility.crosses(boot[0], boot[1], Compatibility.MYSQL_RELOCATED_IN))
+            for (Module m : modules) {
+                for (Dependency d : m.pom.dependencies()) {
+                    if (!Compatibility.MYSQL_OLD.equals(d.coordinate())) continue;
+                    if (!d.rawVersion().isEmpty()) { explicitMysql.add(m.path); continue; }
+                    var g = m.pom.child(d.element(), "groupId");
+                    var a = m.pom.child(d.element(), "artifactId");
+                    if (g.isEmpty() || a.isEmpty()) continue;
+                    m.edits.add(new Edit(g.get().contentStart(), g.get().contentEnd(), "com.mysql"));
+                    m.edits.add(new Edit(a.get().contentStart(), a.get().contentEnd(), "mysql-connector-j"));
+                    relocated.add(m.path);
+                }
+                for (Dependency d : m.pom.managed())
+                    if (Compatibility.MYSQL_OLD.equals(d.coordinate()) && !d.rawVersion().isEmpty()) explicitMysql.add(m.path);
+            }
+
         // 2. Each block entry.
         for (Object raw : Json.arrayOrEmpty(block.get("entries"))) {
             var e = Json.objectOrEmpty(raw);
@@ -357,7 +396,57 @@ public final class ProjectPatcher {
         for (String key : List.of("incoming", "shifted", "incomingChecked", "incomingComplete", "predictedAdvisoryIds"))
             if (block.containsKey(key)) out.put(key, block.get(key));
         out.put("beyondThisBlock", block.get("beyondThisBlock"));
+        out.put("mysqlRelocated", List.copyOf(new LinkedHashSet<>(relocated)));
+        out.put("mysqlExplicit", List.copyOf(new LinkedHashSet<>(explicitMysql)));
         return out;
+    }
+
+    /** The Spring Boot upgrade placed by these changes: {lowest from, to}, or {"", ""} when none. */
+    static String[] bootUpgrade(List<Map<String,Object>> changes) {
+        String from = "", to = "";
+        for (var c : changes)
+            if ("PARENT".equals(c.get("how"))) {
+                String f = String.valueOf(c.get("from")), t = String.valueOf(c.get("to"));
+                if (from.isEmpty() || (SAFE.matcher(f).matches() && MavenVersion.compare(f, from) < 0)) from = f;
+                if (to.isEmpty() || MavenVersion.compare(t, to) > 0) to = t;
+            }
+        return new String[] {from, to};
+    }
+
+    /**
+     * Compatibility notes of the patch (see {@link Compatibility}) and its verification state: generated only. Nothing
+     * here was compiled, tested or analysed again, and the result never says otherwise.
+     */
+    @SuppressWarnings("unchecked")
+    private static Map<String,Object> withCompatibility(Map<String,Object> out, Scan scan, String mode, List<PomFile> resources,
+                                                       int skippedResources) {
+        var block = Json.objectOrEmpty(OverrideSnippets.forScan(scan).get("compatible".equals(mode) ? "compatible" : "extended"));
+        List<Map<String,Object>> entries = new ArrayList<>();
+        for (Object raw : Json.arrayOrEmpty(block.get("entries"))) entries.add(Json.objectOrEmpty(raw));
+        List<Map<String,Object>> changes = (List<Map<String,Object>>) out.getOrDefault("changes", List.of());
+        String[] boot = bootUpgrade(changes);
+        var compat = Compatibility.notes(scan, boot[0], boot[1], entries,
+                (List<String>) out.getOrDefault("mysqlRelocated", List.of()), (List<String>) out.getOrDefault("mysqlExplicit", List.of()),
+                resources);
+        out.put("compatibility", compat);
+        List<String> notes = new ArrayList<>((List<String>) out.getOrDefault("notes", List.of()));
+        for (var n : compat) notes.add(Compatibility.asText(n));
+        if (skippedResources > 0 && !compat.isEmpty())
+            notes.add(skippedResources + " fichier(s) de configuration ou script(s) SQL non lus (plus de " + MAX_RESOURCES
+                    + " fichiers ou plus de 512 Ko) : les points ci-dessus peuvent être incomplets.");
+        out.put("notes", List.copyOf(new LinkedHashSet<>(notes)));
+        out.put("verification", verification(!String.valueOf(out.getOrDefault("patch", "")).isEmpty()));
+        return out;
+    }
+
+    /** What has been shown about the patch: generated (or not); compilation, tests and a new analysis are not verified. */
+    static Map<String,Object> verification(boolean generated) {
+        Map<String,Object> v = new LinkedHashMap<>();
+        v.put("generated", generated);
+        v.put("compiled", "NOT_VERIFIED");
+        v.put("tested", "NOT_VERIFIED");
+        v.put("reanalysed", "NOT_VERIFIED");
+        return v;
     }
 
     /**
@@ -450,9 +539,10 @@ public final class ProjectPatcher {
             if (s.isEmpty() || s.equals(".") || s.equals("..") || !SEGMENT.matcher(s).matches())
                 throw new IllegalArgumentException("Chemin refusé : " + shown);
         String joined = String.join("/", segments);
-        if (!segments[segments.length - 1].equals("pom.xml") && !GradlePatcher.isGradleFile(joined))
+        if (!segments[segments.length - 1].equals("pom.xml") && !GradlePatcher.isGradleFile(joined) && !Compatibility.isResourceFile(joined))
             throw new IllegalArgumentException("Seuls les fichiers de build Maven ou Gradle sont acceptés (pom.xml, build.gradle(.kts), "
-                    + "settings.gradle(.kts), gradle.properties, gradle/*.versions.toml) : " + shown);
+                    + "settings.gradle(.kts), gradle.properties, gradle/*.versions.toml), plus, en lecture seule, "
+                    + "src/main/resources/application*.properties|yml et les scripts .sql : " + shown);
         return joined;
     }
 

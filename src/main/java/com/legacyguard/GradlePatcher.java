@@ -327,6 +327,24 @@ public final class GradlePatcher {
                     if (BOOT_PLUGIN.equals(e.coordinate())) catalogVersion(c, e, BOOT_PLUGIN, "", bootParent, "plugin Spring Boot du catalogue", "PARENT", changes, notes, propertyValues);
         }
 
+        // 1b. Spring Boot 2.7.8+ manages the MySQL driver as com.mysql:mysql-connector-j only: a versionless
+        // 'mysql:mysql-connector-java' would no longer resolve, so the literal follows. Catalog entries are only reported.
+        List<String> relocated = new ArrayList<>();
+        String[] boot = ProjectPatcher.bootUpgrade(changes);
+        if (Compatibility.crosses(boot[0], boot[1], Compatibility.MYSQL_RELOCATED_IN)) {
+            for (Source s : scripts) {
+                Matcher m = Compatibility.gradleMysql(s.code);
+                while (m.find()) {
+                    s.edits.add(new Edit(m.start() + 1, m.end() - 1, Compatibility.MYSQL_NEW));
+                    relocated.add(s.path);
+                }
+            }
+            for (Catalog c : catalogs)
+                if (c.source.text.contains("mysql-connector-java"))
+                    notes.add(c.source.path + " : le catalogue déclare mysql-connector-java ; à partir de Spring Boot "
+                            + Compatibility.MYSQL_RELOCATED_IN + " utilisez com.mysql:mysql-connector-j (non modifié par LegacyGuard).");
+        }
+
         // 2. Each block entry.
         boolean bootPresent = !bootParent.isEmpty() || scripts.stream().anyMatch(s -> applies(s, BOOT_PLUGIN, catalogs));
         for (Object raw : Json.arrayOrEmpty(block.get("entries"))) {
@@ -428,6 +446,8 @@ public final class GradlePatcher {
         out.put("patch", patch.toString());
         out.put("changes", dedupe(changes));
         out.put("notes", List.copyOf(new LinkedHashSet<>(notes)));
+        out.put("mysqlRelocated", List.copyOf(new LinkedHashSet<>(relocated)));
+        out.put("mysqlExplicit", List.of());
         out.put("javaVersion", java);
         out.put("modules", modules.stream().map(m -> {
             Map<String,Object> d = new LinkedHashMap<>();

@@ -228,7 +228,8 @@
    }
   ],
   "notes": [
-   "2 correction(s) du bloc non placée(s) dans les fichiers fournis (ch.qos.logback:logback-core, org.apache.tomcat.embed:tomcat-embed-core) : leurs avis restent comptés dans l'estimation."
+   "2 correction(s) du bloc non placée(s) dans les fichiers fournis (ch.qos.logback:logback-core, org.apache.tomcat.embed:tomcat-embed-core) : leurs avis restent comptés dans l'estimation.",
+   "[à vérifier] Initialisation SQL : fichiers application non lus — Spring Boot 2.7.18 ne lit plus spring.datasource.schema, .data, .initialization-mode… (remplacés par spring.sql.init.*). Aucun fichier application*.properties / *.yml n'a été lu : vérifiez-les."
   ],
   "predictedAdvisoriesAfter": 5,
   "distinctAdvisories": 6,
@@ -244,6 +245,21 @@
     "path": "pom.xml",
     "changed": true
    }
-  ]
+  ],
+  "compatibility": [
+   {
+    "id": "SQL_INIT_PROPERTIES_UNCHECKED",
+    "applied": false,
+    "title": "Initialisation SQL : fichiers application non lus",
+    "detail": "Spring Boot 2.7.18 ne lit plus spring.datasource.schema, .data, .initialization-mode… (remplacés par spring.sql.init.*). Aucun fichier application*.properties / *.yml n'a été lu : vérifiez-les.",
+    "locations": []
+   }
+  ],
+  "verification": {
+   "generated": true,
+   "compiled": "NOT_VERIFIED",
+   "tested": "NOT_VERIFIED",
+   "reanalysed": "NOT_VERIFIED"
+  }
  }
 }

@@ -186,6 +186,22 @@ function decisionBanner(title, text, warning, button) {
   return `<article class="banner"><h2>${decisionEsc(title)}</h2><p>${decisionEsc(text)}</p><div class="notice warning">${decisionEsc(warning)}</div><button type="button" disabled>${decisionEsc(button)}</button></article>`;
 }
 
+// The state of a produced patch, never more than what was shown: generated; compilation, tests and a new analysis are
+// left to the team. Compatibility points that the patch does not settle are listed before anything else.
+function decisionPatchState(patch) {
+  if (!patch || !patch.verification || patch.verification.generated !== true) return '';
+  const v = patch.verification;
+  const shown = x => x === 'PASSED' ? 'validée' : 'non vérifiée';
+  const items = (Array.isArray(patch.compatibility) ? patch.compatibility : []).filter(n => n && n.applied !== true);
+  const applied = (Array.isArray(patch.compatibility) ? patch.compatibility : []).filter(n => n && n.applied === true);
+  const where = n => Array.isArray(n.locations) && n.locations.length
+    ? `<small>${n.locations.slice(0, 8).map(decisionEsc).join(', ')}${n.locations.length > 8 ? ` … (${n.locations.length - 8} de plus)` : ''}</small>` : '';
+  return `<p class="note patch-state"><b>État du patch :</b> généré · compilation ${shown(v.compiled)} · tests ${v.tested === 'PASSED' ? 'validés' : 'non vérifiés'} · nouvelle analyse ${v.reanalysed === 'PASSED' ? 'effectuée' : 'à faire'}.</p>`
+    + applied.map(n => `<p class="note">Inclus dans le patch : ${decisionEsc(n.title)}.</p>`).join('')
+    + (items.length ? `<div class="notice warning compat-check"><b>À vérifier avant d’appliquer (${items.length}) : la compatibilité n’est pas démontrée.</b><ul>${items.map(n =>
+        `<li><b>${decisionEsc(n.title)}</b> — ${decisionEsc(n.detail)} ${where(n)}</li>`).join('')}</ul></div>` : '');
+}
+
 function decisionHtml(s, patch = null, mode = 'compatible') {
   const state = decisionState(s, patch);
   const total = decisionInt(s?.componentCount);
@@ -255,7 +271,7 @@ function decisionHtml(s, patch = null, mode = 'compatible') {
   const first = actions[0];
   return `<div class="decision-view" data-state="${state}"><span class="badge amber">${adjusted ? 'Estimation ajustée' : 'Correctifs à examiner'}</span>
     <section class="decision-hero"><div><div class="eyebrow">${decisionEsc(eyebrow)}</div><h2>${after} avis restants <span>sur ${all}</span></h2>
-    <p>${all - after} avis distincts de moins après application, soit une baisse estimée de <b>${decisionPercent(all - after, all)}</b>.</p>${notes.map(n => `<p class="note">${decisionEsc(n)}</p>`).join('')}</div>
+    <p>${all - after} avis distincts de moins après application, soit une baisse estimée de <b>${decisionPercent(all - after, all)}</b>.</p>${notes.map(n => `<p class="note">${decisionEsc(n)}</p>`).join('')}${decisionPatchState(current)}</div>
     <div class="numbers">${bars}
     ${filesChanged != null ? `<p class="comparison">Patch produit : ${filesChanged} fichier(s) modifié(s) sur ${(current.files || []).length}.</p>` : ''}</div></section>
     <div class="sub"><h3>${Math.min(DECISION_TOP, actions.length)} action${actions.length > 1 ? 's' : ''} à examiner</h3><p>${total} composants · ${(s.vulnerabilities || []).length} occurrences · ${all} avis distincts</p></div>
@@ -264,4 +280,4 @@ function decisionHtml(s, patch = null, mode = 'compatible') {
     <details><summary>Comment les actions sont-elles classées ?</summary><div><p>Chaque action regroupe ce qui change ensemble : une propriété Spring Boot et toutes les dépendances qu’elle gouverne, le parent, ou une dépendance. Les fichiers viennent du patch réellement produit.</p><p>« Exploitation observée » signale une CVE du catalogue CISA KEV : une exploitation documentée dans la nature, pas une attaque sur ce projet. Le type de version (corrective, mineure, majeure) est calculé à partir des numéros et ne prédit pas l’effort de test.</p></div></details></div>`;
 }
 
-if (typeof module !== 'undefined') module.exports = {decisionMissing, decisionKind, decisionTitle, decisionGroups, decisionActions, decisionState, decisionHtml};
+if (typeof module !== 'undefined') module.exports = {decisionPatchState, decisionMissing, decisionKind, decisionTitle, decisionGroups, decisionActions, decisionState, decisionHtml};

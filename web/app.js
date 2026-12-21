@@ -370,6 +370,13 @@ function projectImportForm(o) {
 }
 const POM_SKIPPED_DIRS = new Set(['target', 'build', 'node_modules', '.git', '.idea', '.mvn', 'out', '.gradle']);
 // Maven or Gradle build files LegacyGuard edits (same list as ProjectPatcher.isBuildFile).
+// Read only, never patched: application properties and SQL scripts let the patch warn about Spring Boot migrations.
+function isResourceFile(path) {
+  const at = path.startsWith('src/main/resources/') ? 0 : path.indexOf('/src/main/resources/') + 1;
+  if (at <= 0 && !path.startsWith('src/main/resources/')) return false;
+  const rest = path.slice(at + 'src/main/resources/'.length), name = rest.split('/').pop();
+  return (!rest.includes('/') && /^application[A-Za-z0-9_.-]*\.(properties|ya?ml)$/.test(name)) || name.endsWith('.sql');
+}
 function isBuildFile(path) {
   const parts = path.split('/'), name = parts[parts.length - 1];
   return name === 'pom.xml' || ['build.gradle', 'build.gradle.kts', 'settings.gradle', 'settings.gradle.kts', 'gradle.properties'].includes(name)
@@ -381,7 +388,7 @@ function projectPomEntries(files) {
   for (const f of files) {
     const parts = String(f.webkitRelativePath || f.name).split('/').filter(Boolean);
     if (parts.length > 1) parts.shift();
-    if (!isBuildFile(parts.join('/')) || parts.slice(0, -1).some(p => POM_SKIPPED_DIRS.has(p))) continue;
+    if (!(isBuildFile(parts.join('/')) || isResourceFile(parts.join('/'))) || parts.slice(0, -1).some(p => POM_SKIPPED_DIRS.has(p))) continue;
     out.push({path: parts.join('/'), file: f});
   }
   return out.sort((a, b) => a.path.split('/').length - b.path.split('/').length || a.path.localeCompare(b.path));
@@ -403,7 +410,11 @@ function projectPatchResult(r) {
   const files = list(r.files), changed = files.filter(f => f.changed), modules = list(r.modules);
   const changes = list(r.changes).map(c =>
     `<tr><td><code>${escapeHtml(c.file)}</code></td><td>${escapeHtml(c.coordinate)}</td><td>${escapeHtml(c.from)} → <strong>${escapeHtml(c.to)}</strong></td><td>${escapeHtml(how[c.how] || c.how)}</td><td><small>${escapeHtml(c.where)}</small></td></tr>`).join('');
-  const notes = list(r.notes).map(n => `<li>${escapeHtml(n)}</li>`).join('');
+  // Compatibility points have their own block (decisionPatchState); the notes keep everything else.
+  const compatText = /^\[(à vérifier|appliqué dans le patch)\] /;
+  const notes = list(r.notes).filter(n => !(typeof decisionPatchState === 'function' && compatText.test(String(n))))
+    .map(n => `<li>${escapeHtml(n)}</li>`).join('');
+  const state = typeof decisionPatchState === 'function' ? decisionPatchState(r) : '';
   const tree = modules.map(m => `<li><code>${escapeHtml(m.path)}</code> · ${escapeHtml(m.coordinate)} · parent ${m.localParent ? `<code>${escapeHtml(m.parent)}</code>` : escapeHtml(m.parent || 'aucun')}${m.springBoot ? ' · Spring Boot' : ''}</li>`).join('');
   const perFile = changed.map((f, i) => `<details class="pom-file-diff"><summary><code>${escapeHtml(f.path)}</code></summary>
       <button type="button" class="pom-download-file" data-index="${i}">Télécharger ce fichier</button>
@@ -416,6 +427,7 @@ function projectPatchResult(r) {
   const none = r.analysisComplete === false ? '<p>Aucune modification automatique possible avec les dépendances vérifiées.</p>'
     : '<p>Aucune modification nécessaire : les versions sont déjà au niveau du bloc.</p>';
   return `${warnings}<p>${summary}</p>
+    ${state}
     ${notes ? `<ul class="beyond-list">${notes}</ul>` : ''}
     ${incomingHtml(r)}
     ${modules.length > 1 ? `<details class="pom-modules"><summary>${modules.length} ${gradle ? 'projets Gradle lus (racine et sous-projets)' : 'pom.xml lus (parents et modules)'}</summary><ul>${tree}</ul></details>` : ''}
@@ -628,12 +640,15 @@ function renderDetail(s) {
       const output = box.querySelector('.pom-patch-result');
       const folder = projectPomEntries(box.querySelector('.pom-dir').files || []);
       const single = box.querySelector('.pom-file').files[0];
-      const entries = folder.length ? folder : single ? [{path: 'pom.xml', file: single}] : [];
-      if (!entries.length) { output.textContent = 'Choisissez d’abord le dossier du projet (Maven ou Gradle) ou son pom.xml.'; return; }
-      if (entries.length > 300) { output.textContent = 'Trop de fichiers de build (300 maximum).'; return; }
-      if (entries.some(e => e.file.size > 2 * 1024 * 1024)) { output.textContent = 'Un fichier de build dépasse 2 Mo.'; return; }
-      if (entries.reduce((n, e) => n + e.file.size, 0) > 16 * 1024 * 1024) { output.textContent = 'Projet trop volumineux (16 Mo de fichiers de build maximum).'; return; }
-      output.textContent = `Correction en cours (${entries.length} fichier(s) de build)…`;
+      const all = folder.length ? folder : single ? [{path: 'pom.xml', file: single}] : [];
+      // Read only, for the compatibility notes: at most 100 configuration files or SQL scripts of 512 KB, never a reason to stop.
+      const builds = all.filter(e => isBuildFile(e.path));
+      const entries = builds.concat(all.filter(e => !isBuildFile(e.path) && e.file.size <= 512 * 1024).slice(0, 100));
+      if (!builds.length) { output.textContent = 'Choisissez d’abord le dossier du projet (Maven ou Gradle) ou son pom.xml.'; return; }
+      if (builds.length > 300) { output.textContent = 'Trop de fichiers de build (300 maximum).'; return; }
+      if (builds.some(e => e.file.size > 2 * 1024 * 1024)) { output.textContent = 'Un fichier de build dépasse 2 Mo.'; return; }
+      if (builds.reduce((n, e) => n + e.file.size, 0) > 16 * 1024 * 1024) { output.textContent = 'Projet trop volumineux (16 Mo de fichiers de build maximum).'; return; }
+      output.textContent = `Correction en cours (${builds.length} fichier(s) de build)…`;
       const token = ++patchRequestSeq, scanId = s.id;
       try {
         const files = await Promise.all(entries.map(async e => ({path: e.path, content: await e.file.text()})));

@@ -308,3 +308,9 @@ tr.boot-highlight td{background:rgba(124,92,255,.12)}
 .advanced-tools>.evidence-review-panel{margin-top:0;border:0;border-top:1px solid #263147;border-radius:0 0 13px 13px}
 .partial-import{border:1px solid #6b5432;background:#2a2620;border-radius:10px;padding:12px 14px;margin:14px 0}
 .partial-import>summary{cursor:pointer;font-weight:750;font-size:12px}
+/* 2.3.2: compatibility points a patch does not settle, and its verification state */
+.compat-check{background:#392c23;border:1px solid #76513a;color:#ffdfb6;border-radius:9px;padding:11px 15px;font-size:13px;margin:10px 0}
+.compat-check ul{margin:6px 0 0 18px;padding:0}
+.compat-check li{margin:6px 0}
+.compat-check small{display:block;opacity:.85;overflow-wrap:anywhere}
+.patch-state{font-size:13px}

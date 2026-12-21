@@ -409,3 +409,40 @@ test('n° 2 — sans init --open, la sélection habituelle est inchangée (mémo
   await vm.runInContext('refresh()', app.ctx);
   assert.equal(app.selectedId(), A.id);
 });
+
+test('2.3.2 patch state: generated only, compatibility points listed and escaped, nothing claimed', () => {
+  const ctx = load();
+  const patch = {changes: [], files: [], predictedAdvisoriesAfter: 43,
+    verification: {generated: true, compiled: 'NOT_VERIFIED', tested: 'NOT_VERIFIED', reanalysed: 'NOT_VERIFIED'},
+    compatibility: [
+      {id: 'MYSQL_COORDINATES', applied: true, title: 'Pilote MySQL : nouvelles coordonnées dans le patch', detail: 'x', locations: ['pom.xml']},
+      {id: 'H2_V2', applied: false, title: 'H2 1.4.200 → 2.1.214 <b>', detail: 'ALTER TABLE visits ALTER COLUMN id RESTART WITH 5;',
+        locations: Array.from({length: 10}, (_, i) => `db/h2/schema.sql:${i + 1}`)}
+    ]};
+  const html = run(ctx, 'decisionPatchState(p)', {p: patch});
+  assert.match(html, /généré · compilation non vérifiée · tests non vérifiés · nouvelle analyse à faire/);
+  assert.match(html, /À vérifier avant d’appliquer \(1\) : la compatibilité n’est pas démontrée/);
+  assert.match(html, /Inclus dans le patch : Pilote MySQL/);
+  assert.match(html, /RESTART WITH 5/);
+  assert.match(html, /… \(2 de plus\)/);
+  assert.doesNotMatch(html, /validée|validés|effectuée|est démontrée/);
+  assert.match(html, /2\.1\.214 &lt;b&gt;<\/b>/);
+  assert.equal(run(ctx, 'decisionPatchState(null)'), '');
+  assert.equal(run(ctx, 'decisionPatchState({changes: []})'), '', 'older results: no state invented');
+  // The decision view and the patch panel both show it; the patch panel does not repeat the points as notes.
+  const view = run(ctx, 'decisionHtml(s, p, "extended")', {s: report(), p: patch});
+  assert.match(view, /compat-check/);
+  const panel = run(ctx, 'projectPatchResult(p)', {p: {...patch, notes: ['[à vérifier] H2 1.4.200 → 2.1.214 : texte', 'Java 8 déclaré']}});
+  assert.match(panel, /Java 8 déclaré/);
+  assert.doesNotMatch(panel, /\[à vérifier\]/);
+});
+
+test('2.3.2 project import: configuration files and SQL scripts read, capped, never counted as build files', () => {
+  const ctx = load();
+  const f = p => ({webkitRelativePath: 'petclinic/' + p, name: p.split('/').pop(), size: 10});
+  const entries = run(ctx, 'projectPomEntries(files).map(e => e.path)', {files: [f('pom.xml'), f('src/main/resources/application.properties'),
+    f('src/main/resources/db/h2/schema.sql'), f('src/main/resources/messages.properties'), f('src/test/resources/application.properties'),
+    f('target/classes/application.properties'), f('api/src/main/resources/application-prod.yml')]});
+  assert.deepEqual([...entries].sort(), ['api/src/main/resources/application-prod.yml', 'pom.xml', 'src/main/resources/application.properties',
+    'src/main/resources/db/h2/schema.sql'].sort());
+});

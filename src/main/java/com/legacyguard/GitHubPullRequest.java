@@ -86,23 +86,38 @@ public final class GitHubPullRequest {
             throw new GitHubException(422, "Dépôt trop volumineux pour être lu en une fois par l'API GitHub : utilisez la ligne de commande (--patch-pom).");
         Map<String,String> modes = new LinkedHashMap<>();
         List<ProjectPatcher.PomFile> files = new ArrayList<>();
+        int builds = 0, resources = 0, skipped = 0;
         for (Object raw : Json.arrayOrEmpty(tree.get("tree"))) {
             var entry = Json.object(raw);
             String path = Json.string(entry.get("path"));
-            if (!"blob".equals(entry.get("type")) || !ProjectPatcher.isBuildFile(path)) continue;
+            if (!"blob".equals(entry.get("type")) || !ProjectPatcher.isProjectFile(path)) continue;
             if (List.of(path.split("/")).stream().anyMatch(SKIPPED::contains)) continue;
-            if (files.size() >= ProjectPatcher.MAX_FILES) throw new GitHubException(422, "Trop de fichiers de build dans le dépôt (" + ProjectPatcher.MAX_FILES + " maximum)");
+            if (!ProjectPatcher.isBuildFile(path)) {
+                // Read only, for the compatibility notes: never more than the patcher reads, never a reason to fail.
+                if (resources >= ProjectPatcher.MAX_RESOURCES || (entry.get("size") instanceof Number n && n.longValue() > ProjectPatcher.MAX_RESOURCE_CHARS)) {
+                    skipped++;
+                    continue;
+                }
+                resources++;
+            } else if (++builds > ProjectPatcher.MAX_FILES)
+                throw new GitHubException(422, "Trop de fichiers de build dans le dépôt (" + ProjectPatcher.MAX_FILES + " maximum)");
             if (entry.get("size") instanceof Number n && n.longValue() > MAX_POM) throw new GitHubException(422, path + " dépasse 2 Mo");
             var blob = Json.object(s.call("GET", "git/blobs/" + sha(Json.string(entry.get("sha"))), null));
             files.add(new ProjectPatcher.PomFile(path, utf8(path, Base64.getMimeDecoder().decode(Json.string(blob.get("content"))))));
             modes.put(path, Json.string(entry.get("mode")));
         }
-        if (files.isEmpty()) throw new GitHubException(422, "Aucun pom.xml ni script Gradle sur la branche " + base + " : ce dépôt n'est pas un projet Maven ou Gradle.");
+        if (builds == 0) throw new GitHubException(422, "Aucun pom.xml ni script Gradle sur la branche " + base + " : ce dépôt n'est pas un projet Maven ou Gradle.");
 
         // 3. The fix.
         Map<String,Object> patch;
         try { patch = ProjectPatcher.patch(files, scan, mode); }
         catch (IllegalArgumentException | IllegalStateException ex) { throw new GitHubException(422, ex.getMessage()); }
+        if (skipped > 0 && !Json.arrayOrEmpty(patch.get("compatibility")).isEmpty()) {
+            List<Object> notes = new ArrayList<>(Json.arrayOrEmpty(patch.get("notes")));
+            notes.add(skipped + " fichier(s) de configuration ou script(s) SQL non lus (plus de " + ProjectPatcher.MAX_RESOURCES
+                    + " fichiers ou plus de 512 Ko) : les points de compatibilité peuvent être incomplets.");
+            patch.put("notes", notes);
+        }
         if (Boolean.FALSE.equals(patch.get("projectMatch")))
             throw new GitHubException(422, "La branche " + base + " de " + repository + " ne contient pas le projet analysé « "
                     + scan.project() + " » (" + ("gradle".equals(patch.get("buildSystem")) ? "aucun projet Gradle de ce nom" : "aucun pom.xml avec cet artifactId")
@@ -248,6 +263,9 @@ public final class GitHubPullRequest {
             b.append("\n### Points d'attention\n\n");
             for (Object n : notes) b.append("- ").append(cell(n)).append('\n');
         }
+        long toCheck = Json.arrayOrEmpty(patch.get("compatibility")).stream().filter(n -> !Boolean.TRUE.equals(Json.objectOrEmpty(n).get("applied"))).count();
+        b.append("\n### État du patch\n\n- [x] Généré par LegacyGuard\n- [ ] Compilation vérifiée\n- [ ] Tests vérifiés\n- [ ] Nouvelle analyse effectuée\n");
+        if (toCheck > 0) b.append("\n**").append(toCheck).append(" point(s) de compatibilité à traiter** (voir « Points d'attention ») : la compatibilité n'est pas démontrée.\n");
         b.append("\n### Avant de fusionner\n\n1. Compiler et lancer les tests (").append("gradle".equals(patch.get("buildSystem")) ? "`./gradlew build`" : "`mvn verify`").append(").\n2. Relancer une analyse LegacyGuard sur le nouveau SBOM.\n")
          .append("3. Les versions ont été contrôlées sur OSV et Maven Central au moment de l'analyse ; elles ne garantissent pas la compatibilité fonctionnelle.\n");
         return b.length() > MAX_BODY ? b.substring(0, MAX_BODY) : b.toString();

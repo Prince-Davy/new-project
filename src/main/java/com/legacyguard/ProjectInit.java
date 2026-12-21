@@ -130,7 +130,7 @@ final class ProjectInit {
 
     /** The project already applies the plugin itself (adding it again would clash). */
     static boolean declaresCycloneDx(List<ProjectPatcher.PomFile> files) {
-        return files.stream().anyMatch(f -> f.text().contains("org.cyclonedx.bom") || f.text().contains("cyclonedx-gradle-plugin")
+        return files.stream().filter(f -> ProjectPatcher.isBuildFile(f.path())).anyMatch(f -> f.text().contains("org.cyclonedx.bom") || f.text().contains("cyclonedx-gradle-plugin")
                 || f.text().contains("libs.plugins.cyclonedx"));
     }
 
@@ -680,8 +680,9 @@ final class ProjectInit {
         Main.printIncoming(result);
         out.accept("Terminé : " + changedFiles + " fichier(s) à modifier, " + ((List<?>) result.get("changes")).size() + " modification(s). "
                 + "Estimation après application : " + result.get("predictedAdvisoriesAfter") + " avis distincts sur " + result.get("distinctAdvisories") + ".");
-        out.accept("Patch : " + target + "\nAppliquer : git apply legacyguard.patch   puis vérifier : "
-                + (kind == Kind.GRADLE ? (windows ? ".\\gradlew.bat build" : "./gradlew build") : (windows ? "mvn verify (ou .\\mvnw.cmd verify)" : "mvn verify")));
+        out.accept("Patch : " + target);
+        for (String line : Main.verificationLines(result, kind == Kind.GRADLE, windows, Launch.command("init", project.toString())))
+            out.accept(line);
         return 0;
     }
 }

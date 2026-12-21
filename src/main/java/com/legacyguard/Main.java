@@ -23,7 +23,7 @@ public final class Main {
             }
             @Override public java.nio.file.FileVisitResult visitFile(Path file, java.nio.file.attribute.BasicFileAttributes attrs) throws java.io.IOException {
                 String rel = base.relativize(file).toString().replace('\\', '/');
-                if (attrs.isRegularFile() && ProjectPatcher.isBuildFile(rel)) {
+                if (attrs.isRegularFile() && ProjectPatcher.isProjectFile(rel)) {
                     if (files.size() >= ProjectPatcher.MAX_FILES) throw new IllegalArgumentException("Trop de fichiers de build (" + ProjectPatcher.MAX_FILES + " maximum)");
                     if (attrs.size() > 2 * 1024 * 1024) throw new IllegalArgumentException(base.relativize(file) + " dépasse 2 Mo");
                     files.add(new ProjectPatcher.PomFile(rel, Files.readString(file, StandardCharsets.UTF_8)));
@@ -83,7 +83,8 @@ public final class Main {
         Files.writeString(target, (String) result.get("patch"), StandardCharsets.UTF_8);
         System.out.println(result.get("patch"));
         boolean gradle = "gradle".equals(result.get("buildSystem"));
-        System.out.println(files.size() + (gradle ? " fichiers Gradle lus" : " pom.xml lus") + " :");
+        long read = files.stream().filter(f -> ProjectPatcher.isBuildFile(f.path())).count();
+        System.out.println(read + (gradle ? " fichiers Gradle lus" : " pom.xml lus") + " :");
         for (Object raw : (List<?>) result.get("modules")) {
             var m = (java.util.Map<?,?>) raw;
             System.out.println("  " + m.get("path") + "  (" + m.get("coordinate") + ", parent " + m.get("parent") + ")");
@@ -98,6 +99,27 @@ public final class Main {
         System.out.println("Estimation après application : " + result.get("predictedAdvisoriesAfter") + " avis distincts sur "
                 + result.get("distinctAdvisories") + ". " + changed + " fichier(s) modifié(s). Patch écrit dans " + target);
         System.out.println("Pour l'appliquer : cd " + root + " && git apply " + target);
+        boolean windows = Launch.windows();
+        for (String line : verificationLines(result, gradle, windows, Launch.command("init", root.toAbsolutePath().normalize().toString())))
+            System.out.println(line);
+    }
+
+    /**
+     * The patch's verification state, said plainly: generated, and nothing else shown yet (compilation, tests, a new
+     * analysis), with the commands that would show it. Compatibility is never presented as demonstrated.
+     */
+    static List<String> verificationLines(java.util.Map<?,?> result, boolean gradle, boolean windows, String reanalyse) {
+        String compile = gradle ? (windows ? ".\\gradlew.bat build -x test" : "./gradlew build -x test") : (windows ? "mvn -DskipTests package (ou .\\mvnw.cmd -DskipTests package)" : "mvn -DskipTests package");
+        String test = gradle ? (windows ? ".\\gradlew.bat build" : "./gradlew build") : (windows ? "mvn verify (ou .\\mvnw.cmd verify)" : "mvn verify");
+        List<String> out = new java.util.ArrayList<>();
+        out.add("État du patch : généré. Compilation : non vérifiée. Tests : non vérifiés. Nouvelle analyse : non faite.");
+        Object compat = result.get("compatibility");
+        long toCheck = (compat instanceof List<?> l ? l : List.of()).stream()
+                .filter(n -> !Boolean.TRUE.equals(((java.util.Map<?,?>) n).get("applied"))).count();
+        if (toCheck > 0)
+            out.add("! " + toCheck + " point(s) de compatibilité à traiter avant d'appliquer (voir « [à vérifier] » ci-dessus) : la compatibilité n'est pas démontrée.");
+        out.add("Appliquer : git apply legacyguard.patch   puis vérifier : " + compile + " ; puis " + test + " ; puis mesurer : " + reanalyse);
+        return out;
     }
 
     /**
