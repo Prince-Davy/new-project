@@ -77,7 +77,7 @@ Ce que fait le patch et ce qu'il laisse à l'équipe :
 
 - **Appliqué** : `mysql:mysql-connector-java` sans version devient `com.mysql:mysql-connector-j`, uniquement dans une
   déclaration de dépendance d'un module dont les versions viennent du Spring Boot mis à jour. Maven : héritage du parent
-  ou import du BOM. Gradle : plugins Spring Boot et `io.spring.dependency-management`, ou import du BOM. À partir de
+  ou import du BOM `spring-boot-dependencies` (version littérale ou propriété). Gradle : plugins Spring Boot et `io.spring.dependency-management`, ou import du BOM. À partir de
   Spring Boot 2.7.8, la version n'est gérée que sous ces nouvelles coordonnées. Les autres cas gardent leur texte et
   sont signalés : version explicite, catalogue de versions, affectation ou autre mention, module hors de cette gestion.
 - **À vérifier** : les propriétés `spring.datasource.schema`, `.data`, `.initialization-mode`… retirées en 2.7.
@@ -89,7 +89,12 @@ Ce que fait le patch et ce qu'il laisse à l'équipe :
   - Les lignes `INTEGER IDENTITY` des scripts H2 sont listées ; les scripts HSQLDB, MySQL et PostgreSQL sont ignorés.
     Les scripts sont lus instruction par instruction, commentaires et chaînes compris.
   - La commande `ALTER TABLE … RESTART WITH n` n'est donnée que si le maximum est certain pour les données de ces
-    scripts : tous les scripts SQL lus, valeurs littérales, borne du type respectée.
+    scripts. Il faut pour cela : tous les scripts SQL lus, des valeurs littérales, la borne du type respectée, le même
+    nom de table partout et aucun identifiant généré mêlé aux identifiants explicites.
+  - Un nom de table qui ne diffère que par son schéma (`person`, `PUBLIC.person`, `app.person`) rend le maximum
+    incertain : aucun schéma n'est supposé.
+  - Un `NULL` inséré dans une colonne d'identité est signalé : H2 2.x le refuse (SQLState 23502) ; écrire `DEFAULT`.
+  - Ces règles ont été vérifiées en exécutant les recommandations dans H2 2.1.214.
   - Sinon, LegacyGuard indique la requête `SELECT MAX(id)` à lancer.
   - Aucun script SQL n'est réécrit.
 

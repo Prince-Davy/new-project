@@ -85,7 +85,7 @@ final class Compatibility {
         final String table, column, type, declaredIn;
         final int index;
         java.math.BigInteger max;
-        String lastInsertFile;
+        String lastInsertFile, generatedAt;
         final List<String> doubts = new ArrayList<>();
         IdentityTable(String table, String column, String type, int index, String declaredIn) {
             this.table = table; this.column = column; this.type = type.toUpperCase(java.util.Locale.ROOT); this.index = index; this.declaredIn = declaredIn;
@@ -140,7 +140,7 @@ final class Compatibility {
                 String statement = clean.substring(st[0], st[1]);
                 Matcher other = OTHER_WRITE.matcher(statement);
                 if (other.matches()) {
-                    IdentityTable t = tables.get(module(f.path()) + "|" + identifier(other.group(2)));
+                    IdentityTable t = table(tables, f.path(), other.group(2), clean, st[0]);
                     String verb = other.group(1).toUpperCase(java.util.Locale.ROOT).replaceAll("\\s+", " ");
                     if (t != null && (!verb.equals("ALTER TABLE") || other.group(3).toUpperCase(java.util.Locale.ROOT).matches("(?s).*\\b(RESTART|ALTER\\s+COLUMN)\\b.*")))
                         t.doubts.add(verb + " dans " + f.path() + ":" + lineOf(clean, st[0] + leading(statement)));
@@ -148,7 +148,7 @@ final class Compatibility {
                 }
                 Matcher ins = INSERT.matcher(statement);
                 if (!ins.find()) continue;
-                IdentityTable t = tables.get(module(f.path()) + "|" + identifier(ins.group(1)));
+                IdentityTable t = table(tables, f.path(), ins.group(1), clean, st[0]);
                 if (t == null) continue;
                 insert(t, f.path(), clean, st[0] + ins.end(), st[1]);
             }
@@ -157,6 +157,9 @@ final class Compatibility {
         Map<String,List<String>> byFile = new LinkedHashMap<>();
         for (IdentityTable t : tables.values()) {
             if (t.max == null && t.doubts.isEmpty()) continue;   // only generated identifiers: nothing to restart
+            // Generated and explicit identifiers mixed: the counter's position depends on the order and start of
+            // generation, which these scripts do not settle (H2 2.x does not move it past explicit values).
+            if (t.max != null && t.generatedAt != null) t.doubts.add("identifiants générés (" + t.generatedAt + ") et explicites mêlés");
             java.math.BigInteger next = t.max == null ? null : t.max.add(java.math.BigInteger.ONE);
             String reason = !t.doubts.isEmpty() ? String.join(", ", t.doubts)
                     : !allSqlRead ? "scripts SQL non tous lus"
@@ -170,6 +173,29 @@ final class Compatibility {
         }
         for (var e : byFile.entrySet()) restarts.add("après " + e.getKey() + " : " + String.join(" ", e.getValue()));
         return new H2Report(lines, restarts, toCheck);
+    }
+
+    private static void generated(IdentityTable t, String where) { if (t.generatedAt == null) t.generatedAt = where; }
+
+    /**
+     * The identity table a statement writes to. The exact name (same schema qualification) is the table; a name that
+     * differs only by its schema (person, PUBLIC.person, app.person) may or may not be the same table depending on the
+     * connection's schema, which the scripts do not say: no schema is assumed, the table's maximum becomes uncertain.
+     */
+    private static IdentityTable table(Map<String,IdentityTable> tables, String path, String name, String clean, int at) {
+        String module = module(path), id = identifier(name);
+        IdentityTable exact = tables.get(module + "|" + id);
+        if (exact != null) return exact;
+        String last = id.substring(id.lastIndexOf('.') + 1);
+        for (var e : tables.entrySet()) {
+            String key = e.getKey();
+            if (!key.startsWith(module + "|")) continue;
+            String other = key.substring(module.length() + 1);
+            if (other.substring(other.lastIndexOf('.') + 1).equals(last))
+                e.getValue().doubts.add("nom « " + name.strip() + " » dans " + path + ":" + lineOf(clean, at + leading(clean.substring(at)))
+                        + ", schéma différent de la déclaration");
+        }
+        return null;
     }
 
     /** Values of INSERT INTO t [(columns)] VALUES (…), (…) for the identity column; anything else is a doubt. */
@@ -188,11 +214,11 @@ final class Compatibility {
         }
         String tail = clean.substring(cursor, to).strip();
         if (!tail.toUpperCase(java.util.Locale.ROOT).startsWith("VALUES")) {
-            if (tail.toUpperCase(java.util.Locale.ROOT).startsWith("DEFAULT VALUES")) return;
+            if (tail.toUpperCase(java.util.Locale.ROOT).matches("DEFAULT\\s+VALUES\\s*")) { generated(t, where); return; }
             t.doubts.add("INSERT … SELECT dans " + where);
             return;
         }
-        if (index < 0) return;   // the identity column is not given: generated
+        if (index < 0) { generated(t, where); return; }   // the identity column is not given: generated
         int values = clean.indexOf(tail, cursor) + "VALUES".length();
         for (int[] row : split(clean, values, to, ',')) {
             String r = clean.substring(row[0], row[1]).strip();
@@ -202,7 +228,9 @@ final class Compatibility {
             List<int[]> cells = split(clean, open + 1, close, ',');
             if (index >= cells.size()) { t.doubts.add("VALUES incomplet dans " + where); return; }
             String v = clean.substring(cells.get(index)[0], cells.get(index)[1]).strip();
-            if (v.equalsIgnoreCase("DEFAULT") || v.equalsIgnoreCase("NULL")) continue;
+            if (v.equalsIgnoreCase("DEFAULT")) { generated(t, where); continue; }
+            // H2 2.x (default mode) refuses NULL in an identity column (SQLState 23502), where H2 1.x generated a value.
+            if (v.equalsIgnoreCase("NULL")) { t.doubts.add("NULL inséré dans la colonne d'identité (" + where + "), refusé par H2 2.x : écrivez DEFAULT"); continue; }
             if (!INTEGER_LITERAL.matcher(v).matches()) { t.doubts.add("valeur calculée dans " + where); return; }
             var n = new java.math.BigInteger(v);
             if (t.max == null || n.compareTo(t.max) > 0) t.max = n;

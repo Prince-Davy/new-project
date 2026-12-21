@@ -57,6 +57,17 @@ public final class CompatibilityAuditTests {
         return "";
     }
 
+    /** The PetClinic pom with its Spring Boot parent replaced by an imported spring-boot-dependencies BOM. */
+    static String bomPom(boolean property) throws Exception {
+        String pom = pom().replaceFirst("(?s)\\s*<parent>.*?</parent>", "");
+        String version = property ? "${boot.version}" : "2.6.3";
+        pom = pom.replace("</properties>", (property ? "  <boot.version>2.6.3</boot.version>\n  " : "") + "</properties>\n\n  <dependencyManagement>\n    <dependencies>\n"
+                + "      <dependency>\n        <groupId>org.springframework.boot</groupId>\n        <artifactId>spring-boot-dependencies</artifactId>\n"
+                + "          <version>" + version + "</version>\n        <type>pom</type>\n        <scope>import</scope>\n      </dependency>\n"
+                + "    </dependencies>\n  </dependencyManagement>");
+        return pom;
+    }
+
     static String text(Map<String,Object> r) { return Json.stringify(r.get("notes")) + Json.stringify(r.get("compatibility")); }
 
     /** {"application": {"read","omitted"}, "sql": {"read","omitted"}} of a patch result, as "a/b s/t", or "absent". */
@@ -243,7 +254,6 @@ public final class CompatibilityAuditTests {
                     );
                     INSERT INTO tag (label, id) VALUES ('a', 7);
                     INSERT INTO tag VALUES ('b', 12);
-                    INSERT INTO tag (label) VALUES ('c');
                     """));
             check("2c H2 : colonnes réordonnées et colonne d'identité non première", d.contains("ALTER TABLE tag ALTER COLUMN id RESTART WITH 13;"), d);
         });
@@ -412,6 +422,93 @@ public final class CompatibilityAuditTests {
             String out = buffer.toString(StandardCharsets.UTF_8);
             check("5d CLI --patch-pom pom.xml : état du patch affiché", out.contains("État du patch : généré. Compilation : non vérifiée.")
                     && out.contains("[appliqué dans le patch] Pilote MySQL"), out.length() > 300 ? out.substring(out.length() - 300) : out);
+        });
+
+        // ---------------------------------------------------------------- 6. Maven: imported Spring Boot BOM (f366af6)
+        for (String mode : List.of("compatible", "extended")) {
+            var parent = ProjectPatcher.patch(List.of(new PomFile("pom.xml", pom())), scan, mode);
+            for (String variant : List.of("littérale", "${boot.version}")) {
+                String name = "6 BOM importé, version " + variant + ", mode " + mode + " : MySQL déplacé, montée placée, estimation identique au parent";
+                run(name, () -> {
+                    var r = ProjectPatcher.patch(List.of(new PomFile("pom.xml", bomPom(variant.startsWith("$")))), scan, mode);
+                    String p = String.valueOf(r.get("patch"));
+                    boolean bomMoved = variant.startsWith("$") ? p.contains("+    <boot.version>2.7.18</boot.version>") : p.contains("+          <version>2.7.18</version>");
+                    check(name, bomMoved && p.contains("+      <groupId>com.mysql</groupId>") && p.contains("+      <artifactId>mysql-connector-j</artifactId>")
+                                    && List.of("pom.xml").equals(r.get("mysqlRelocated")) && note(r, "MYSQL_COORDINATES") != null
+                                    && !text(r).contains("n'a pas pu être placée") && note(r, "SQL_INIT_PROPERTIES_UNCHECKED") != null
+                                    && String.valueOf(r.get("predictedAdvisoriesAfter")).equals(String.valueOf(parent.get("predictedAdvisoriesAfter")))
+                                    && String.valueOf(r.get("estimateAdjusted")).equals(String.valueOf(parent.get("estimateAdjusted"))),
+                            r.get("predictedAdvisoriesAfter") + " (parent " + parent.get("predictedAdvisoriesAfter") + ") ajustée=" + r.get("estimateAdjusted")
+                                    + " relocated=" + r.get("mysqlRelocated") + " " + (bomMoved ? "" : "BOM non modifié ") + Json.stringify(r.get("notes")).substring(0, 200));
+                });
+            }
+        }
+        run("6c BOM importé : seul le module qui l'importe est géré", () -> {
+            String a = "<project><modelVersion>4.0.0</modelVersion><groupId>x</groupId><artifactId>a</artifactId><version>1</version>"
+                    + "<dependencyManagement><dependencies><dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-dependencies</artifactId>"
+                    + "<version>2.6.3</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement>"
+                    + "<dependencies><dependency><groupId>mysql</groupId><artifactId>mysql-connector-java</artifactId></dependency></dependencies></project>";
+            String b = "<project><modelVersion>4.0.0</modelVersion><groupId>x</groupId><artifactId>b</artifactId><version>1</version>"
+                    + "<dependencies><dependency><groupId>mysql</groupId><artifactId>mysql-connector-java</artifactId></dependency></dependencies></project>";
+            String root = "<project><modelVersion>4.0.0</modelVersion><groupId>org.springframework.samples</groupId><artifactId>spring-petclinic</artifactId>"
+                    + "<version>1</version><packaging>pom</packaging><modules><module>a</module><module>b</module></modules></project>";
+            var r = ProjectPatcher.patch(List.of(new PomFile("pom.xml", root), new PomFile("a/pom.xml", a), new PomFile("b/pom.xml", b)), scan, "extended");
+            var review = note(r, "MYSQL_COORDINATES_REVIEW");
+            check("6c BOM importé : seul le module qui l'importe est géré", List.of("a/pom.xml").equals(r.get("mysqlRelocated"))
+                    && patched(r, "a/pom.xml").contains("<groupId>com.mysql</groupId><artifactId>mysql-connector-j</artifactId>")
+                    && patched(r, "b/pom.xml").contains("<groupId>mysql</groupId><artifactId>mysql-connector-java</artifactId>")
+                    && review != null && String.valueOf(review.get("locations")).equals("[b/pom.xml:1]"), r.get("mysqlRelocated") + " " + Json.stringify(review));
+        });
+
+        // ---------------------------------------------------------------- 7. H2: numbers only when certain (f366af6)
+        run("7a H2 : person et PUBLIC.person mélangés, aucune commande chiffrée", () -> {
+            var d = h2Detail(h2("src/main/resources/schema.sql", """
+                    CREATE TABLE person (id INTEGER IDENTITY PRIMARY KEY);
+                    INSERT INTO person VALUES (1);
+                    INSERT INTO PUBLIC.person VALUES (2);
+                    """));
+            check("7a H2 : person et PUBLIC.person mélangés, aucune commande chiffrée", !d.contains("RESTART WITH 2;") && !d.contains("RESTART WITH 3;")
+                    && d.contains("SELECT MAX(id) FROM person"), d);
+        });
+        run("7b H2 : identifiants générés puis explicites, aucune commande chiffrée", () -> {
+            var d = h2Detail(h2("src/main/resources/schema.sql", """
+                    CREATE TABLE person (id INTEGER IDENTITY PRIMARY KEY);
+                    INSERT INTO person DEFAULT VALUES;
+                    INSERT INTO person DEFAULT VALUES;
+                    INSERT INTO person VALUES (0);
+                    """));
+            check("7b H2 : identifiants générés puis explicites, aucune commande chiffrée", !d.contains("RESTART WITH 1;") && d.contains("SELECT MAX(id) FROM person"), d);
+        });
+        run("7c H2 : NULL ou colonne omise mêlés à des identifiants explicites, aucune commande chiffrée", () -> {
+            var d = h2Detail(h2("src/main/resources/schema.sql", """
+                    CREATE TABLE person (id INTEGER IDENTITY PRIMARY KEY, name VARCHAR(9));
+                    INSERT INTO person (name) VALUES ('a');
+                    INSERT INTO person VALUES (NULL, 'b');
+                    INSERT INTO person VALUES (10, 'c');
+                    """));
+            check("7c H2 : NULL ou colonne omise mêlés à des identifiants explicites, aucune commande chiffrée", !d.contains("RESTART WITH 11;")
+                    && d.contains("SELECT MAX(id) FROM person") && d.contains("NULL inséré dans la colonne d'identité (src/main/resources/schema.sql:3), refusé par H2 2.x : écrivez DEFAULT"), d);
+        });
+        run("7d H2 : même nom qualifié partout, commande chiffrée conservée", () -> {
+            var d = h2Detail(h2("src/main/resources/schema.sql", """
+                    CREATE TABLE PUBLIC.person (id INTEGER IDENTITY PRIMARY KEY);
+                    INSERT INTO PUBLIC.person VALUES (1);
+                    INSERT INTO public.PERSON VALUES (2);
+                    """));
+            check("7d H2 : même nom qualifié partout, commande chiffrée conservée", d.contains("ALTER TABLE PUBLIC.person ALTER COLUMN id RESTART WITH 3;"), d);
+        });
+        run("7e H2 : table créée dans un autre schéma que l'insertion, aucune commande chiffrée", () -> {
+            var d = h2Detail(h2("src/main/resources/schema.sql", """
+                    CREATE TABLE app.person (id INTEGER IDENTITY PRIMARY KEY);
+                    INSERT INTO app.person VALUES (4);
+                    INSERT INTO person VALUES (9);
+                    """));
+            check("7e H2 : table créée dans un autre schéma que l'insertion, aucune commande chiffrée", !d.contains("RESTART WITH 5;") && !d.contains("RESTART WITH 10;")
+                    && d.contains("SELECT MAX(id) FROM app.person"), d);
+        });
+        run("7f H2 : cas témoin, identifiants 1 et 2", () -> {
+            var d = h2Detail(h2("src/main/resources/schema.sql", "CREATE TABLE person (id INTEGER IDENTITY PRIMARY KEY);\nINSERT INTO person VALUES (1);\nINSERT INTO person VALUES (2);\n"));
+            check("7f H2 : cas témoin, identifiants 1 et 2", d.contains("ALTER TABLE person ALTER COLUMN id RESTART WITH 3;"), d);
         });
 
         if (!failures.isEmpty()) throw new AssertionError(failures.size() + " cas en échec : " + failures);

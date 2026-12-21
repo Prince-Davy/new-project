@@ -280,7 +280,7 @@ public final class ProjectPatcher {
         for (Object raw : Json.arrayOrEmpty(out.get("changes"))) {
             var c = Json.object(raw);
             changed.add(Json.string(c.get("coordinate")));
-            parentApplied |= "PARENT".equals(c.get("how"));
+            parentApplied |= isBootUpgrade(c);
         }
         List<String> unplaced = new ArrayList<>();
         for (Object raw : Json.arrayOrEmpty(block.get("entries"))) {
@@ -334,7 +334,9 @@ public final class ProjectPatcher {
                     + " correspondent bien à l'analyse avant d'appliquer la correction.");
         List<Map<String,Object>> changes = new ArrayList<>();
 
-        // 1. Spring Boot parent, or imported spring-boot-dependencies BOM.
+        // 1. Spring Boot parent, or imported spring-boot-dependencies BOM. bootManaged: the poms whose versions come from
+        // the Spring Boot this patch upgrades (the changed parent's tree, the trees of the poms importing the changed BOM).
+        Set<Module> bootManaged = new HashSet<>();
         if (!bootParent.isEmpty() && SAFE.matcher(bootParent).matches()) {
             for (Module t : tops) {
                 if (!BOOT_PARENT.equals(t.pom.parentCoordinate())) continue;
@@ -344,6 +346,7 @@ public final class ProjectPatcher {
                     if (MavenVersion.compare(bootParent, current) > 0) {
                         t.edits.add(new Edit(version.contentStart(), version.contentEnd(), bootParent));
                         changes.add(change(BOOT_PARENT, current, bootParent, "PARENT", "version du parent Spring Boot", t.path));
+                        bootManaged.addAll(t.subtree());
                     }
                 } else if (version != null) {
                     notes.add(t.path + " : version du parent Spring Boot « " + current + " » non littérale : à passer en " + bootParent + " à sa source.");
@@ -352,8 +355,10 @@ public final class ProjectPatcher {
             for (Module m : modules)
                 if (!m.inheritsBoot())
                     for (Dependency d : m.pom.managed())
-                        if (BOOT_BOM.equals(d.coordinate()) && "import".equals(d.scope()) && d.version() != null)
+                        if (BOOT_BOM.equals(d.coordinate()) && "import".equals(d.scope()) && d.version() != null) {
                             setVersion(m, d, BOOT_BOM, d.rawVersion(), bootParent, "BOM Spring Boot importé", changes, notes);
+                            if (bomPlaced(m, d.rawVersion(), changes)) bootManaged.addAll(m.subtree());
+                        }
         }
 
         // 1b. The Boot upgrade placed above may move the MySQL driver coordinates (Spring Boot 2.7.8): a versionless
@@ -362,10 +367,7 @@ public final class ProjectPatcher {
         List<String> relocated = new ArrayList<>(), explicitMysql = new ArrayList<>(), reviewMysql = new ArrayList<>();
         String[] boot = bootUpgrade(changes);
         if (Compatibility.crosses(boot[0], boot[1], Compatibility.MYSQL_RELOCATED_IN)) {
-            Set<Module> managed = new java.util.HashSet<>();
-            for (var c : changes)
-                if (BOOT_PARENT.equals(c.get("coordinate")) || BOOT_BOM.equals(c.get("coordinate")))
-                    for (Module m : modules) if (m.path.equals(c.get("file"))) managed.addAll(m.subtree());
+            Set<Module> managed = bootManaged;
             for (Module m : modules) {
                 for (Dependency d : m.pom.dependencies()) {
                     if (!Compatibility.MYSQL_OLD.equals(d.coordinate())) continue;
@@ -479,11 +481,32 @@ public final class ProjectPatcher {
         return out;
     }
 
+    /**
+     * A change that moves Spring Boot itself: the Maven parent or Gradle plugin (how PARENT), or the imported
+     * spring-boot-dependencies BOM, whether its version is written in place or in a property.
+     */
+    static boolean isBootUpgrade(Map<?,?> change) {
+        return "PARENT".equals(change.get("how")) || BOOT_PARENT.equals(change.get("coordinate")) || BOOT_BOM.equals(change.get("coordinate"));
+    }
+
+    /** The BOM version of this pom ("2.6.3" or "${boot.version}") was changed where it is written. */
+    private static boolean bomPlaced(Module m, String raw, List<Map<String,Object>> changes) {
+        String where = m.path;
+        var property = java.util.regex.Pattern.compile("^\\$\\{([^}]+)\\}$").matcher(raw == null ? "" : raw.strip());
+        if (property.matches()) {
+            Module definer = m.definer(property.group(1));
+            if (definer == null) return false;
+            where = definer.path;
+        }
+        for (var c : changes) if (BOOT_BOM.equals(c.get("coordinate")) && where.equals(c.get("file"))) return true;
+        return false;
+    }
+
     /** The Spring Boot upgrade placed by these changes: {lowest from, to}, or {"", ""} when none. */
     static String[] bootUpgrade(List<Map<String,Object>> changes) {
         String from = "", to = "";
         for (var c : changes)
-            if ("PARENT".equals(c.get("how"))) {
+            if (isBootUpgrade(c)) {
                 String f = String.valueOf(c.get("from")), t = String.valueOf(c.get("to"));
                 if (from.isEmpty() || (SAFE.matcher(f).matches() && MavenVersion.compare(f, from) < 0)) from = f;
                 if (to.isEmpty() || MavenVersion.compare(t, to) > 0) to = t;

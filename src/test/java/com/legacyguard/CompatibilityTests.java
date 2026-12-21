@@ -163,7 +163,6 @@ public final class CompatibilityTests {
                 """), new PomFile("src/main/resources/data.sql", """
                 INSERT INTO owners (id, name) VALUES (3, 'a'), (12, 'b');
                 INSERT INTO owners VALUES (7, 'c');
-                INSERT INTO owners (name) VALUES ('d');
                 INSERT INTO tags VALUES ('x', 40);
                 """)), true);
         ok(report.restarts().equals(List.of("après src/main/resources/data.sql : ALTER TABLE owners ALTER COLUMN id RESTART WITH 13; "
