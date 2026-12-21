@@ -9,169 +9,6 @@ import java.nio.file.Path;
 
 public final class Main {
     private Main() {}
-    private static final java.util.Set<String> SKIPPED_DIRECTORIES =
-            java.util.Set.of("target", "build", "node_modules", ".git", ".idea", ".mvn", "out", ".gradle");
-
-    /**
-     * Every Maven or Gradle build file of the project (build output and tool folders skipped, symbolic links not
-     * followed), all read or refused explicitly; and its application properties and SQL scripts, read only by the
-     * patcher's rule (order and limits decided from their sizes, before reading). The others stay listed without text,
-     * so that the patch reports them as not read.
-     */
-    static List<ProjectPatcher.PomFile> projectPoms(Path root) throws java.io.IOException {
-        List<ProjectPatcher.PomFile> files = new java.util.ArrayList<>();
-        Map<String,Long> resourceSizes = new java.util.LinkedHashMap<>();
-        Path base = root.toAbsolutePath().normalize();
-        long[] buildBytes = {0};
-        Files.walkFileTree(base, java.util.EnumSet.noneOf(java.nio.file.FileVisitOption.class), 30, new java.nio.file.SimpleFileVisitor<>() {
-            @Override public java.nio.file.FileVisitResult preVisitDirectory(Path dir, java.nio.file.attribute.BasicFileAttributes attrs) {
-                return !dir.equals(base) && SKIPPED_DIRECTORIES.contains(dir.getFileName().toString())
-                        ? java.nio.file.FileVisitResult.SKIP_SUBTREE : java.nio.file.FileVisitResult.CONTINUE;
-            }
-            @Override public java.nio.file.FileVisitResult visitFile(Path file, java.nio.file.attribute.BasicFileAttributes attrs) throws java.io.IOException {
-                String rel = base.relativize(file).toString().replace('\\', '/');
-                if (!attrs.isRegularFile() || !ProjectPatcher.isProjectFile(rel)) return java.nio.file.FileVisitResult.CONTINUE;
-                if (!ProjectPatcher.isBuildFile(rel)) { resourceSizes.put(rel, attrs.size()); return java.nio.file.FileVisitResult.CONTINUE; }
-                if (files.size() >= ProjectPatcher.MAX_FILES)
-                    throw new IllegalArgumentException("Trop de fichiers de build (" + ProjectPatcher.MAX_FILES + " maximum)");
-                if (attrs.size() > ProjectPatcher.MAX_BUILD_FILE_BYTES) throw new IllegalArgumentException(rel + " dépasse 2 Mo");
-                buildBytes[0] += attrs.size();
-                if (buildBytes[0] > ProjectPatcher.MAX_BUILD_BYTES)
-                    throw new IllegalArgumentException("Projet trop volumineux (16 Mo de fichiers de build maximum)");
-                try { files.add(new ProjectPatcher.PomFile(rel, Files.readString(file, StandardCharsets.UTF_8))); }
-                catch (java.nio.charset.CharacterCodingException ex) { throw new IllegalArgumentException(rel + " n'est pas encodé en UTF-8"); }
-                return java.nio.file.FileVisitResult.CONTINUE;
-            }
-        });
-        if (files.isEmpty()) throw new IllegalArgumentException("Aucun pom.xml ni script Gradle trouvé dans " + root);
-        var read = new java.util.HashSet<>(ProjectPatcher.resourcesToRead(resourceSizes));
-        for (String rel : resourceSizes.keySet().stream().sorted(ProjectPatcher.RESOURCE_ORDER).toList()) {
-            String text = null;
-            if (read.contains(rel))
-                try { text = Files.readString(base.resolve(rel), StandardCharsets.UTF_8); }
-                catch (java.io.IOException unreadable) { text = null; }   // not UTF-8, or gone: counted as not read
-            files.add(new ProjectPatcher.PomFile(rel, text));
-        }
-        return files;
-    }
-
-    /** A single pom.xml: patched copy next to it (never overwritten), diff, changes, notes and the patch state. */
-    static void patchPom(Path pom, ScanModel.Scan scan, String mode, Path target, boolean force) throws Exception {
-        Path out = target != null ? target : pom.toAbsolutePath().resolveSibling("pom.legacyguard.xml");
-        if (out.toAbsolutePath().normalize().equals(pom.toAbsolutePath().normalize()))
-            throw new IllegalArgumentException("--out must not overwrite the original pom.xml");
-        var result = PomPatcher.patch(Files.readString(pom, StandardCharsets.UTF_8), scan, mode);
-        requireSameProject(result, scan, force);
-        if (((List<?>) result.get("changes")).isEmpty() && String.valueOf(result.get("diff")).isEmpty()) {
-            for (Object note : (List<?>) result.get("notes")) System.out.println(note);
-            if (Boolean.FALSE.equals(result.get("analysisComplete"))) {
-                System.out.println("Aucun fichier écrit. Analyse incomplète : code de sortie 3.");
-                System.exit(3);
-            }
-            System.out.println("Aucun fichier écrit : le pom.xml n'a pas besoin d'être modifié.");
-            return;
-        }
-        Files.writeString(out, (String) result.get("patchedPom"), StandardCharsets.UTF_8);
-        System.out.println(result.get("diff"));
-        for (Object change : (List<?>) result.get("changes")) {
-            var c = (java.util.Map<?,?>) change;
-            System.out.println("- " + c.get("coordinate") + " " + c.get("from") + " → " + c.get("to") + " (" + c.get("where") + ")");
-        }
-        for (Object note : (List<?>) result.get("notes")) System.out.println("! " + note);
-        printIncoming(result);
-        System.out.println("Estimation après application : " + result.get("predictedAdvisoriesAfter")
-                + " avis connus. pom corrigé écrit dans " + out);
-        for (String line : verificationLines(result, false, Launch.windows(), Launch.command("init", pom.toAbsolutePath().normalize().getParent().toString())))
-            System.out.println(line);
-    }
-
-    /** New dependencies and side-effect versions of the applied block. */
-    static void printIncoming(java.util.Map<?,?> result) {
-        if (!Boolean.TRUE.equals(result.get("incomingChecked"))) return;
-        for (Object raw : (List<?>) result.get("incoming")) {
-            var i = (java.util.Map<?,?>) raw;
-            List<?> ids = (List<?>) i.get("advisoryIds");
-            System.out.println("+ nouvelle dépendance " + i.get("coordinate") + " " + i.get("version") + ", apportée par "
-                    + String.valueOf(i.get("via")).replace('@', ' ') + (ids.isEmpty() ? " (aucun avis connu)" : " (" + ids.size() + " avis : " + ids + ")"));
-        }
-        for (Object raw : (List<?>) result.get("shifted")) {
-            var x = (java.util.Map<?,?>) raw;
-            System.out.println("~ effet de bord " + x.get("coordinate") + " " + x.get("from") + " → " + x.get("to"));
-        }
-        if (!Boolean.TRUE.equals(result.get("incomingComplete")))
-            System.out.println("! Liste des nouvelles dépendances possiblement incomplète (POM publiés non lus).");
-    }
-
-    /** A patch computed from another project's analysis would change the wrong versions: refused unless --force. */
-    static void requireSameProject(Map<?,?> result, ScanModel.Scan scan, boolean force) {
-        if (!Boolean.FALSE.equals(result.get("projectMatch")) || force) return;
-        throw new IllegalArgumentException("Ces fichiers ne contiennent pas le projet analysé « " + scan.project() + " » : aucun patch écrit. "
-                + "Vérifiez le dossier ou le SBOM ; pour passer outre en connaissance de cause : --force.");
-    }
-
-    private static void patchProject(Path root, ScanModel.Scan scan, String mode, Path out) throws Exception {
-        patchProject(root, scan, mode, out, false);
-    }
-
-    private static void patchProject(Path root, ScanModel.Scan scan, String mode, Path out, boolean force) throws Exception {
-        var files = projectPoms(root);
-        Path target = out != null ? out : root.toAbsolutePath().normalize().resolve("legacyguard.patch");
-        if (ProjectPatcher.isBuildFile(target.getFileName().toString()) || target.getFileName().toString().endsWith(".gradle")
-                || target.getFileName().toString().endsWith(".gradle.kts"))
-            throw new IllegalArgumentException("--out must not overwrite a build file");
-        var result = ProjectPatcher.patch(files, scan, mode);
-        requireSameProject(result, scan, force);
-        if (Boolean.TRUE.equals(result.get("nothingToFix"))) {
-            for (Object note : (List<?>) result.get("notes")) System.out.println(note);
-            if (Boolean.FALSE.equals(result.get("analysisComplete"))) {
-                System.out.println("Aucun patch écrit. Analyse incomplète : code de sortie 3.");
-                System.exit(3);
-            }
-            System.out.println("Aucun patch écrit : le projet n'a pas besoin d'être modifié.");
-            return;
-        }
-        Files.writeString(target, (String) result.get("patch"), StandardCharsets.UTF_8);
-        System.out.println(result.get("patch"));
-        boolean gradle = "gradle".equals(result.get("buildSystem"));
-        long read = files.stream().filter(f -> ProjectPatcher.isBuildFile(f.path())).count();
-        System.out.println(read + (gradle ? " fichiers Gradle lus" : " pom.xml lus") + " :");
-        for (Object raw : (List<?>) result.get("modules")) {
-            var m = (java.util.Map<?,?>) raw;
-            System.out.println("  " + m.get("path") + "  (" + m.get("coordinate") + ", parent " + m.get("parent") + ")");
-        }
-        for (Object change : (List<?>) result.get("changes")) {
-            var c = (java.util.Map<?,?>) change;
-            System.out.println("- " + c.get("file") + " : " + c.get("coordinate") + " " + c.get("from") + " → " + c.get("to") + " (" + c.get("where") + ")");
-        }
-        for (Object note : (List<?>) result.get("notes")) System.out.println("! " + note);
-        printIncoming(result);
-        long changed = ((List<?>) result.get("files")).stream().filter(f -> Boolean.TRUE.equals(((java.util.Map<?,?>) f).get("changed"))).count();
-        System.out.println("Estimation après application : " + result.get("predictedAdvisoriesAfter") + " avis distincts sur "
-                + result.get("distinctAdvisories") + ". " + changed + " fichier(s) modifié(s). Patch écrit dans " + target);
-        System.out.println("Pour l'appliquer : cd " + root + " && git apply " + target);
-        boolean windows = Launch.windows();
-        for (String line : verificationLines(result, gradle, windows, Launch.command("init", root.toAbsolutePath().normalize().toString())))
-            System.out.println(line);
-    }
-
-    /**
-     * The patch's verification state, said plainly: generated, and nothing else shown yet (compilation, tests, a new
-     * analysis), with the commands that would show it. Compatibility is never presented as demonstrated.
-     */
-    static List<String> verificationLines(java.util.Map<?,?> result, boolean gradle, boolean windows, String reanalyse) {
-        String compile = gradle ? (windows ? ".\\gradlew.bat build -x test" : "./gradlew build -x test") : (windows ? "mvn -DskipTests package (ou .\\mvnw.cmd -DskipTests package)" : "mvn -DskipTests package");
-        String test = gradle ? (windows ? ".\\gradlew.bat build" : "./gradlew build") : (windows ? "mvn verify (ou .\\mvnw.cmd verify)" : "mvn verify");
-        List<String> out = new java.util.ArrayList<>();
-        out.add("État du patch : généré. Compilation : non vérifiée. Tests : non vérifiés. Nouvelle analyse : non faite.");
-        Object compat = result.get("compatibility");
-        long toCheck = (compat instanceof List<?> l ? l : List.of()).stream()
-                .filter(n -> !Boolean.TRUE.equals(((java.util.Map<?,?>) n).get("applied"))).count();
-        if (toCheck > 0)
-            out.add("! " + toCheck + " point(s) de compatibilité à traiter avant d'appliquer (voir « [à vérifier] » ci-dessus) : la compatibilité n'est pas démontrée.");
-        out.add("Appliquer : git apply legacyguard.patch   puis vérifier : " + compile + " ; puis " + test + " ; puis mesurer : " + reanalyse);
-        return out;
-    }
-
     /**
      * UTF-8 whenever the output is redirected (JSON, files, CI: whatever the locale), but the terminal's own encoding
      * when a person reads it in a console (Windows code page 850 or 1252, for example), so that accents stay readable.
@@ -263,18 +100,11 @@ public final class Main {
         }
         if (args.length > 0 && "init".equals(args[0])) {
             InitArgs a = InitArgs.parse(args);
-            capabilities.require(a.offline() ? Capabilities.Operation.INIT : Capabilities.Operation.INIT_ONLINE);
+            Capabilities.Operation op = a.offline() ? Capabilities.Operation.INIT : Capabilities.Operation.INIT_ONLINE;
+            capabilities.require(op);
             if (a.open()) capabilities.require(Capabilities.Operation.SERVE);
-            var outcome = ProjectInit.run(a.dir(), a.mode(), !a.offline(), a.force(), a.open(), System.out::println);
-            int code = outcome.code();
-            // --open: the report this run saved (complete, or incomplete with exit code 3) is the one opened, never another.
-            if (a.open() && (code == 0 || code == 3)) {
-                if (outcome.scanId() == null)
-                    throw new IllegalStateException("le rapport de cette analyse n'a pas pu être enregistré : l'interface n'est pas ouverte, "
-                            + "pour ne pas présenter un autre rapport. Vérifiez le dossier des données (" + AppInfo.dataDir() + "), puis relancez init.");
-                serveAfterInit(code, outcome.scanId(), System.out::println, Launch::openBrowser);
-                Thread.currentThread().join();
-            }
+            // Module java-build, loaded by name only now that init is allowed here (absent from a consultation JAR).
+            int code = Modules.init(capabilities, op).run(a.dir(), a.mode(), !a.offline(), a.force(), a.open(), System.out::println);
             if (code != 0) System.exit(code);
             return;
         }
@@ -282,7 +112,6 @@ public final class Main {
             System.out.println(help());
             return;
         }
-        ScanEngine engine = new ScanEngine();
         if (args.length > 0 && "--scan".equals(args[0])) {
             // Every operation this command line combines, refused before the SBOM is read, the network used or a file written.
             List<String> requested = java.util.Arrays.asList(args);
@@ -301,6 +130,8 @@ public final class Main {
             String body = Files.readString(sbom, StandardCharsets.UTF_8);
             if (body.getBytes(StandardCharsets.UTF_8).length > 2 * 1024 * 1024) throw new IllegalArgumentException("SBOM exceeds 2 MiB");
             boolean online = java.util.Arrays.asList(args).contains("--online");
+            // Offline: the core inventory, whatever the distribution. Online: module java-analysis, loaded by name.
+            Modules.Analyzer engine = online ? Modules.analyzer(capabilities) : new SbomInventory();
             var scan = engine.scan(body, online);
             List<String> list = java.util.Arrays.asList(args);
             int prAt = list.indexOf("--github-pr");
@@ -347,10 +178,9 @@ public final class Main {
             int modeAt = list.indexOf("--mode"), outAt = list.indexOf("--out");
             String mode = modeAt >= 0 && modeAt + 1 < args.length ? args[modeAt + 1] : "compatible";
             boolean force = list.contains("--force");
-            if (Files.isDirectory(pom)) { patchProject(pom, scan, mode, outAt >= 0 && outAt + 1 < args.length ? Path.of(args[outAt + 1]) : null, force); return; }
-            if (!pom.getFileName().toString().equals("pom.xml") && GradlePatcher.isGradleFile(pom.getFileName().toString()))
-                throw new IllegalArgumentException("Projet Gradle : passez le dossier du projet à --patch-pom (scripts, gradle.properties et catalogue sont lus ensemble)");
-            patchPom(pom, scan, mode, outAt >= 0 && outAt + 1 < args.length ? Path.of(args[outAt + 1]) : null, force);
+            int code = Modules.patches(capabilities, Capabilities.Operation.PATCH_POM)
+                    .write(pom, scan, mode, outAt >= 0 && outAt + 1 < args.length ? Path.of(args[outAt + 1]) : null, force);
+            if (code != 0) System.exit(code);
             return;
         }
         if (args.length > 0 && "--server".equals(args[0]) && args.length < 2)
@@ -363,27 +193,6 @@ public final class Main {
         server.printAccessCodes();
         System.out.println(Launch.banner(server, dir));
         Thread.currentThread().join();
-    }
-
-    /**
-     * After init --open (exit code 0 or 3): starts the local server on a free port, prints the access codes and the
-     * address, then opens the browser on that address (never with a code in it) when this machine allows it.
-     */
-    static ApiServer serveAfterInit(int code, String scanId, java.util.function.Consumer<String> out,
-                                    java.util.function.Predicate<java.net.URI> browser) throws java.io.IOException {
-        Path dir = AppInfo.dataDir();
-        ApiServer server = Launch.startServer(0, dir);
-        server.focus(scanId);
-        Runtime.getRuntime().addShutdownHook(new Thread(server::close));
-        out.accept(server.accessCodes());
-        out.accept(Launch.banner(server, dir));
-        java.net.URI url = Launch.url(server);
-        boolean opened = browser.test(url);
-        out.accept((opened ? "Ouverture du navigateur demandée. Si aucune fenêtre ne s'ouvre, ouvrez " + url
-                        : "Ouvrez " + url + " dans votre navigateur")
-                + " : choisissez le rôle VALIDATEUR et saisissez son code ci-dessus. Le rapport de cette analyse s'affiche après la connexion."
-                + (code == 3 ? " Analyse incomplète (code 3) : le rapport ne vaut pas validation." : ""));
-        return server;
     }
 
     /** init arguments in any order: one project folder at most, known options only, checked before anything is run. */

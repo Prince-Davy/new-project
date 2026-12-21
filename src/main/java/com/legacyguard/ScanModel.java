@@ -363,7 +363,7 @@ public final class ScanModel {
                 if (stored.size() > 300) return unavailable();
                 Map<String,List<String>> versions = new LinkedHashMap<>();
                 for (var e : stored.entrySet()) {
-                    if (!MavenCentralClient.valid(e.getKey())) return unavailable();
+                    if (!Coordinates.valid(e.getKey())) return unavailable();
                     List<String> list = new ArrayList<>();
                     for (Object v : Json.array(e.getValue())) {
                         String value = Json.string(v);
@@ -376,7 +376,7 @@ public final class ScanModel {
                 List<String> unreadable = new ArrayList<>();
                 for (Object v : Json.arrayOrEmpty(raw.get("unreadable"))) {
                     String value = Json.string(v);
-                    if (!MavenCentralClient.valid(value)) return unavailable();
+                    if (!Coordinates.valid(value)) return unavailable();
                     unreadable.add(value);
                 }
                 return new ReleaseEvidence(true, fetchedAt, versions, unreadable);
@@ -432,14 +432,14 @@ public final class ScanModel {
                     Map<String,String> managed = new LinkedHashMap<>();
                     for (var e : Json.object(item.get("managed")).entrySet()) {
                         String version = Json.string(e.getValue());
-                        if (!MavenCentralClient.valid(e.getKey()) || !version.matches("[A-Za-z0-9_.\\-]{1,100}"))
+                        if (!Coordinates.valid(e.getKey()) || !version.matches("[A-Za-z0-9_.\\-]{1,100}"))
                             return unavailable();
                         managed.put(e.getKey(), version);
                     }
                     Map<String,String> properties = new LinkedHashMap<>();
                     for (var e : Json.objectOrEmpty(item.get("properties")).entrySet()) {
                         String property = Json.string(e.getValue());
-                        if (!MavenCentralClient.valid(e.getKey()) || !property.matches("[A-Za-z0-9_.\\-]{1,100}"))
+                        if (!Coordinates.valid(e.getKey()) || !property.matches("[A-Za-z0-9_.\\-]{1,100}"))
                             return unavailable();
                         properties.put(e.getKey(), property);
                     }
@@ -476,7 +476,7 @@ public final class ScanModel {
     public record Incoming(String coordinate, String version, String via, List<String> advisoryIds) {
         public Incoming {
             advisoryIds = List.copyOf(advisoryIds);
-            if (!MavenCentralClient.valid(coordinate) || !version.matches("[A-Za-z0-9_.\\-]{1,100}") || !validProbe(via))
+            if (!Coordinates.valid(coordinate) || !version.matches("[A-Za-z0-9_.\\-]{1,100}") || !validProbe(via))
                 throw new IllegalArgumentException("Invalid incoming dependency");
             if (advisoryIds.size() > 500) throw new IllegalArgumentException("Too many advisories");
             for (String id : advisoryIds) if (!id.matches("[A-Za-z0-9._:\\-]{1,100}")) throw new IllegalArgumentException("Invalid advisory id");
@@ -486,7 +486,7 @@ public final class ScanModel {
         }
         static boolean validProbe(String value) {
             int at = value == null ? -1 : value.lastIndexOf('@');
-            return at > 0 && MavenCentralClient.valid(value.substring(0, at)) && value.substring(at + 1).matches("[A-Za-z0-9_.\\-]{1,100}");
+            return at > 0 && Coordinates.valid(value.substring(0, at)) && value.substring(at + 1).matches("[A-Za-z0-9_.\\-]{1,100}");
         }
     }
 

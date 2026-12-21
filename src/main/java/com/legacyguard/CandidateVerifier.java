@@ -16,12 +16,12 @@ import java.util.Set;
  * Read-only, opt-in OSV re-query of exactly one candidate from a saved remediation worksheet.
  * This does NOT verify Maven resolution, application compatibility, reachability or effective fixes.
  */
-public final class CandidateVerifier {
+public final class CandidateVerifier implements Modules.CandidateCheck {
     private final OsvClient osv;
     public CandidateVerifier() { this(new OsvClient()); }
     public CandidateVerifier(OsvClient osv) { this.osv = osv; }
 
-    public Map<String,Object> verify(Scan scan, String coordinate, String installed, String candidate) {
+    @Override public Map<String,Object> verify(Scan scan, String coordinate, String installed, String candidate) {
         if (coordinate == null || installed == null || candidate == null
                 || coordinate.length() > 200 || installed.length() > 100 || candidate.length() > 100)
             throw new IllegalArgumentException("Invalid candidate request");

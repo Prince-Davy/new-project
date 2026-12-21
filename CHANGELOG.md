@@ -1,3 +1,11 @@
+## 3.0 · lot 1B — isolation physique des distributions (sur branche, non publié)
+
+- La distribution `consultation` ne contient plus que le cœur : build (`init`), analyse en ligne et vérification de cible, patch et GitHub en sont physiquement absents ; `java-patch` sans GitHub ; `standard` et sa publication inchangés.
+- Cœur sans référence aux modules : interfaces `Modules` chargées par nom après décision ; inventaire hors ligne `SbomInventory`, repris tel quel par le moteur en ligne ; code de patch (`PatchCommand`) et d'`init --open` (`InitCommand`) sortis de `Main`, `ApiServer` et `Launch`.
+- `package.sh` compile chaque module seul depuis `modules/*.txt` ; `tools/check-distribution.sh` contrôle chaque JAR livré ; composition vérifiée au démarrage (« Distribution invalide », sans repli).
+- Tickets n° 47 et n° 48 : libellés de l'interface issus des décisions du serveur.
+- Tests : `ModularityTests`, `tests/isolation_1b.py` (P1 à P9), `tests/browser_1b.py` (P10, 18 combinaisons), rapports réels 2.3.2 et lot 1. Détails : `docs/MODULARITE_LOT1B.md`.
+
 ## 3.0 · lot 1 — profils de distribution (sur branche, non publié)
 
 - Droit effectif = distribution (descripteur du JAR, classes présentes) ∩ mission (`--profile`, `LEGACYGUARD_PROFILE`) ∩ rôle ; décidé avant tout effet de bord, en CLI et sur l'API ; l'interface affiche les décisions du serveur.

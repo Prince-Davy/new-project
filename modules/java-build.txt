@@ -1,0 +1,5 @@
+# Module java-build (3.0, lot 1B). init : lancement du build Maven ou Gradle du projet, init --open.
+# Une source par ligne (src/main/java/com/legacyguard/). Liste lue par package.sh ; Capabilities.MODULES porte la même.
+requires: core pom-model java-analysis java-patch
+InitCommand.java
+ProjectInit.java

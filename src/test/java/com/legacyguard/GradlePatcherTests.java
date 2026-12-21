@@ -225,13 +225,13 @@ public final class GradlePatcherTests {
         var other = ProjectPatcher.patch(List.of(new PomFile("build.gradle", bare), new PomFile("settings.gradle", "rootProject.name = 'billing'\n")),
                 OverrideSnippetsTests.sample(), "compatible");
         try {
-            Main.requireSameProject(other, OverrideSnippetsTests.sample(), false);
+            PatchCommand.requireSameProject(other, OverrideSnippetsTests.sample(), false);
             throw new AssertionError("another project's files accepted");
         } catch (IllegalArgumentException ex) {
             ok(ex.getMessage().contains("--force"), ex.getMessage());
         }
-        Main.requireSameProject(other, OverrideSnippetsTests.sample(), true);
-        Main.requireSameProject(placed, OverrideSnippetsTests.sample(), false);
+        PatchCommand.requireSameProject(other, OverrideSnippetsTests.sample(), true);
+        PatchCommand.requireSameProject(placed, OverrideSnippetsTests.sample(), false);
     }
 
     /** Blocks written on one line (common in small or old scripts): additions go inside the block, never after it. */

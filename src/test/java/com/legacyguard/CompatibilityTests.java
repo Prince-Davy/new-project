@@ -111,7 +111,7 @@ public final class CompatibilityTests {
             var v = Json.object(r.get("verification"));
             ok(Boolean.TRUE.equals(v.get("generated")) && "NOT_VERIFIED".equals(v.get("compiled")) && "NOT_VERIFIED".equals(v.get("tested"))
                     && "NOT_VERIFIED".equals(v.get("reanalysed")), mode + " : état du patch " + v);
-            var lines = Main.verificationLines(r, false, false, "REANALYSE");
+            var lines = PatchCommand.verificationLines(r, false, false, "REANALYSE");
             ok(lines.get(0).equals("État du patch : généré. Compilation : non vérifiée. Tests : non vérifiés. Nouvelle analyse : non faite."),
                     mode + " : ligne d'état " + lines.get(0));
             ok(lines.get(1).contains("2 point(s) de compatibilité") && lines.get(1).contains("pas démontrée"), mode + " : points à traiter");
@@ -203,7 +203,7 @@ public final class CompatibilityTests {
         ok(List.of("build.gradle").equals(gradle.get("mysqlRelocated")), "Gradle : relocalisation dans build.gradle");
         ok(Boolean.TRUE.equals(Json.object(gradle.get("verification")).get("generated"))
                 && "NOT_VERIFIED".equals(Json.object(gradle.get("verification")).get("compiled")), "Gradle : état du patch");
-        ok(Main.verificationLines(gradle, true, false, "x").get(2).contains("./gradlew build -x test ; puis ./gradlew build"), "Gradle : commandes");
+        ok(PatchCommand.verificationLines(gradle, true, false, "x").get(2).contains("./gradlew build -x test ; puis ./gradlew build"), "Gradle : commandes");
 
         System.out.println("CompatibilityTests OK");
     }

@@ -24,28 +24,26 @@ public final class ApiServer implements AutoCloseable {
     private final HttpServer server;
     private final ScanStore store;
     private final MavenEvidenceStore mavenEvidenceStore;
-    private final ScanEngine engine;
-    private final CandidateVerifier candidateVerifier;
+    /** The core inventory, or the online engine when this run may analyse online (module java-analysis). */
+    private final Modules.Analyzer engine;
+    /** Modules java-analysis (target check) and java-patch, loaded by name on first allowed use: absent from consultation. */
+    private volatile Modules.CandidateCheck candidateVerifier;
+    private volatile Modules.Patches patches;
     /** Loaded on first use, only when its module is installed and allowed: absent from restricted JARs. */
     private volatile PullRequestConnector github;
     private final LocalAccess localAccess = new LocalAccess();
     private final Path root;
     private final Capabilities capabilities;
 
-    /** The patch generators, behind seams so that tests can count their calls. */
-    interface ProjectPatch { Map<String,Object> patch(List<ProjectPatcher.PomFile> files, Scan scan, String mode, ProjectPatcher.Omitted omitted); }
-    interface PomPatch { Map<String,Object> patch(String pom, Scan scan, String mode); }
-    private volatile ProjectPatch projectPatch = ProjectPatcher::patch;
-    private volatile PomPatch pomPatch = PomPatcher::patch;
-
-    public ApiServer(int port, Path root, Path data, ScanEngine engine) throws IOException {
-        this(port, root, data, engine, new CandidateVerifier());
+    public ApiServer(int port, Path root, Path data, Modules.Analyzer engine) throws IOException {
+        this(port, root, data, engine, null);
     }
-    public ApiServer(int port, Path root, Path data, ScanEngine engine, CandidateVerifier candidateVerifier) throws IOException {
+    /** candidateVerifier: null to load module java-analysis's on first allowed use. */
+    public ApiServer(int port, Path root, Path data, Modules.Analyzer engine, Modules.CandidateCheck candidateVerifier) throws IOException {
         this(port, root, data, engine, candidateVerifier, Capabilities.current());
     }
     /** capabilities: this distribution and mission; every route is decided against them before any side effect. */
-    public ApiServer(int port, Path root, Path data, ScanEngine engine, CandidateVerifier candidateVerifier, Capabilities capabilities) throws IOException {
+    public ApiServer(int port, Path root, Path data, Modules.Analyzer engine, Modules.CandidateCheck candidateVerifier, Capabilities capabilities) throws IOException {
         this.capabilities = capabilities;
         this.candidateVerifier = candidateVerifier;
         this.root = root.toAbsolutePath().normalize();
@@ -61,7 +59,8 @@ public final class ApiServer implements AutoCloseable {
     InetSocketAddress address() { return server.getAddress(); }
     /** Tests point the GitHub client at a local fake API. */
     void githubForTests(PullRequestConnector client) { this.github = client; }
-    void patchersForTests(ProjectPatch project, PomPatch pom) { this.projectPatch = project; this.pomPatch = pom; }
+    /** Tests count the patch generators' calls through their own module instance. */
+    void patchesForTests(Modules.Patches patches) { this.patches = patches; }
     public void printAccessCodes() { System.out.println(localAccess.consoleHelp()); }
     String accessCodes() { return localAccess.consoleHelp(); }
     /** init --open: the report produced by that run, shown first after sign-in (never in the address). */
@@ -290,7 +289,9 @@ public final class ApiServer implements AutoCloseable {
                     try (InputStream input = exchange.getRequestBody()) { bytes = input.readNBytes(2049); }
                     if (bytes.length > 2048) { error(exchange, 413, "Candidate request exceeds 2 KiB"); return; }
                     Map<String,Object> body = Json.object(Json.parse(new String(bytes, StandardCharsets.UTF_8)));
-                    json(exchange, 200, candidateVerifier.verify(found.get(), Json.string(body.get("component")),
+                    Modules.CandidateCheck verifier = candidateVerifier;
+                    if (verifier == null) candidateVerifier = verifier = Modules.candidates(capabilities);
+                    json(exchange, 200, verifier.verify(found.get(), Json.string(body.get("component")),
                             Json.string(body.get("currentVersion")), Json.string(body.get("candidateVersion")))); return;
                 }
                 // The client's pom.xml is read in memory, patched and returned; it is never stored.
@@ -307,7 +308,7 @@ public final class ApiServer implements AutoCloseable {
                     String query = String.valueOf(exchange.getRequestURI().getRawQuery());
                     String mode = query.contains("mode=extended") ? "extended" : "compatible";
                     try {
-                        json(exchange, 200, pomPatch.patch(new String(bytes, StandardCharsets.UTF_8), found.get(), mode));
+                        json(exchange, 200, patches(Capabilities.Operation.PATCH_POM).pom(new String(bytes, StandardCharsets.UTF_8), found.get(), mode));
                     } catch (IllegalArgumentException | IllegalStateException ex) {
                         error(exchange, 400, ex.getMessage());
                     }
@@ -326,18 +327,8 @@ public final class ApiServer implements AutoCloseable {
                     String mode = query.contains("mode=extended") ? "extended" : "compatible";
                     try {
                         var body = Json.object(Json.parse(new String(bytes, StandardCharsets.UTF_8)));
-                        // Every entry is passed on: the patcher checks build files (explicit refusal past its limits) and
-                        // reads resources by its own rule. A resource without content was listed but not sent.
-                        List<ProjectPatcher.PomFile> files = new java.util.ArrayList<>();
-                        for (Object raw : Json.array(body.get("files"))) {
-                            var f = Json.object(raw);
-                            Object content = f.get("content");
-                            files.add(new ProjectPatcher.PomFile(Json.string(f.get("path")), content == null ? null : Json.string(content)));
-                            if (files.size() > ProjectPatcher.MAX_ENTRIES) throw new IllegalArgumentException("Trop de fichiers listés (" + ProjectPatcher.MAX_ENTRIES + " maximum)");
-                        }
-                        var omitted = Json.objectOrEmpty(body.get("omitted"));
-                        var notSent = new ProjectPatcher.Omitted(count(omitted.get("application")), count(omitted.get("sql")));
-                        json(exchange, 200, projectPatch.patch(files, found.get(), mode, notSent));
+                        // Build files and resources are read by module java-patch, by its own rules and limits.
+                        json(exchange, 200, patches(Capabilities.Operation.PATCH_PROJECT).project(body, found.get(), mode));
                     } catch (IllegalArgumentException | IllegalStateException | ClassCastException ex) {
                         error(exchange, 400, ex.getMessage() == null ? "Requête invalide" : ex.getMessage());
                     }
@@ -414,6 +405,14 @@ public final class ApiServer implements AutoCloseable {
                     resource.endsWith(".css") ? "text/css; charset=utf-8" :
                     resource.endsWith(".json") ? "application/json; charset=utf-8" : "text/html; charset=utf-8";
             send(exchange, 200, type, content);
+        } catch (Capabilities.Refused ex) {
+            // A module that this distribution should hold and does not: refused like any absent function, never a 500.
+            Map<String,Object> refusal = new java.util.LinkedHashMap<>();
+            refusal.put("error", ex.getMessage());
+            refusal.put("reason", "UNAVAILABLE");
+            refusal.put("distribution", capabilities.distribution().id());
+            refusal.put("mission", capabilities.mission().id());
+            json(exchange, 403, refusal);
         } catch (IllegalArgumentException ex) {
             error(exchange, 400, safeMessage(ex));
         } catch (Exception ex) {
@@ -451,12 +450,11 @@ public final class ApiServer implements AutoCloseable {
     private static void error(HttpExchange exchange, int code, String message) throws IOException {
         json(exchange, code, Map.of("error", message));
     }
-    /** A count sent by the interface: a whole number, 0 when absent. */
-    private static int count(Object value) {
-        if (value == null) return 0;
-        if (!(value instanceof Number n) || n.doubleValue() != Math.rint(n.doubleValue()) || n.doubleValue() < 0 || n.doubleValue() > ProjectPatcher.MAX_ENTRIES)
-            throw new IllegalArgumentException("Omissions invalides");
-        return n.intValue();
+    /** Module java-patch, loaded on first allowed use (the route was decided before), then kept. */
+    private Modules.Patches patches(Capabilities.Operation op) {
+        Modules.Patches p = patches;
+        if (p == null) patches = p = Modules.patches(capabilities, op);
+        return p;
     }
 
     private static void json(HttpExchange exchange, int code, Object data) throws IOException {

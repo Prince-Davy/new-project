@@ -372,7 +372,7 @@ public final class GradlePatcher {
             var e = Json.objectOrEmpty(raw);
             String coordinate = Json.string(e.get("coordinate")), from = Json.string(e.get("from")), to = Json.string(e.get("to"));
             String property = Json.string(e.get("bootProperty"));
-            if (!MavenCentralClient.valid(coordinate) || !SAFE.matcher(to).matches()) continue;
+            if (!Coordinates.valid(coordinate) || !SAFE.matcher(to).matches()) continue;
             String[] ga = coordinate.split(":");
             Set<String> declaredIn = new LinkedHashSet<>();
             for (Source s : scripts) {
