@@ -16,6 +16,7 @@ java -ea -cp build/classes:build/test-classes com.legacyguard.ProjectPatcherTest
 java -ea -cp build/classes:build/test-classes com.legacyguard.GradlePatcherTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.CompatibilityTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.CompatibilityAuditTests
+java -ea -cp build/classes:build/test-classes com.legacyguard.CapabilitiesTests
 LEGACYGUARD_DATA_DIR="$(mktemp -d)/scans" java -ea -cp build/classes:build/test-classes com.legacyguard.ProjectInitTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.GitHubPullRequestTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.IncomingDependenciesTests
@@ -30,3 +31,5 @@ if command -v node >/dev/null 2>&1; then node --check web/app.js; node --check w
 if command -v python3 >/dev/null 2>&1; then python3 -m unittest discover -s tests -p 'test_*.py' -v; fi
 # The released jar must run alone from any folder (needs the JDK jar tool and curl).
 if command -v jar >/dev/null 2>&1 && command -v curl >/dev/null 2>&1; then bash tests/jar-smoke.sh; fi
+# 3.0 lot 1: the three distributions as packaged JARs (contents, command line, server, refusals).
+if command -v jar >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then bash tests/profile-smoke.sh; fi

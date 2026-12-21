@@ -212,7 +212,11 @@ public final class Main {
         } catch (java.nio.charset.MalformedInputException ex) {
             System.err.println("Erreur : fichier illisible, il doit être encodé en UTF-8.");
             System.exit(1);
-        } catch (IllegalArgumentException | IllegalStateException | GitHubPullRequest.GitHubException ex) {
+        } catch (Capabilities.Refused ex) {
+            // Absent from this distribution or mission: refused before any side effect, with its own exit code.
+            System.err.println("Refusé : " + ex.getMessage());
+            System.exit(4);
+        } catch (IllegalArgumentException | IllegalStateException | PullRequestConnector.ConnectorException ex) {
             System.err.println("Erreur : " + ex.getMessage());
             System.exit(1);
         }
@@ -241,16 +245,25 @@ public final class Main {
                        → build/reports/cyclonedx/bom.json (application.cdx.json avec Spring Boot)
             Ou passez simplement le dossier du projet : --scan . (le SBOM le plus récent est retrouvé)""";
 
-    static void run(String[] args) throws Exception {
+    static void run(String[] raw) throws Exception {
         // JSON and messages are always UTF-8, whatever the terminal or CI locale (no "vuln?rabilit?s").
         System.setOut(ConsoleText.stream(new java.io.FileOutputStream(java.io.FileDescriptor.out), outputCharset()));
         System.setErr(ConsoleText.stream(new java.io.FileOutputStream(java.io.FileDescriptor.err), outputCharset()));
-        if (args.length > 0 && "--version".equals(args[0])) {
+        if (raw.length > 0 && "--version".equals(raw[0])) {
             System.out.println("LegacyGuard " + AppInfo.version());
+            return;
+        }
+        // Distribution and mission (--profile, LEGACYGUARD_PROFILE): decided once, before anything is read or run.
+        final String[] args = Capabilities.select(raw);
+        Capabilities capabilities = Capabilities.current();
+        if (args.length > 0 && "--capabilities".equals(args[0])) {
+            System.out.println(Json.stringify(capabilities.summary()));
             return;
         }
         if (args.length > 0 && "init".equals(args[0])) {
             InitArgs a = InitArgs.parse(args);
+            capabilities.require(a.offline() ? Capabilities.Operation.INIT : Capabilities.Operation.INIT_ONLINE);
+            if (a.open()) capabilities.require(Capabilities.Operation.SERVE);
             var outcome = ProjectInit.run(a.dir(), a.mode(), !a.offline(), a.force(), a.open(), System.out::println);
             int code = outcome.code();
             // --open: the report this run saved (complete, or incomplete with exit code 3) is the one opened, never another.
@@ -270,6 +283,13 @@ public final class Main {
         }
         ScanEngine engine = new ScanEngine();
         if (args.length > 0 && "--scan".equals(args[0])) {
+            // Every operation this command line combines, refused before the SBOM is read, the network used or a file written.
+            List<String> requested = java.util.Arrays.asList(args);
+            List<Capabilities.Operation> ops = new java.util.ArrayList<>();
+            ops.add(requested.contains("--online") ? Capabilities.Operation.SBOM_ANALYSE_ONLINE : Capabilities.Operation.SBOM_INVENTORY);
+            if (requested.contains("--github-pr")) ops.add(Capabilities.Operation.GITHUB_PR);
+            if (requested.contains("--patch-pom")) ops.add(Capabilities.Operation.PATCH_POM);
+            capabilities.require(ops.toArray(Capabilities.Operation[]::new));
             if (args.length < 2) throw new IllegalArgumentException("Missing CycloneDX SBOM file path");
             Path sbom = Path.of(args[1]);
             if (Files.isDirectory(sbom)) {
@@ -291,10 +311,10 @@ public final class Main {
                 int branchAt = list.indexOf("--branch"), modeAt = list.indexOf("--mode");
                 Map<String,Object> result;
                 try {
-                    result = new GitHubPullRequest().open(scan, new GitHubPullRequest.Request(args[prAt + 1],
+                    result = Capabilities.current().pullRequestConnector().open(scan, args[prAt + 1],
                             branchAt >= 0 && branchAt + 1 < args.length ? args[branchAt + 1] : "",
-                            modeAt >= 0 && modeAt + 1 < args.length ? args[modeAt + 1] : "compatible", token, !list.contains("--ready")));
-                } catch (GitHubPullRequest.GitHubException ex) {
+                            modeAt >= 0 && modeAt + 1 < args.length ? args[modeAt + 1] : "compatible", token, !list.contains("--ready"));
+                } catch (PullRequestConnector.ConnectorException ex) {
                     System.err.println("Pull request non créée : " + ex.getMessage());
                     System.exit(2);
                     return;
@@ -335,6 +355,7 @@ public final class Main {
         if (args.length > 0 && "--server".equals(args[0]) && args.length < 2)
             throw new IllegalArgumentException("--server attend un port, par exemple : " + Launch.command("--server", "0"));
         int port = args.length >= 2 && "--server".equals(args[0]) ? Launch.parsePort(args[1]) : 8080;
+        capabilities.require(Capabilities.Operation.SERVE);
         Path dir = AppInfo.dataDir();
         ApiServer server = Launch.startServer(port, dir);
         Runtime.getRuntime().addShutdownHook(new Thread(server::close));
@@ -416,6 +437,11 @@ public final class Main {
                 "    ou Gradle et écrit DOSSIER/legacyguard.patch, à appliquer avec : git apply legacyguard.patch",
                 "  --github-pr propriétaire/dépôt [--branch BASE] [--mode compatible|extended] [--ready] : ouvre une pull request",
                 "    (jeton dans LEGACYGUARD_GITHUB_TOKEN ; brouillon sauf --ready).",
-                "  --version");
+                "  --version",
+                "",
+                "Profils (distribution et mission) :",
+                "  --capabilities : distribution, profil de la mission, capacités et modules disponibles (JSON).",
+                "  --profile standard|consultation|java-patch (ou LEGACYGUARD_PROFILE) : restreint cette exécution ; ne peut jamais élargir",
+                "    la distribution. Une opération absente est refusée avant toute action, code de sortie 4.");
     }
 }

@@ -1,3 +1,10 @@
+## 3.0 · lot 1 — profils de distribution (sur branche, non publié)
+
+- Droit effectif = distribution (descripteur du JAR, classes présentes) ∩ mission (`--profile`, `LEGACYGUARD_PROFILE`) ∩ rôle ; décidé avant tout effet de bord, en CLI et sur l'API ; l'interface affiche les décisions du serveur.
+- Profils `standard` (inchangé, sans option), `consultation` et `java-patch` ; `--capabilities` ; code de sortie 4 pour une opération absente de la distribution ou de la mission.
+- Connecteur GitHub découplé (`PullRequestConnector`) et physiquement exclu des distributions restreintes (`package.sh --profile`) ; build, analyse en ligne et patch restent une restriction logique en consultation (lot 1B proposé).
+- Tests : `CapabilitiesTests` (36 cas), 3 tests web, `tests/profile-smoke.sh` sur les JAR empaquetés. Détails : `docs/MODULARITE_LOT1.md`.
+
 ## Correctifs avant pilote client (sur branche, à valider)
 
 - Le seuil d'enrichissement OSV passe de 60 à 400 avis distincts, avec quatre requêtes parallèles au maximum et un budget temporel de 45 secondes. Aucun faux contrôle complet en cas de dépassement.

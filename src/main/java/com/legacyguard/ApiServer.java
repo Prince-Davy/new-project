@@ -26,14 +26,27 @@ public final class ApiServer implements AutoCloseable {
     private final MavenEvidenceStore mavenEvidenceStore;
     private final ScanEngine engine;
     private final CandidateVerifier candidateVerifier;
-    private volatile GitHubPullRequest github = new GitHubPullRequest();
+    /** Loaded on first use, only when its module is installed and allowed: absent from restricted JARs. */
+    private volatile PullRequestConnector github;
     private final LocalAccess localAccess = new LocalAccess();
     private final Path root;
+    private final Capabilities capabilities;
+
+    /** The patch generators, behind seams so that tests can count their calls. */
+    interface ProjectPatch { Map<String,Object> patch(List<ProjectPatcher.PomFile> files, Scan scan, String mode, ProjectPatcher.Omitted omitted); }
+    interface PomPatch { Map<String,Object> patch(String pom, Scan scan, String mode); }
+    private volatile ProjectPatch projectPatch = ProjectPatcher::patch;
+    private volatile PomPatch pomPatch = PomPatcher::patch;
 
     public ApiServer(int port, Path root, Path data, ScanEngine engine) throws IOException {
         this(port, root, data, engine, new CandidateVerifier());
     }
     public ApiServer(int port, Path root, Path data, ScanEngine engine, CandidateVerifier candidateVerifier) throws IOException {
+        this(port, root, data, engine, candidateVerifier, Capabilities.current());
+    }
+    /** capabilities: this distribution and mission; every route is decided against them before any side effect. */
+    public ApiServer(int port, Path root, Path data, ScanEngine engine, CandidateVerifier candidateVerifier, Capabilities capabilities) throws IOException {
+        this.capabilities = capabilities;
         this.candidateVerifier = candidateVerifier;
         this.root = root.toAbsolutePath().normalize();
         this.engine = engine;
@@ -47,7 +60,8 @@ public final class ApiServer implements AutoCloseable {
     /** The listening address: always 127.0.0.1 (tests check it, nothing else may be bound). */
     InetSocketAddress address() { return server.getAddress(); }
     /** Tests point the GitHub client at a local fake API. */
-    void githubForTests(GitHubPullRequest client) { this.github = client; }
+    void githubForTests(PullRequestConnector client) { this.github = client; }
+    void patchersForTests(ProjectPatch project, PomPatch pom) { this.projectPatch = project; this.pomPatch = pom; }
     public void printAccessCodes() { System.out.println(localAccess.consoleHelp()); }
     String accessCodes() { return localAccess.consoleHelp(); }
     /** init --open: the report produced by that run, shown first after sign-in (never in the address). */
@@ -62,7 +76,41 @@ public final class ApiServer implements AutoCloseable {
         body.put("idleTimeoutMinutes", 30);
         body.put("absoluteTimeoutHours", 8);
         if (focusScan != null) body.put("launchScan", focusScan);
+        // What this session may do here (distribution ∩ mission ∩ role), decided by the server: the interface only shows it.
+        body.put("distribution", capabilities.distribution().id());
+        body.put("mission", capabilities.mission().id());
+        body.put("operations", capabilities.operations(signed.role()));
         return body;
+    }
+
+    /**
+     * The operation an API route performs, or null for a route outside the decision table (read with the Lecteur role
+     * when it is a GET, else Administrateur, as before). Its role is the one each route required in 2.3.2.
+     */
+    static Capabilities.Operation operation(String method, String path, URI uri) {
+        if (path.equals("/api/v1/evidence-review")) return method.equals("POST") ? Capabilities.Operation.EVIDENCE_REVIEW : null;
+        if (path.equals("/api/v1/capabilities")) return method.equals("GET") ? Capabilities.Operation.REPORT_READ : null;
+        if (path.equals("/api/v1/scans")) {
+            if (method.equals("GET")) return Capabilities.Operation.REPORT_READ;
+            if (method.equals("POST")) return "true".equalsIgnoreCase(queryValue(uri, "online"))
+                    ? Capabilities.Operation.SBOM_IMPORT_ONLINE : Capabilities.Operation.SBOM_IMPORT;
+            return null;
+        }
+        if (!path.startsWith("/api/v1/scans/")) return null;
+        String[] parts = path.split("/");
+        if (parts.length == 5)
+            return method.equals("GET") ? Capabilities.Operation.REPORT_READ : method.equals("DELETE") ? Capabilities.Operation.REPORT_DELETE : null;
+        if (parts.length != 6) return null;
+        return switch (method + " " + parts[5]) {
+            case "GET report", "GET vulnerabilities.csv", "GET osv-gaps.csv", "GET dependencies.csv", "GET remediations.csv" -> Capabilities.Operation.REPORT_EXPORT;
+            case "GET dependencies", "GET maven-evidence", "GET remediations", "GET compare" -> Capabilities.Operation.REPORT_READ;
+            case "POST maven-evidence" -> Capabilities.Operation.MAVEN_EVIDENCE_IMPORT;
+            case "POST verify-candidate" -> Capabilities.Operation.TARGET_VERIFY;
+            case "POST pom-patch" -> Capabilities.Operation.PATCH_POM;
+            case "POST project-patch" -> Capabilities.Operation.PATCH_PROJECT;
+            case "POST github-pr" -> Capabilities.Operation.GITHUB_PR;
+            default -> null;
+        };
     }
     String localCodeForTests(LocalAccess.Role role) { return localAccess.testCode(role); }
     public void start() { server.start(); }
@@ -106,11 +154,24 @@ public final class ApiServer implements AutoCloseable {
             if (path.startsWith("/api/v1/")) {
                 LocalAccess.Session signed=localAccess.current(exchange);
                 if (signed==null) { error(exchange,401,"Authentication required"); return; }
-                LocalAccess.Role required="GET".equals(method) ? LocalAccess.Role.VIEWER
-                        : (path.equals("/api/v1/evidence-review") || path.endsWith("/verify-candidate") || path.endsWith("/pom-patch")
-                                || path.endsWith("/project-patch") || path.endsWith("/github-pr"))
-                            ? LocalAccess.Role.REVIEWER : LocalAccess.Role.ADMIN;
-                if (!signed.role().allows(required)) { error(exchange,403,"Insufficient local role"); return; }
+                // One decision before any side effect: distribution and mission first (no role brings back a missing
+                // function), then the role. A refusal for this distribution is told apart from a role refusal.
+                Capabilities.Operation op = operation(method, path, exchange.getRequestURI());
+                if (op != null) {
+                    var decision = capabilities.decide(op, signed.role());
+                    if (decision.reason() == Capabilities.Reason.UNAVAILABLE) {
+                        Map<String,Object> refusal = new java.util.LinkedHashMap<>();
+                        refusal.put("error", decision.message());
+                        refusal.put("reason", "UNAVAILABLE");
+                        refusal.put("operation", op.name());
+                        refusal.put("distribution", capabilities.distribution().id());
+                        refusal.put("mission", capabilities.mission().id());
+                        json(exchange, 403, refusal); return;
+                    }
+                    if (!decision.allowed()) { error(exchange,403,"Insufficient local role"); return; }
+                } else if (!signed.role().allows("GET".equals(method) ? LocalAccess.Role.VIEWER : LocalAccess.Role.ADMIN)) {
+                    error(exchange,403,"Insufficient local role"); return;
+                }
                 if (!"GET".equals(method) && (!LocalAccess.sameOrigin(exchange,port()) || !LocalAccess.csrf(exchange,signed))) {
                     error(exchange,403,"Invalid session CSRF proof"); return;
                 }
@@ -132,6 +193,11 @@ public final class ApiServer implements AutoCloseable {
                 try (InputStream input = exchange.getRequestBody()) { evidenceBytes = input.readNBytes(MAX_SBOM_BYTES + 1); }
                 if (evidenceBytes.length > MAX_SBOM_BYTES) { error(exchange, 413, "Evidence ZIP exceeds 2 MiB limit"); return; }
                 json(exchange, 200, EvidenceBundleReview.review(evidenceBytes, expectedDigest)); return;
+            }
+            if (path.equals("/api/v1/capabilities") && method.equals("GET")) {
+                Map<String,Object> body = new java.util.LinkedHashMap<>(capabilities.summary());
+                body.put("operations", capabilities.operations(localAccess.current(exchange).role()));
+                json(exchange, 200, body); return;
             }
             if (path.equals("/api/v1/scans")) {
                 if (method.equals("GET")) {
@@ -241,7 +307,7 @@ public final class ApiServer implements AutoCloseable {
                     String query = String.valueOf(exchange.getRequestURI().getRawQuery());
                     String mode = query.contains("mode=extended") ? "extended" : "compatible";
                     try {
-                        json(exchange, 200, PomPatcher.patch(new String(bytes, StandardCharsets.UTF_8), found.get(), mode));
+                        json(exchange, 200, pomPatch.patch(new String(bytes, StandardCharsets.UTF_8), found.get(), mode));
                     } catch (IllegalArgumentException | IllegalStateException ex) {
                         error(exchange, 400, ex.getMessage());
                     }
@@ -271,7 +337,7 @@ public final class ApiServer implements AutoCloseable {
                         }
                         var omitted = Json.objectOrEmpty(body.get("omitted"));
                         var notSent = new ProjectPatcher.Omitted(count(omitted.get("application")), count(omitted.get("sql")));
-                        json(exchange, 200, ProjectPatcher.patch(files, found.get(), mode, notSent));
+                        json(exchange, 200, projectPatch.patch(files, found.get(), mode, notSent));
                     } catch (IllegalArgumentException | IllegalStateException | ClassCastException ex) {
                         error(exchange, 400, ex.getMessage() == null ? "Requête invalide" : ex.getMessage());
                     }
@@ -288,10 +354,13 @@ public final class ApiServer implements AutoCloseable {
                     if (bytes.length > 8 * 1024) { error(exchange, 413, "Request exceeds the size limit"); return; }
                     try {
                         var body = Json.object(Json.parse(new String(bytes, StandardCharsets.UTF_8)));
-                        var request = new GitHubPullRequest.Request(Json.string(body.get("repository")), Json.string(body.get("baseBranch")),
-                                Json.string(body.get("mode")), Json.string(body.get("token")), !Boolean.FALSE.equals(body.get("draft")));
-                        json(exchange, 200, github.open(found.get(), request));
-                    } catch (GitHubPullRequest.GitHubException ex) {
+                        PullRequestConnector connector = github;
+                        if (connector == null) github = connector = capabilities.pullRequestConnector();
+                        json(exchange, 200, connector.open(found.get(), Json.string(body.get("repository")), Json.string(body.get("baseBranch")),
+                                Json.string(body.get("mode")), Json.string(body.get("token")), !Boolean.FALSE.equals(body.get("draft"))));
+                    } catch (Capabilities.Refused ex) {
+                        error(exchange, 403, ex.getMessage());
+                    } catch (PullRequestConnector.ConnectorException ex) {
                         error(exchange, ex.status, ex.getMessage());
                     } catch (IllegalArgumentException | ClassCastException ex) {
                         error(exchange, 400, "Requête invalide");
