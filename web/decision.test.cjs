@@ -481,3 +481,38 @@ test('PR 45 counter-audit: project upload — builds all sent or refused, resour
   for (let i = 0; i < 301; i++) tooMany.push(entry(`m${i}/pom.xml`, 10));
   assert.match((await run(ctx, 'projectPayload(e, read)', {e: tooMany, read})).error, /300 maximum/);
 });
+
+test('lot 1: report detail — patch, GitHub, verification and deletion follow the server operations', () => {
+  const ctx = load();
+  const disabled = {};
+  const button = name => ({set disabled(v) { disabled[name] = v; }, get disabled() { return disabled[name]; }, title: '', hidden: false});
+  const nodes = {del: button('del'), patch: button('patch'), pr: button('pr'), verify: button('verify'), github: {hidden: false}};
+  const detail = {querySelector: sel => sel === '#delete-scan' ? nodes.del : sel === '.github-pr' ? nodes.github : null,
+    querySelectorAll: sel => sel === '.verify-candidate' ? [nodes.verify] : sel === '.pom-patch-run' ? [nodes.patch] : sel === '.gh-pr-run' ? [nodes.pr] : []};
+  const ops = {REPORT_DELETE: {allowed: false, reason: 'UNAVAILABLE', message: 'Fonction non disponible dans la distribution « java-patch » : suppression.'},
+    PATCH_PROJECT: {allowed: true, reason: 'ALLOWED'}, TARGET_VERIFY: {allowed: true, reason: 'ALLOWED'},
+    GITHUB_PR: {allowed: false, reason: 'UNAVAILABLE', message: 'Fonction non disponible dans la distribution « java-patch » : ouverture de pull request GitHub.'}};
+  const auth = {allows: o => !!ops[o]?.allowed, why: o => ops[o]?.message || '', reason: o => ops[o]?.reason || 'UNAVAILABLE'};
+  run(ctx, 'applyOperations(detail, auth)', {detail, auth});
+  assert.equal(nodes.del.disabled, true);
+  assert.match(nodes.del.title, /« java-patch »/);
+  assert.equal(nodes.patch.disabled, false);
+  assert.equal(nodes.verify.disabled, false);
+  assert.equal(nodes.pr.disabled, true);
+  assert.equal(nodes.github.hidden, true, 'a function absent from the distribution is hidden, not merely disabled');
+  // A role refusal keeps the section visible, button disabled with the role message.
+  ops.GITHUB_PR = {allowed: false, reason: 'ROLE', message: 'Opération réservée au validateur'};
+  nodes.github.hidden = false;
+  run(ctx, 'applyOperations(detail, auth)', {detail, auth});
+  assert.equal(nodes.github.hidden, false);
+  assert.equal(nodes.pr.title, 'Opération réservée au validateur');
+});
+
+test('PR 46 counter-audit: no instruction to import the project where patch generation is not available', () => {
+  const ctx = load();
+  const html = run(ctx, 'decisionHtml(s, null, "compatible", {patchImport: false})', {s: report()});
+  assert.doesNotMatch(html, /Importez le dossier du projet|connus après import du projet|importer le dossier/);
+  assert.match(html, /génération de patch n’est pas disponible/);
+  // Where it is available (or refused only by the role), the 2.3.2 wording stays.
+  assert.match(run(ctx, 'decisionHtml(s, null, "compatible")', {s: report()}), /Importez le dossier du projet pour obtenir le patch réel/);
+});

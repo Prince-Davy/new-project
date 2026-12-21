@@ -534,6 +534,8 @@ final class ProjectInit {
 
     private static int flow(Path dir, String mode, boolean online, boolean force, boolean open, Consumer<String> out,
                             java.util.function.BiFunction<String,Boolean,ScanModel.Scan> analyse, String[] saved) throws Exception {
+        // Build, report, patch (and the network when online): refused first when this distribution or mission lacks them.
+        Capabilities.current().require(online ? Capabilities.Operation.INIT_ONLINE : Capabilities.Operation.INIT);
         Path project = dir.toAbsolutePath().normalize();
         if (!Files.isDirectory(project)) throw new java.nio.file.NoSuchFileException(dir.toString());
         boolean windows = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).startsWith("windows");

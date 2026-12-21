@@ -35,7 +35,8 @@ final class Launch {
     }
 
     /** The command that launches this very copy of LegacyGuard with the given arguments, ready to paste. */
-    static String command(String... args) { return command(codeLocation().orElse(null), windows(), args); }
+    /** A command of this JAR to run next (relaunch, report, new analysis), keeping this run's mission (--profile). */
+    static String command(String... args) { return command(codeLocation().orElse(null), windows(), Capabilities.relaunchArguments(args)); }
 
     static String command(Path location, boolean windows, String... args) {
         StringBuilder b = new StringBuilder("java ");

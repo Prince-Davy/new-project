@@ -27,11 +27,10 @@ import java.util.regex.Pattern;
  * The token is used for this request only: never stored, logged or returned. Only the configured GitHub API host
  * (api.github.com, or LEGACYGUARD_GITHUB_API for GitHub Enterprise) ever receives it.
  */
-public final class GitHubPullRequest {
+public final class GitHubPullRequest implements PullRequestConnector {
     /** A refusal that can be shown to the user as is (never contains the token). */
-    public static final class GitHubException extends RuntimeException {
-        public final int status;
-        GitHubException(int status, String message) { super(message); this.status = status; }
+    public static final class GitHubException extends PullRequestConnector.ConnectorException {
+        GitHubException(int status, String message) { super(status, message); }
     }
 
     public record Request(String repository, String baseBranch, String mode, String token, boolean draft) {}
@@ -59,6 +58,11 @@ public final class GitHubPullRequest {
             throw new IllegalArgumentException("L'API GitHub doit être en https");
         this.api = api.toString().endsWith("/") ? api : URI.create(api + "/");
         this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).followRedirects(HttpClient.Redirect.NEVER).build();
+    }
+
+    /** {@link PullRequestConnector}: the same request, given field by field (the core does not know {@link Request}). */
+    @Override public Map<String,Object> open(Scan scan, String repository, String baseBranch, String mode, String token, boolean draft) {
+        return open(scan, new Request(repository, baseBranch, mode, token, draft));
     }
 
     public Map<String,Object> open(Scan scan, Request request) {

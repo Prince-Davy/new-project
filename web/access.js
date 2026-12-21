@@ -4,6 +4,12 @@
   let session = null;
   const rank = {VIEWER:0,REVIEWER:1,ADMIN:2};
   const can = (required) => !!session && rank[session.role] >= rank[required];
+  // 3.0 lot 1: what this session may do (distribution ∩ mission ∩ role) is decided by the server and only displayed here.
+  const operation = (name) => (session && session.operations && session.operations[name]) || null;
+  const allows = (name) => !!operation(name)?.allowed;
+  const why = (name) => operation(name)?.message || (operation(name) ? '' : 'Opération non proposée par ce serveur');
+  const reason = (name) => operation(name)?.reason || 'UNAVAILABLE';
+  const gate = (element, name) => { if(element){element.disabled=!allows(name);element.title=allows(name)?'':why(name);} };
   function withAuth(options={}) {
     const headers = {...(options.headers || {})};
     const method = String(options.method || 'GET').toUpperCase();
@@ -13,15 +19,15 @@
   function applyRoleUI() {
     const role = session?.role || 'VIEWER';
     const label = document.getElementById('access-role-label');
-    if(label) label.textContent = ({VIEWER:'Lecteur',REVIEWER:'Validateur',ADMIN:'Administrateur'})[role] || 'Non identifié';
-    for(const id of ['top-new','hero-new','nav-new','hero-demo','how-demo']) {
-      const element=document.getElementById(id);
-      if(element){element.disabled=!can('ADMIN');element.title=can('ADMIN')?'':'Opération réservée à l’administrateur';}
-    }
-    const button=document.querySelector('.evidence-import-button');
-    if(button){button.disabled=!can('REVIEWER');button.title=can('REVIEWER')?'':'Opération réservée au validateur';}
+    // Next to the role, the distribution and mission sent by the server, when they differ from the standard one.
+    const dist = session?.distribution, mission = session?.mission;
+    const scope = dist && dist !== 'standard' ? ` · distribution ${dist}` : '';
+    const narrowed = mission && mission !== dist ? ` · mission ${mission}` : '';
+    if(label) label.textContent = (({VIEWER:'Lecteur',REVIEWER:'Validateur',ADMIN:'Administrateur'})[role] || 'Non identifié') + scope + narrowed;
+    for(const id of ['top-new','hero-new','nav-new','hero-demo','how-demo']) gate(document.getElementById(id),'SBOM_IMPORT');
+    gate(document.querySelector('.evidence-import-button'),'EVIDENCE_REVIEW');
     const status=document.querySelector('.evidence-status');
-    if(status && can('REVIEWER') && status.textContent.includes('Validation réservée'))status.textContent='';
+    if(status && allows('EVIDENCE_REVIEW') && status.textContent.includes('Validation réservée'))status.textContent='';
   }
   function loginOverlay() {
     return new Promise(resolve => {
@@ -60,5 +66,6 @@
     session=null;
     window.location.reload();
   }
-  window.LegacyGuardAuth={start,withAuth,can,applyRoleUI,logout,expired,getRole:()=>session?.role||null,getLaunchScan:()=>session?.launchScan||null};
+  window.LegacyGuardAuth={start,withAuth,can,allows,why,reason,applyRoleUI,logout,expired,getRole:()=>session?.role||null,getLaunchScan:()=>session?.launchScan||null,
+    distribution:()=>session?.distribution||null};
 })();

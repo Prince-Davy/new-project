@@ -166,7 +166,7 @@ function decisionState(s, patch = null) {
   return patch?.estimateAdjusted === true ? 'adjusted' : 'fix';
 }
 
-function decisionActionRow(a, index) {
+function decisionActionRow(a, index, patchImport = true) {
   const facts = [a.kevCves.join(', '), a.severity != null ? 'CVSS ' + String(a.severity).replace('.', ',') : '',
     a.epss != null ? 'EPSS ' + decisionPercent(a.epss, 1) : '', a.fixed != null ? a.fixed + ' avis corrigé' + (a.fixed > 1 ? 's' : '') : '',
     a.open ? a.open + ' avis non corrigé' + (a.open > 1 ? 's' : '') + ' par le patch' : ''].filter(Boolean);
@@ -175,7 +175,8 @@ function decisionActionRow(a, index) {
     ? '<b>Non placé</b><small>absent du patch produit : à faire à la main</small>'
     : files.length
     ? `<b>${files.length} fichier${files.length > 1 ? 's' : ''}</b>${files.map(([p]) => `<code>${decisionEsc(p)}</code>`).join('')}`
-    : '<b>Fichiers</b><small>connus après import du projet</small>';
+    : patchImport ? '<b>Fichiers</b><small>connus après import du projet</small>'
+    : '<b>Fichiers</b><small>voir les blocs à copier</small>';
   const explain = files.length ? files.map(([p, where]) => `<div><code>${decisionEsc(p)}</code><span>${decisionEsc([...where].join(' · '))}</span></div>`).join('')
     : `<div><span>${decisionEsc(a.detail)}</span></div>`;
   return `<details class="action" data-action="${decisionEsc(a.id)}"><summary><span class="rank">${index + 1}</span><span class="group"><b>${decisionEsc(a.title)}</b>${a.kev === 1 ? '<span class="kev">Exploitation observée · KEV</span>' : ''}<small>${decisionEsc(facts.join(' · ') || a.detail)}</small></span><span class="versions">${decisionEsc(a.from)} <span>→</span> <b>${decisionEsc(a.to)}</b><small>${decisionEsc(a.kind)}</small></span><span class="files">${filesCell}</span></summary>
@@ -202,7 +203,10 @@ function decisionPatchState(patch) {
         `<li><b>${decisionEsc(n.title)}</b> — ${decisionEsc(n.detail)} ${where(n)}</li>`).join('')}</ul></div>` : '');
 }
 
-function decisionHtml(s, patch = null, mode = 'compatible') {
+// options.patchImport: false when the server says patch generation is not available here (distribution or mission):
+// no instruction to import the project is then given, the copy blocks of the report are pointed to instead.
+function decisionHtml(s, patch = null, mode = 'compatible', options = {}) {
+  const patchImport = options.patchImport !== false;
   const state = decisionState(s, patch);
   const total = decisionInt(s?.componentCount);
   const c = s?.osvCoverage;
@@ -260,14 +264,16 @@ function decisionHtml(s, patch = null, mode = 'compatible') {
     notes.push(`Estimation théorique du bloc ${modeName} : ${theoretical} avis restants ; patch réellement produit : ${after}.`);
   else if (current)
     notes.push('Les corrections prévues figurent toutes dans les fichiers du patch. Le résultat reste à mesurer après compilation et nouvelle analyse.');
-  else
+  else if (patchImport)
     notes.push('Estimation théorique du bloc de correction. Importez le dossier du projet pour obtenir le patch réel, ses fichiers et une estimation ajustée si besoin.');
+  else
+    notes.push('Estimation théorique du bloc de correction. La génération de patch n’est pas disponible dans cette distribution : les versions cibles et les blocs à copier sont dans la partie avancée du rapport.');
   const theoryBars = (compatible ? bar('Estimation théorique · compatible', decisionInt(compatible.predictedAdvisoriesAfter), 'compatible') : '')
     + (extended ? bar('Estimation théorique · étendu', decisionInt(extended.predictedAdvisoriesAfter), 'extended') : '');
   const bars = bar('Avant correction', all, 'before') + (current ? bar(`Patch produit · ${modeName}`, after, 'produced') : '') + theoryBars;
   const eyebrow = current ? `Patch produit · mode ${modeName}${adjusted ? ' · estimation ajustée' : ''}` : `Estimation théorique · patch ${modeName}`;
-  const top = actions.slice(0, DECISION_TOP).map(decisionActionRow).join('');
-  const rest = actions.slice(DECISION_TOP).map((a, i) => decisionActionRow(a, i + DECISION_TOP)).join('');
+  const top = actions.slice(0, DECISION_TOP).map((a, i) => decisionActionRow(a, i, patchImport)).join('');
+  const rest = actions.slice(DECISION_TOP).map((a, i) => decisionActionRow(a, i + DECISION_TOP, patchImport)).join('');
   const first = actions[0];
   return `<div class="decision-view" data-state="${state}"><span class="badge amber">${adjusted ? 'Estimation ajustée' : 'Correctifs à examiner'}</span>
     <section class="decision-hero"><div><div class="eyebrow">${decisionEsc(eyebrow)}</div><h2>${after} avis restants <span>sur ${all}</span></h2>

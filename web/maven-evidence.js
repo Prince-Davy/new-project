@@ -210,8 +210,11 @@
     }
     const action=section.querySelector('.maven-import-button');
     const status=section.querySelector('.maven-import-status');
-    if (window.LegacyGuardAuth && !window.LegacyGuardAuth.can('ADMIN')) {
-      action.disabled=true;status.textContent='Import réservé au rôle administrateur.';
+    // 3.0 lot 1: the server decides (distribution ∩ mission ∩ role); a role refusal keeps its message.
+    const auth=window.LegacyGuardAuth;
+    if (auth && auth.allows ? !auth.allows('MAVEN_EVIDENCE_IMPORT') : auth && !auth.can('ADMIN')) {
+      action.disabled=true;
+      status.textContent=auth.allows && auth.reason('MAVEN_EVIDENCE_IMPORT')==='UNAVAILABLE' ? auth.why('MAVEN_EVIDENCE_IMPORT') : 'Import réservé au rôle administrateur.';
     }
     action.addEventListener('click',async()=>{
       const tree=section.querySelector('.maven-tree-file')?.files?.[0];
