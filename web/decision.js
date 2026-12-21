@@ -205,6 +205,7 @@ function decisionPatchState(patch) {
 
 // options.patchImport: false when the server says patch generation is not available here (distribution or mission):
 // no instruction to import the project is then given, the copy blocks of the report are pointed to instead.
+// options.patchUnavailable: the server's reason for that (ticket 48), which tells a mission apart from a distribution.
 function decisionHtml(s, patch = null, mode = 'compatible', options = {}) {
   const patchImport = options.patchImport !== false;
   const state = decisionState(s, patch);
@@ -266,6 +267,8 @@ function decisionHtml(s, patch = null, mode = 'compatible', options = {}) {
     notes.push('Les corrections prévues figurent toutes dans les fichiers du patch. Le résultat reste à mesurer après compilation et nouvelle analyse.');
   else if (patchImport)
     notes.push('Estimation théorique du bloc de correction. Importez le dossier du projet pour obtenir le patch réel, ses fichiers et une estimation ajustée si besoin.');
+  else if (options.patchUnavailable)
+    notes.push(`Estimation théorique du bloc de correction. ${String(options.patchUnavailable).replace(/[.\s]+$/, '')}. Les versions cibles et les blocs à copier sont dans la partie avancée du rapport.`);
   else
     notes.push('Estimation théorique du bloc de correction. La génération de patch n’est pas disponible dans cette distribution : les versions cibles et les blocs à copier sont dans la partie avancée du rapport.');
   const theoryBars = (compatible ? bar('Estimation théorique · compatible', decisionInt(compatible.predictedAdvisoriesAfter), 'compatible') : '')

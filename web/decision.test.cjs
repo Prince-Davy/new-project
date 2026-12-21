@@ -516,3 +516,41 @@ test('PR 46 counter-audit: no instruction to import the project where patch gene
   // Where it is available (or refused only by the role), the 2.3.2 wording stays.
   assert.match(run(ctx, 'decisionHtml(s, null, "compatible")', {s: report()}), /Importez le dossier du projet pour obtenir le patch réel/);
 });
+
+// ---- 3.0 lot 1B : tickets n° 47 et n° 48 (contre-vérification de la PR n° 46), sur le rendu réel du rapport ----
+
+// The report detail as app.js renders it, with the session's operations as the server sends them (never recomputed here).
+function renderWith(ops, s) {
+  const ctx = load();
+  const nodes = new Map();
+  ctx.document = {getElementById: id => { if (!nodes.has(id)) nodes.set(id, {innerHTML: '', textContent: '', querySelector: () => null, querySelectorAll: () => [], addEventListener() {}}); return nodes.get(id); }, addEventListener() {}};
+  ctx.window = {LegacyGuardAuth: {allows: o => !!ops[o]?.allowed, why: o => ops[o]?.message || '', reason: o => ops[o]?.reason || 'UNAVAILABLE',
+    can: () => true, withAuth: o => o, expired() {}, getLaunchScan: () => null}};
+  ctx.s = s;
+  try { vm.runInContext('renderDetail(s)', ctx); } catch (e) { /* event wiring needs a DOM */ }
+  return nodes.get('detail-panel').innerHTML;
+}
+const allowed = {allowed: true, reason: 'ALLOWED'};
+const partialReport = () => report({status: 'PARTIAL', osvCoverage: {available: true, total: 40, queried: 30}});
+
+test('ticket 47: partial analysis — the import section offers a GitHub pull request only when GITHUB_PR is allowed', () => {
+  const javaPatch = renderWith({PATCH_PROJECT: allowed, GITHUB_PR: {allowed: false, reason: 'UNAVAILABLE',
+    message: 'Fonction non disponible dans la distribution « java-patch » : ouverture de pull request GitHub.'}}, partialReport());
+  const summary = html => (html.match(/<details class="partial-import"><summary>([^<]*)<\/summary>/) || [])[1];
+  assert.ok(summary(javaPatch), 'the partial-import section is rendered');
+  assert.doesNotMatch(summary(javaPatch), /GitHub|PR/, 'java-patch: no pull request offered');
+  const standard = renderWith({PATCH_PROJECT: allowed, GITHUB_PR: allowed}, partialReport());
+  assert.equal(summary(standard), 'Importer le projet ou ouvrir une PR GitHub malgré l’analyse incomplète', 'standard: 2.3.2 wording unchanged');
+});
+
+test('ticket 48: patch unavailable — the decision note says why, mission or distribution, in the server’s words', () => {
+  const byMission = renderWith({PATCH_PROJECT: {allowed: false, reason: 'UNAVAILABLE',
+    message: 'Fonction non activée pour la mission « consultation » (distribution « standard ») : génération de patch Maven ou Gradle.'}}, report());
+  const byDistribution = renderWith({PATCH_PROJECT: {allowed: false, reason: 'UNAVAILABLE',
+    message: 'Fonction non disponible dans la distribution « consultation » : génération de patch Maven ou Gradle.'}}, report());
+  assert.match(byMission, /non activée pour la mission « consultation » \(distribution « standard »\)/);
+  assert.doesNotMatch(byMission, /pas disponible dans cette distribution/, 'a mission restriction is not called a distribution restriction');
+  assert.match(byDistribution, /non disponible dans la distribution « consultation »/);
+  assert.notEqual(byMission.match(/Estimation théorique du bloc de correction\.[^<]*/)[0], byDistribution.match(/Estimation théorique du bloc de correction\.[^<]*/)[0]);
+  for (const html of [byMission, byDistribution]) assert.doesNotMatch(html, /Importez le dossier du projet/);
+});
