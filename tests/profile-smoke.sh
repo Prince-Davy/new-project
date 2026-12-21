@@ -37,7 +37,8 @@ diff -r "$WORK/x-standard/web" "$WORK/x-consultation/web" > /dev/null || fail "r
 # 2. Command line, from a folder with spaces, on each JAR.
 cd "$WORK/run"
 # JVM notices ("Picked up _JAVA_OPTIONS…", set by some environments) are not LegacyGuard output.
-run() { local jar="$1"; shift; set +e; RESULT="$(LEGACYGUARD_DATA_DIR="$WORK/data-cli" java -jar "$WORK/Mes outils/$jar.jar" "$@" 2>&1)"; CODE=$?; set -e
+# Bounded: a server started by mistake shows as exit 124 instead of blocking the test.
+run() { local jar="$1"; shift; set +e; RESULT="$(LEGACYGUARD_DATA_DIR="$WORK/data-cli" timeout 40 java -jar "$WORK/Mes outils/$jar.jar" "$@" 2>&1)"; CODE=$?; set -e
         RESULT="$(printf '%s\n' "$RESULT" | grep -v '^Picked up ' || true)"; }
 for p in standard consultation java-patch; do
   run "$p" --version; [[ $CODE == 0 && "$RESULT" == "LegacyGuard 0.0.0-smoke" ]] || fail "$p --version ($CODE) : $RESULT"
@@ -130,6 +131,90 @@ for profile in ["consultation", "java-patch", "standard"]:
 open(f"{work}/server-rows.md", "w").write("\n".join(rows) + "\n")
 PY
 
+# 4. Counter-audit of PR 46 (18f40d1), on the real JARs.
+# 4a. Argument order never changes the outcome; --version never starts a server; a profile selection is never ignored.
+cd "$WORK/run"
+for p in standard consultation java-patch; do
+  run "$p" --profile consultation --version; [[ $CODE == 0 && "$RESULT" == "LegacyGuard 0.0.0-smoke" ]] || fail "$p --profile consultation --version ($CODE) : ${RESULT:0:200}"
+  run "$p" --version --profile inconnu; [[ $CODE == 1 && "$RESULT" == *"Profil inconnu : inconnu"* ]] || fail "$p --version --profile inconnu ($CODE) : ${RESULT:0:200}"
+  run "$p" --capabilities --profile=consultation; [[ $CODE == 0 && "$RESULT" == *'"mission":"consultation"'* ]] || fail "$p --capabilities --profile=consultation ($CODE) : ${RESULT:0:200}"
+  run "$p" --profile= --capabilities; [[ $CODE == 1 ]] || fail "$p --profile= ($CODE)"
+  run "$p" --profile consultation --profile consultation --capabilities; [[ $CODE == 1 ]] || fail "$p --profile répété ($CODE)"
+  run "$p" --profiles consultation --capabilities; [[ $CODE == 1 ]] || fail "$p --profiles ($CODE)"
+done
+run consultation --version --profile=standard; [[ $CODE == 4 ]] || fail "consultation --version --profile=standard ($CODE)"
+
+# 4b. Relaunch commands keep the mission, checked by running them (busy port; init --offline then the report command).
+python3 - "$WORK" "$REPO" <<'PY' || fail "commandes de relance (voir ci-dessus)"
+import json, os, re, socket, subprocess, sys, urllib.request
+work, repo = sys.argv[1], sys.argv[2]
+jar = f"{work}/Mes outils/standard.jar"
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+def clean(text): return "\n".join(l for l in text.splitlines() if not l.startswith("Picked up "))
+def session_of(command, data):
+    """Runs a suggested command for real (a server on a free port) and returns its session as an administrator."""
+    proc = subprocess.Popen(["bash", "-c", "exec " + command], cwd=f"{work}/run", env=dict(os.environ, LEGACYGUARD_DATA_DIR=data),
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    try:
+        log = []
+        for _ in range(100):
+            line = proc.stdout.readline(); log.append(line)
+            m = re.search(r"démarré : http://127\.0\.0\.1:(\d+)", line)
+            if m: break
+        assert m, "".join(log)
+        code = re.search(r"ADMIN : (\S+)", "".join(log)).group(1)
+        base = f"http://127.0.0.1:{m.group(1)}"
+        req = urllib.request.Request(base + "/api/v1/session", data=json.dumps({"role": "ADMIN", "code": code}).encode(), method="POST",
+                                     headers={"Origin": base, "Content-Type": "application/json"})
+        with opener.open(req, timeout=20) as r: return json.loads(r.read())
+    finally:
+        proc.terminate(); proc.communicate(timeout=20)
+def suggestions(text): return [l.strip() for l in clean(text).splitlines() if l.strip().startswith("java ")]
+rows = []
+busy = socket.socket(); busy.bind(("127.0.0.1", 0)); busy.listen(1); port = busy.getsockname()[1]
+for how, args, env in [("--profile consultation", ["--profile", "consultation"], {}), ("LEGACYGUARD_PROFILE=consultation", [], {"LEGACYGUARD_PROFILE": "consultation"})]:
+    out = subprocess.run(["java", "-jar", jar, *args, "--server", str(port)], cwd=f"{work}/run", capture_output=True, text=True, timeout=60,
+                         env=dict(os.environ, LEGACYGUARD_DATA_DIR=f"{work}/relance", **env))
+    found = suggestions(out.stdout + out.stderr)
+    assert out.returncode == 1 and len(found) == 2 and all(" --profile consultation --server " in c for c in found), (how, out.returncode, found)
+    s = session_of(found[1], f"{work}/relance")
+    assert s["mission"] == "consultation" and s["operations"]["PATCH_PROJECT"]["reason"] == "UNAVAILABLE", s
+    rows.append(f"| standard + {how}, port occupé | `{re.sub(r'^.*?[.]jar\"?[ ]*', '', found[1])}` | consultation |")
+busy.close()
+# init --offline (Gradle, build double) with the java-patch mission: the report command keeps it.
+project = f"{work}/projet gradle"
+os.makedirs(project)
+open(f"{project}/settings.gradle", "w").write("rootProject.name = 'demo'\n")
+open(f"{project}/build.gradle", "w").write("plugins { id 'java' }\n")
+sbom = open(f"{repo}/samples/demo-sbom.json").read()
+open(f"{project}/gradlew", "w").write("#!/bin/sh\nmkdir -p build/reports/cyclonedx\ncat > build/reports/cyclonedx/bom.json <<'EOF'\n" + sbom + "\nEOF\n")
+os.chmod(f"{project}/gradlew", 0o755)
+out = subprocess.run(["java", "-jar", jar, "--profile", "java-patch", "init", "--offline"], cwd=project, capture_output=True, text=True, timeout=120,
+                     env=dict(os.environ, LEGACYGUARD_DATA_DIR=f"{work}/init"))
+text = clean(out.stdout + out.stderr)
+found = [c for c in re.findall(r"(java -jar \S+(?: \S+)*?) puis ouvrez", text)] or [c for c in suggestions(text) if "--server" in c]
+assert found and all("--profile java-patch" in c for c in re.findall(r"java -jar [^\n]*", text)), (out.returncode, text[-1500:])
+s = session_of(found[0], f"{work}/init")
+assert s["mission"] == "java-patch" and s["operations"]["GITHUB_PR"]["reason"] == "UNAVAILABLE", s
+rows.append(f"| standard + --profile java-patch, init --offline | `{re.sub(r'^.*?[.]jar\"?[ ]*', '', found[0])}` | java-patch |")
+open(f"{work}/relaunch-rows.md", "w").write("\n".join(rows) + "\n")
+PY
+
+# 4c. package.sh refuses ambiguous syntax before touching any output folder, and checks the profile it produced.
+cd "$REPO"
+mkdir -p build/dist build/dist-consultation build/dist-java-patch
+touch build/dist/.témoin build/dist-consultation/.témoin build/dist-java-patch/.témoin
+for bad in "qa --profile invalid --profile standard" "qa --profile consultation --profile consultation" "qa --profile=invalid" \
+           "qa --profile=" "qa --profile" "qa --bogus" "qa extra" "qa --profile consultation extra" "--profile" "qa -p consultation"; do
+  set +e; out="$(bash package.sh $bad 2>&1)"; code=$?; set -e
+  [[ $code != 0 ]] || fail "package.sh $bad accepté"
+  for d in build/dist build/dist-consultation build/dist-java-patch; do [[ -e "$d/.témoin" ]] || fail "package.sh $bad a modifié $d"; done
+done
+out="$(bash package.sh qa --profile=consultation 2>&1)" || fail "package.sh qa --profile=consultation : $out"
+[[ "$out" == *"build/dist-consultation/legacyguard-qa-consultation.jar"* && "$out" == *"Distribution vérifiée : consultation"* ]] || fail "package.sh --profile=consultation : $out"
+[[ -e build/dist/.témoin && -e build/dist-java-patch/.témoin ]] || fail "package.sh --profile=consultation a touché un autre profil"
+rm -f build/dist/.témoin build/dist-java-patch/.témoin build/dist-consultation/.témoin
+
 {
   echo "## Distributions empaquetées (profile-smoke.sh)"
   echo
@@ -142,5 +227,9 @@ PY
   echo "| Serveur (Administrateur, rapport 2.3.2 repris) | GET scans | rapport HTML | CSV | project-patch | github-pr | import SBOM |"
   echo "|---|---|---|---|---|---|---|"
   cat "$WORK/server-rows.md"
+  echo
+  echo "| Relance (exécutée réellement) | Commande proposée (après le JAR) | Mission de la session relancée |"
+  echo "|---|---|---|"
+  cat "$WORK/relaunch-rows.md"
 } > "$OUT"
 echo "PASS: distributions standard, consultation et java-patch (contenu, CLI, serveur, rapport repris, refus sans classe absente)"

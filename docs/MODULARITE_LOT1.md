@@ -1,6 +1,7 @@
 # LegacyGuard 3.0 · Lot 1 : prouver la modularité sur les fonctions Java existantes
 
-Statut : **branche `feat/modularite-profils`, PR ouverte pour contre-vérification, non fusionnée**. Aucun changement de
+Statut : **branche `feat/modularite-profils`, PR n° 46 ouverte pour contre-vérification, non fusionnée** (corrections du
+contre-audit de `18f40d1` : section 12). Aucun changement de
 version, aucun tag, aucune publication. Coût marginal : 0 € (outils locaux et CI GitHub Actions déjà utilisée).
 
 ## 1. Point de départ vérifié
@@ -77,6 +78,9 @@ refusée en consultation.
   une release (`build/dist/*`) ne peut donc pas embarquer une distribution restreinte.
 - Codes de sortie des opérations autorisées inchangés (0, 1, 2, 3). Nouveau code 4 : opération absente de la distribution
   ou de la mission.
+- Sélection du profil quel que soit l'ordre des arguments, `--profile NOM` ou `--profile=NOM`, jamais ignorée.
+- Commandes proposées (relance sur un port libre, rapport, nouvelle analyse) : elles reprennent `--profile MISSION` quand
+  la mission est plus étroite que la distribution ; sinon elles restent celles de la 2.3.2.
 
 ### Profils démontrés
 
@@ -131,7 +135,7 @@ autorisée ailleurs, avec le même rôle, la même requête et le même projet.
 | consultation, java-patch | JAR sans connecteur : serveur, PR, CLI | aucune `NoClassDefFoundError` | aucune, refus propre | profile-smoke |
 | tous | JAR empaquetés : espaces, port libre, rapport 2.3.2 repris, hors ligne | fonctionne | conforme | profile-smoke |
 
-Rejoué : suite Java complète (dont `CompatibilityAuditTests` 44 cas, `CapabilitiesTests` 36 cas), 96 tests web (93 + 3),
+Rejoué : suite Java complète (dont `CompatibilityAuditTests` 44 cas, `CapabilitiesTests` 44 cas), 98 tests web (93 + 5),
 35 tests Python, `jar-smoke.sh`, `profile-smoke.sh`. Aucun échec ; aucun échec préexistant découvert.
 
 ## 6. Comparaison des JAR (`jar tf`)
@@ -172,8 +176,8 @@ déclarées), au rapport et à l'interface. Les refuser est sûr (décision serv
 | Critère | Mesure | Résultat | Note |
 |---|---|---|---|
 | Exactitude | cas attendus observés (Java, web, JAR) | 36/36 + 3/3 + profile-smoke ; contre-vérification externe à venir | 9/10 |
-| Robustesse | refus avant effet, échec fermé (profil inconnu, descripteur invalide, classe absente), pas de régression | toutes les suites vertes ; Windows non exécuté | 8/10 |
-| Lisibilité | messages de refus en français, motif distinct du rôle, `--capabilities` | non mesuré auprès d'utilisateurs | non mesuré |
+| Robustesse | refus avant effet, échec fermé (profil inconnu, descripteur invalide, classe absente), ordre des arguments, empaquetage strict | 6,5/10 au contre-audit de `18f40d1` (3 défauts) ; corrigés et testés sur les vrais JAR ; Windows non exécuté | 8/10, à confirmer par contre-vérification |
+| Lisibilité | messages de refus en français, motif distinct du rôle, `--capabilities`, instructions adaptées aux opérations disponibles | ergonomie 7,5/10 au contre-audit (instructions d'import en consultation) ; corrigée ; non mesurée auprès d'utilisateurs | non mesuré |
 | Isolation | exclusion physique par module | 1 module sur 4 exclu physiquement ; les autres restreints logiquement | **6/10, sous l'objectif** (lot 1B) |
 | Reproductibilité | mêmes commandes, contenu de JAR identique | contenu reproductible, archive non identique au bit près | 7/10 |
 
@@ -207,3 +211,26 @@ Chaque lot demandera une instruction dédiée.
 
 Le périmètre complet (backends JVM et autres, frontend, cloud, infrastructure, DevOps, cybersécurité, conformité,
 modernisation, supervision) est celui du prompt maître, conservé sans réduction.
+
+## 12. Contre-audit de `18f40d1` : corrections
+
+Chaque défaut a d'abord été reproduit, en unitaire et sur les vrais JAR de `18f40d1` ; les tests ajoutés échouaient sur ce
+commit.
+
+| Défaut | Reproduction sur `18f40d1` | Correction | Preuve |
+|---|---|---|---|
+| 1. Relance sans mission | JAR standard + `--profile consultation` sur un port occupé : commandes proposées `… --server PORT` et `… --server 0`, sans profil ; même chose après `init --offline` en `java-patch` | `Launch.command` passe par `Capabilities.relaunchArguments` : `--profile MISSION` ajouté quand la mission est plus étroite que la distribution ; commandes standard inchangées | P3 ; profile-smoke 4b : commandes proposées **exécutées réellement**, session relancée en `consultation` (option ou `LEGACYGUARD_PROFILE`) et en `java-patch` |
+| 2. Ordre des arguments | `--profile consultation --version` : serveur démarré (code 124 au délai) ; `--version --profile inconnu` : code 0 ; `--capabilities --profile=consultation` : mission standard | profil sélectionné avant `--version` ; `--profile=NOM` accepté ; vide, répété, ou `--profile…` mal formé : erreur | P1, P2 ; profile-smoke 4a sur les trois JAR, chaque appel borné par un délai |
+| 3. Empaquetage | `package.sh qa --profile=consultation` : JAR standard ; `--profile invalid --profile standard` : accepté | arguments vérifiés avant toute écriture (option inconnue, argument en trop, profil répété, vide ou inconnu : code 1) ; profil réellement produit vérifié après construction (`--capabilities` du JAR et présence du connecteur), sortie supprimée sinon ; « Distribution vérifiée : … » affiché | profile-smoke 4c : 10 syntaxes refusées sans modifier aucun dossier de sortie ; `--profile=consultation` produit la distribution consultation |
+| 4. Ergonomie | consultation : « Importez le dossier du projet… », « connus après import du projet », « Examiner le patch · importer le dossier du projet » | sans génération de patch (décision du serveur) : ni formulaire ni instruction d'import, renvoi aux blocs à copier ; distribution et mission affichées à côté du rôle quand elles diffèrent du standard | 2 tests web |
+
+Avant / après sur les JAR :
+
+| Commande | `18f40d1` | Après |
+|---|---|---|
+| `--profile consultation --version` | serveur démarré | `LegacyGuard …`, code 0 |
+| `--version --profile inconnu` | code 0 | code 1, « Profil inconnu » |
+| `--capabilities --profile=consultation` (standard) | mission standard | mission consultation |
+| `--profile consultation --server PORT_OCCUPÉ` (standard) | relance `--server 0` (mission perdue) | relance `--profile consultation --server 0` |
+| `package.sh qa --profile=consultation` | JAR standard | `build/dist-consultation/legacyguard-qa-consultation.jar`, distribution vérifiée |
+| `package.sh qa --profile invalid --profile standard` | accepté (standard) | refusé, code 1, aucun dossier touché |

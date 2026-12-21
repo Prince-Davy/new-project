@@ -44,6 +44,7 @@ public final class CapabilitiesTests {
 
     public static void main(String[] args) throws Exception {
         rules();
+        counterAudit();
         cli();
         init();
         api();
@@ -134,6 +135,40 @@ public final class CapabilitiesTests {
                     && Boolean.TRUE.equals(patch.get("installed")) && Boolean.TRUE.equals(patch.get("enabled")) && Boolean.FALSE.equals(patch.get("authorized"))
                     && github.containsKey("network") && patch.containsKey("tests") && patch.containsKey("version"), Json.stringify(modules));
         });
+    }
+
+    // ------------------------------------------------------------------ 1b. counter-audit of PR 46 (18f40d1)
+
+    static void counterAudit() {
+        var previous = Capabilities.current();
+        try {
+            run("P1 --profile=valeur accepté, en toute position", () -> {
+                String[] a = Capabilities.select(new String[] {"--capabilities", "--profile=consultation"});
+                var c = Capabilities.current();
+                check("P1 --profile=valeur accepté, en toute position", a.length == 1 && a[0].equals("--capabilities") && c.mission() == Profile.CONSULTATION,
+                        String.join(" ", a) + " " + c.mission());
+            });
+            for (String[] bad : List.of(new String[] {"--profile="}, new String[] {"--profile", "consultation", "--profile=consultation"},
+                    new String[] {"--profile", "consultation", "--profile", "consultation"}, new String[] {"--profiles", "consultation"},
+                    new String[] {"--profile", ""}, new String[] {"--version", "--profile", "inconnu"}))
+                run("P2 sélection de profil invalide refusée : " + String.join(" ", bad), () -> {
+                    try { Capabilities.select(bad); check("P2 sélection de profil invalide refusée : " + String.join(" ", bad), false, "acceptée"); }
+                    catch (IllegalArgumentException ex) { check("P2 sélection de profil invalide refusée : " + String.join(" ", bad), true, ""); }
+                });
+            run("P3 commandes de relance : la mission restreinte est conservée, le standard inchangé", () -> {
+                Capabilities.setCurrentForTests(of(Profile.STANDARD, "consultation"));
+                String restricted = Launch.command("--server", "0");
+                Capabilities.setCurrentForTests(of(Profile.STANDARD, null));
+                String standard = Launch.command("--server", "0");
+                Capabilities.setCurrentForTests(of(Profile.CONSULTATION, null));
+                String distribution = Launch.command("--server", "0");
+                check("P3 commandes de relance : la mission restreinte est conservée, le standard inchangé",
+                        restricted.endsWith(" --profile consultation --server 0") && standard.endsWith(" --server 0") && !standard.contains("--profile")
+                                && !distribution.contains("--profile"), restricted + " | " + standard + " | " + distribution);
+            });
+        } finally {
+            Capabilities.setCurrentForTests(previous);
+        }
     }
 
     static void descriptor(Path dir, String distribution, String capabilities) throws Exception {

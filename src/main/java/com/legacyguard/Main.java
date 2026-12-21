@@ -249,13 +249,14 @@ public final class Main {
         // JSON and messages are always UTF-8, whatever the terminal or CI locale (no "vuln?rabilit?s").
         System.setOut(ConsoleText.stream(new java.io.FileOutputStream(java.io.FileDescriptor.out), outputCharset()));
         System.setErr(ConsoleText.stream(new java.io.FileOutputStream(java.io.FileDescriptor.err), outputCharset()));
-        if (raw.length > 0 && "--version".equals(raw[0])) {
+        // Distribution and mission (--profile, LEGACYGUARD_PROFILE): decided once, before anything is read or run,
+        // whatever the order of the arguments (a profile selection is never ignored, even with --version).
+        final String[] args = Capabilities.select(raw);
+        Capabilities capabilities = Capabilities.current();
+        if (args.length > 0 && "--version".equals(args[0])) {
             System.out.println("LegacyGuard " + AppInfo.version());
             return;
         }
-        // Distribution and mission (--profile, LEGACYGUARD_PROFILE): decided once, before anything is read or run.
-        final String[] args = Capabilities.select(raw);
-        Capabilities capabilities = Capabilities.current();
         if (args.length > 0 && "--capabilities".equals(args[0])) {
             System.out.println(Json.stringify(capabilities.summary()));
             return;

@@ -19,7 +19,11 @@
   function applyRoleUI() {
     const role = session?.role || 'VIEWER';
     const label = document.getElementById('access-role-label');
-    if(label) label.textContent = ({VIEWER:'Lecteur',REVIEWER:'Validateur',ADMIN:'Administrateur'})[role] || 'Non identifié';
+    // Next to the role, the distribution and mission sent by the server, when they differ from the standard one.
+    const dist = session?.distribution, mission = session?.mission;
+    const scope = dist && dist !== 'standard' ? ` · distribution ${dist}` : '';
+    const narrowed = mission && mission !== dist ? ` · mission ${mission}` : '';
+    if(label) label.textContent = (({VIEWER:'Lecteur',REVIEWER:'Validateur',ADMIN:'Administrateur'})[role] || 'Non identifié') + scope + narrowed;
     for(const id of ['top-new','hero-new','nav-new','hero-demo','how-demo']) gate(document.getElementById(id),'SBOM_IMPORT');
     gate(document.querySelector('.evidence-import-button'),'EVIDENCE_REVIEW');
     const status=document.querySelector('.evidence-status');

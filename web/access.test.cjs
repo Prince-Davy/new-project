@@ -109,3 +109,13 @@ test('lot 1: role refusals keep their existing wording', async()=>{
   assert.equal(elements['evidence-import'].disabled,true);
   assert.equal(elements['evidence-import'].title,'Opération réservée au validateur');
 });
+test('PR 46 counter-audit: the active distribution and mission are shown next to the role, as sent by the server', async()=>{
+  const {api,elements}=sessionWith('ADMIN',{},'consultation');
+  await api.start();
+  api.applyRoleUI();
+  assert.equal(elements['access-role-label'].textContent,'Administrateur · distribution consultation');
+  const standard=sessionWith('ADMIN',{},'standard');
+  await standard.api.start();
+  standard.api.applyRoleUI();
+  assert.equal(standard.elements['access-role-label'].textContent,'Administrateur','the standard distribution keeps its 2.3.2 label');
+});

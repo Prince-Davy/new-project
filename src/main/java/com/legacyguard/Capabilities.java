@@ -248,22 +248,47 @@ public final class Capabilities {
     static void setCurrentForTests(Capabilities c) { current = c; }
 
     /**
-     * Command line: takes {@code --profile NAME} out of the arguments (anywhere), sets this run's capabilities and returns
-     * the remaining arguments. A missing or unknown name is an error; a mission wider than the distribution is refused.
+     * Command line: takes the profile selection out of the arguments, wherever it is ({@code --profile NAME} or
+     * {@code --profile=NAME}), sets this run's capabilities and returns the remaining arguments. Never ignored: a
+     * missing, empty or unknown name, a second selection, or any other option starting with --profile is an error;
+     * a mission wider than the distribution is refused.
      */
     static String[] select(String[] args) {
         List<String> rest = new ArrayList<>();
         String profile = null;
         for (int i = 0; i < args.length; i++) {
-            if (!"--profile".equals(args[i])) { rest.add(args[i]); continue; }
-            if (profile != null) throw new IllegalArgumentException("--profile ne peut être donné qu'une fois");
-            if (i + 1 >= args.length || args[i + 1].startsWith("--"))
-                throw new IllegalArgumentException("--profile attend un nom de profil : " + Arrays.stream(Profile.values()).map(Profile::id).collect(Collectors.joining(", ")));
-            profile = args[++i];
-            if (profile.isBlank()) throw new IllegalArgumentException(Profile.named(profile).id);
+            String a = args[i];
+            String value;
+            if (a.equals("--profile")) {
+                if (i + 1 >= args.length || args[i + 1].startsWith("-")) throw new IllegalArgumentException("--profile attend un nom de profil : " + names());
+                value = args[++i];
+            } else if (a.startsWith("--profile=")) {
+                value = a.substring("--profile=".length());
+            } else if (a.startsWith("--profile")) {
+                throw new IllegalArgumentException("Option inconnue : " + a + " (sélection de profil : --profile NOM ou --profile=NOM)");
+            } else { rest.add(a); continue; }
+            if (profile != null) throw new IllegalArgumentException("Un seul profil par exécution : --profile donné deux fois");
+            profile = Profile.named(value).id;   // empty or unknown: error, never the standard profile
         }
         current = load(System.getenv(), profile);
         return rest.toArray(String[]::new);
+    }
+
+    private static String names() { return Arrays.stream(Profile.values()).map(Profile::id).collect(Collectors.joining(", ")); }
+
+    /**
+     * The arguments of a command LegacyGuard suggests (relaunch on a free port, report, new analysis): with
+     * {@code --profile MISSION} first when this run's mission is narrower than its distribution, so that the suggested
+     * command does what this one does. Unchanged otherwise (the standard commands stay as in 2.3.2).
+     */
+    static String[] relaunchArguments(String... args) {
+        Capabilities c = current();
+        if (c.mission() == c.distribution()) return args;
+        String[] out = new String[args.length + 2];
+        out[0] = "--profile";
+        out[1] = c.mission().id;
+        System.arraycopy(args, 0, out, 2, args.length);
+        return out;
     }
 
     public Profile distribution() { return distribution; }

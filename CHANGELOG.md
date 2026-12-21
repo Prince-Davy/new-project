@@ -3,7 +3,8 @@
 - Droit effectif = distribution (descripteur du JAR, classes présentes) ∩ mission (`--profile`, `LEGACYGUARD_PROFILE`) ∩ rôle ; décidé avant tout effet de bord, en CLI et sur l'API ; l'interface affiche les décisions du serveur.
 - Profils `standard` (inchangé, sans option), `consultation` et `java-patch` ; `--capabilities` ; code de sortie 4 pour une opération absente de la distribution ou de la mission.
 - Connecteur GitHub découplé (`PullRequestConnector`) et physiquement exclu des distributions restreintes (`package.sh --profile`) ; build, analyse en ligne et patch restent une restriction logique en consultation (lot 1B proposé).
-- Tests : `CapabilitiesTests` (36 cas), 3 tests web, `tests/profile-smoke.sh` sur les JAR empaquetés. Détails : `docs/MODULARITE_LOT1.md`.
+- Contre-audit de `18f40d1` : commandes de relance qui gardent la mission, profil sélectionné quel que soit l'ordre des arguments (`--profile=NOM` accepté), `package.sh` strict avec contrôle du profil produit, instructions d'import adaptées et distribution affichée à côté du rôle.
+- Tests : `CapabilitiesTests` (44 cas), 5 tests web, `tests/profile-smoke.sh` sur les JAR empaquetés. Détails : `docs/MODULARITE_LOT1.md`.
 
 ## Correctifs avant pilote client (sur branche, à valider)
 

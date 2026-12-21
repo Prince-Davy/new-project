@@ -507,3 +507,12 @@ test('lot 1: report detail — patch, GitHub, verification and deletion follow t
   assert.equal(nodes.github.hidden, false);
   assert.equal(nodes.pr.title, 'Opération réservée au validateur');
 });
+
+test('PR 46 counter-audit: no instruction to import the project where patch generation is not available', () => {
+  const ctx = load();
+  const html = run(ctx, 'decisionHtml(s, null, "compatible", {patchImport: false})', {s: report()});
+  assert.doesNotMatch(html, /Importez le dossier du projet|connus après import du projet|importer le dossier/);
+  assert.match(html, /génération de patch n’est pas disponible/);
+  // Where it is available (or refused only by the role), the 2.3.2 wording stays.
+  assert.match(run(ctx, 'decisionHtml(s, null, "compatible")', {s: report()}), /Importez le dossier du projet pour obtenir le patch réel/);
+});
