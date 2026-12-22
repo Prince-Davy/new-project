@@ -29,24 +29,38 @@ public final class ReportText {
         return format(ReportCatalog.storedFrench(key), args);
     }
 
-    /** Stored text in the report's language: translated when the catalogue knows it, else as recorded and marked. */
-    public record Rendered(String text, boolean original) {}
+    /**
+     * Stored text in the report's language. {@code original}: shown as recorded because the catalogue does not know it;
+     * {@code lang}: its language when it can be told ("fr"), else "" (undetermined, as HTML allows), never guessed as English.
+     */
+    public record Rendered(String text, boolean original, String lang) {}
 
+    /**
+     * Only what the catalogue knows explicitly is shown unmarked in another language: a stored sentence it translates,
+     * or a known English or technical text (≤ 2.2 messages, OSV client, severity sources). Everything else, with or
+     * without accents ("Rapport incomplet", "Action requise"), is kept as recorded and flagged as untranslated.
+     */
     public static Rendered fromReport(String text) {
-        if (text == null) return new Rendered("", false);
-        if (ReportLanguage.current() == ReportLanguage.FR) return new Rendered(text, false);
-        String english = ReportCatalog.translateStored(text);
-        if (english != null) return new Rendered(english, false);
-        if (ReportCatalog.knownEnglish(text) || !looksFrench(text)) return new Rendered(text, false);
-        return new Rendered(text, true);
+        if (text == null) return new Rendered("", false, "");
+        if (ReportLanguage.current() == ReportLanguage.FR) return new Rendered(text, false, "fr");
+        String translated = ReportCatalog.translateStored(text);
+        if (translated != null) return new Rendered(translated, false, ReportLanguage.current().code());
+        if (ReportCatalog.knownAsIs(text)) return new Rendered(text, false, "en");
+        return new Rendered(text, true, looksFrench(text) ? "fr" : "");
     }
 
+    /** Only to label the language of an untranslated text; never used to decide whether a text is known. */
     private static final Pattern FRENCH = Pattern.compile(
             "[éèêàùâîôûçœÉÈÊÀÇ]|(?<![\\w'’-])(les|des|une|aucun|aucune|avec|pour|dans|sont|leur|cette|selon|être)(?![\\w'’-])",
             Pattern.CASE_INSENSITIVE);
     static boolean looksFrench(String text) { return FRENCH.matcher(text).find(); }
 
-    /** {0}, {1}… replaced by String.valueOf of each value, exactly as string concatenation would print it. */
+    /**
+     * {0}, {1}… replaced by String.valueOf of each value, exactly as string concatenation would print it.
+     * Other languages may choose a form by count: {0#one|other} or {0#zero|one|other}, # standing for the number
+     * ("{2#all components were queried|# component was not queried|# components were not queried}"). French templates
+     * never use it, so French output is unchanged.
+     */
     static String format(String template, Object... args) {
         if (args.length == 0) return template;
         StringBuilder out = new StringBuilder(template.length() + 32);
@@ -55,12 +69,24 @@ public final class ReportText {
             if (c == '{' && i + 2 < template.length() && Character.isDigit(template.charAt(i + 1))) {
                 int end = template.indexOf('}', i);
                 if (end > i) {
-                    int n = Integer.parseInt(template.substring(i + 1, end));
-                    if (n < args.length) { out.append(args[n]); i = end; continue; }
+                    String body = template.substring(i + 1, end);
+                    int hash = body.indexOf('#');
+                    int n = Integer.parseInt(hash < 0 ? body : body.substring(0, hash));
+                    if (n < args.length) {
+                        out.append(hash < 0 ? String.valueOf(args[n]) : plural(body.substring(hash + 1), args[n]));
+                        i = end; continue;
+                    }
                 }
             }
             out.append(c);
         }
         return out.toString();
+    }
+
+    private static String plural(String forms, Object value) {
+        String[] f = forms.split("\\|", -1);
+        long count = value instanceof Number number ? number.longValue() : Long.parseLong(String.valueOf(value).trim());
+        String chosen = f.length == 3 ? (count == 0 ? f[0] : count == 1 ? f[1] : f[2]) : (count == 1 ? f[0] : f[f.length - 1]);
+        return chosen.replace("#", String.valueOf(value));
     }
 }

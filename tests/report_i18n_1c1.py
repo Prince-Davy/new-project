@@ -36,6 +36,24 @@ FRENCH_WORDS = re.compile(r"(?<![\w'’-])(les|des|une|aucun|aucune|avec|pour|da
 ACCENTS = re.compile(r"[éèêàùâîôûçœ]", re.I)
 
 
+# Contre-audit PR #55: French without accents or listed words must still be flagged as untranslated in English.
+UNKNOWN_PLAIN = ["Rapport incomplet", "Analyse impossible", "Action requise", "Attention au risque"]
+# Cells a spreadsheet would run as formulas (OWASP CSV injection), placed in a data column of the crafted report.
+FORMULAS = ["=HYPERLINK(\"http://exemple.invalid\",\"clic\")", "+SUM(1,2)", "-2+3", "@cmd|' /C calc'!A0", "  =1+1",
+            "\t=1+1", "a\r\n=1+1", "=\"guillemets\"\"doublés\""]
+# Stored English texts shown as they are (≤ 2.2 messages, OSV client, technical values), read from the catalogue itself.
+def known_as_is():
+    src = open(os.path.join(REPO, "src/main/java/com/legacyguard/ReportCatalog.java"), encoding="utf-8").read()
+    exact, patterns = set(), []
+    for name in ("KNOWN_ENGLISH", "KNOWN_TECHNICAL"):
+        found = re.search(name + r" = Set\.of\((.*?\")\);", src, re.S)  # ends on a closing quote: texts may hold ");"
+        if not found: continue
+        block = found.group(1)
+        exact |= {json.loads(x) for x in re.findall(r'"(?:[^"\\]|\\.)*"', block)}
+    for x in re.findall(r'text\.matches\(("(?:[^"\\]|\\.)*")\)', src): patterns.append(re.compile(json.loads(x)))
+    return lambda t: t in exact or any(p.fullmatch(t) for p in patterns)
+
+
 def scans_data(root):
     """Real reports (2.3.2, lot 1, PetClinic 28ea39c) plus one crafted from PetClinic: unknown stored text, hostile text."""
     scans, ids = iso.load_fixture_reports(root)
@@ -45,8 +63,11 @@ def scans_data(root):
     crafted = json.loads(json.dumps(pc))
     crafted["id"] = "1c1c1c1c-0000-4000-8000-000000000001"
     crafted["project"] = "Projet « spécial » <script>alert(1)</script> & co"
-    crafted["warnings"] = crafted["warnings"] + ["Avertissement inconnu rédigé par une version future : ne pas traduire à l’aveugle."]
+    crafted["warnings"] = crafted["warnings"] + ["Avertissement inconnu rédigé par une version future : ne pas traduire à l’aveugle."] \
+        + UNKNOWN_PLAIN[:2]
+    crafted["recommendations"] = crafted["recommendations"] + UNKNOWN_PLAIN[2:]
     crafted["vulnerabilities"][0]["summary"] = "Résumé source <b>gras</b> & \"guillemets\" 'simples' — accentué"
+    for v, payload in zip(crafted["vulnerabilities"][1:], FORMULAS): v["summary"] = payload
     json.dump(crafted, open(os.path.join(scans, crafted["id"] + ".json"), "w"), ensure_ascii=False)
     ids[crafted["id"]] = {"version": "crafted", "status": crafted["status"], "project": crafted["project"], "createdAt": crafted["createdAt"]}
     return scans, ids, crafted
@@ -58,9 +79,15 @@ def fetch(session, sid, route, lang=None):
     return st, body
 
 
-def raw_bytes(session, sid, route, lang=None):
+# Query → expected status, on each of the five routes (contre-audit PR #55).
+LANG_QUERIES = {"": 200, "lang=fr": 200, "lang=en": 200, "lang=": 400, "lang": 400, "lang=de": 400, "lang=fr&lang=en": 400,
+                "lang=en&lang=en": 400, "lang=EN": 400, "lang=fr-FR": 400, "lang=%20en": 400}
+
+
+def raw_bytes(session, sid, route, lang=None, query=None):
     import urllib.request, urllib.error
-    path = f"/api/v1/scans/{sid}/{route}" + (f"?lang={lang}" if lang else "")
+    if query is None: query = f"lang={lang}" if lang else ""
+    path = f"/api/v1/scans/{sid}/{route}" + (f"?{query}" if query else "")
     req = urllib.request.Request(session.server.base + path, method="GET")
     req.add_header("Origin", session.server.base); req.add_header("Cookie", session.cookie)
     try:
@@ -79,7 +106,6 @@ def residue(page, scan):
     page = re.sub(r"(?s)<span class='original'[^>]*>.*?</span>", " ", page)
     text = visible_text(page)
     data = [scan["project"]] + [v.get("summary", "") for v in scan["vulnerabilities"]]
-    data += [w for w in scan["warnings"] + scan["recommendations"] if not ACCENTS.search(w)]  # stored English text (≤ 2.2)
     for d in sorted({x for x in data if x}, key=len, reverse=True): text = text.replace(d, " ")
     hits = FRENCH_WORDS.findall(text) + ACCENTS.findall(text)
     hits += [m.strip() for m in re.findall(r"\w\s[;:](?=\s)", text)]  # French spacing before ; and :
@@ -148,14 +174,21 @@ def main():
             diff = [f"{sid[:8]} {r}" for sid in ids for r in ROUTES if raw_bytes(viewer, sid, r, "fr")[1] != raw_bytes(viewer, sid, r)[1]]
             record("R2", "?lang=fr identique au défaut", "identique à l'octet", diff or "identique", not diff)
             all_scans = {sid: json.load(open(os.path.join(scans, sid + ".json"))) for sid in ids}
+            known = known_as_is()
             for sid, meta in sorted(ids.items(), key=lambda x: x[1]["version"]):
                 label = f"{meta['version']} {meta['status']} {sid[:8]}"
                 st_fr, fr = fetch(viewer, sid, "report")
                 st_en, en = fetch(viewer, sid, "report", "en")
                 hits, _ = residue(en, all_scans[sid])
+                unmarked = re.sub(r"(?s)<span class='original'[^>]*>.*?</span>", " ", en)
+                stored_texts = all_scans[sid]["warnings"] + all_scans[sid]["recommendations"] \
+                    + [v.get("severitySource", "") for v in all_scans[sid]["vulnerabilities"]]
+                verbatim = sorted({w for w in stored_texts if w and html.escape(w, quote=False) in unmarked and not known(w)})
+                hits += [f"non signalé : {w}" for w in verbatim]
+                page_lang = "en" if "<html lang='en'>" in en else "fr"
                 record("R3", f"{label} : rapport anglais", "lang='en', aucun mot français hors données sources et passages marqués",
-                       f"{st_en}, lang={'en' if "<html lang='en'>" in en else 'fr'}, {len(hits)} résidu(s) {sorted(set(h.lower() for h in hits))[:8]}",
-                       st_en == 200 and "<html lang='en'>" in en and not hits)
+                       f"{st_en}, lang={page_lang}, {len(hits)} résidu(s) {sorted(set(h.lower() for h in hits))[:8]}",
+                       st_en == 200 and page_lang == "en" and not hits)
                 bf, be = business(fr), business(en)
                 diffk = [k for k in bf if bf[k] != be[k]]
                 record("R4", f"{label} : données métier FR = EN", "identifiants, scores, statuts, dates, blocs de code identiques",
@@ -172,19 +205,42 @@ def main():
                     record("R5", f"{label} : {r} en anglais", "mêmes lignes et données ; en-têtes et libellés traduits",
                            f"{st2}, {len(a2)} lignes, données modifiées {data_diff[:3]}, en-têtes FR {header_fr[:3]}, libellés FR {labels_fr[:2]}", ok)
             sid0 = sorted(ids)[0]
-            st, b = fetch(viewer, sid0, "report", "de-CH")
-            st2, b2 = fetch(viewer, sid0, "vulnerabilities.csv", "xx")
-            record("R6", "langue non prise en charge", "400 sur le rapport et les CSV", f"{st}, {st2}", st == 400 and st2 == 400)
+            for r in ROUTES:
+                default = raw_bytes(viewer, sid0, r)
+                got = {q: raw_bytes(viewer, sid0, r, query=q) for q in LANG_QUERIES}
+                wrong = [f"{q or 'aucun'} → {got[q][0]}" for q, want in LANG_QUERIES.items() if got[q][0] != want]
+                if got["lang=fr"][1] != default[1] or got[""][1] != default[1]: wrong.append("fr ou absent ≠ défaut")
+                if got["lang=en"][1] == default[1]: wrong.append("en = fr")
+                record("R6", f"contrat ?lang sur {r}", "absent, fr, en : 200 ; vide, sans valeur, répété, inconnu, casse : 400",
+                       wrong or f"{len(LANG_QUERIES)} cas conformes", not wrong)
             st, en = fetch(viewer, crafted["id"], "report", "en")
-            marked = re.findall(r"<span class='original' lang='fr'[^>]*>([^<]*)</span>", en)
-            record("R7", "texte enregistré inconnu (rapport anglais)", "conservé tel quel, marqué lang='fr', signalé",
-                   f"{len(marked)} passage(s) marqué(s)", any("Avertissement inconnu" in html.unescape(m) for m in marked) and "not translated" in en.lower())
+            marked = [html.unescape(m) for m in re.findall(r"<span class='original'[^>]*>([^<]*)</span>", en)]
+            expected = ["Avertissement inconnu rédigé par une version future : ne pas traduire à l’aveugle."] + UNKNOWN_PLAIN
+            missing = [w for w in expected if w not in marked]
+            record("R7", "textes enregistrés inconnus (rapport anglais)", "conservés tels quels, signalés comme non traduits (5 cas, dont 4 sans accent)",
+                   missing and f"non signalés : {missing}" or f"{len(marked)} passage(s) signalé(s)", not missing and "not translated" in en.lower())
             st, fr = fetch(viewer, crafted["id"], "report")
             ok = all(x not in page for page in (fr, en) for x in ("<script>alert", "<b>gras</b>")) \
                 and "Résumé source &lt;b&gt;gras&lt;/b&gt;" in en and "Projet « spécial »" in html.unescape(en) and "spécial" in fr
             record("R8", "accents, UTF-8 et échappement (FR et EN)", "accents intacts, balises échappées dans les deux langues", "conforme" if ok else "non conforme", ok)
+            for lang in ("fr", "en"):
+                bad, seen = [], 0
+                for r in ROUTES[1:]:
+                    st, c = fetch(viewer, crafted["id"], r, lang)
+                    for row in rows(c)[1:]:
+                        for cell in row:
+                            if cell.lstrip()[:1] in ("=", "+", "-", "@") or cell[:1] in ("\t", "\r"): bad.append(f"{r}: {cell[:30]!r}")
+                    if r == "vulnerabilities.csv":
+                        cells = [x for row in rows(c)[1:] for x in row]
+                        for f in FORMULAS:
+                            flat = f.replace("\r", " ").replace("\n", " ")
+                            want = "'" + flat if flat.lstrip()[:1] in ("=", "+", "-", "@") else flat  # a cell starting with a letter is inert
+                            if want in cells: seen += 1
+                            else: bad.append(f"charge non neutralisée ou absente : {f[:20]!r}")
+                record("R8", f"CSV {lang} : injection de formules neutralisée", f"{len(FORMULAS)} charges préfixées par ', aucune cellule exécutable dans les 4 CSV",
+                       bad[:4] or f"{seen}/{len(FORMULAS)} neutralisées, 0 cellule exécutable", not bad and seen == len(FORMULAS))
             st, c = fetch(viewer, crafted["id"], "vulnerabilities.csv", "en")
-            record("R8", "CSV anglais : protection des formules et UTF-8", "BOM UTF-8, accents des données intacts", c[:40].encode("unicode_escape").decode()[:60],
+            record("R8", "CSV anglais : UTF-8", "BOM UTF-8, accents des données intacts", c[:40].encode("unicode_escape").decode()[:60],
                    c.startswith("\ufeff") and "accentué" in c)
             log = s.close()
         trap.close()

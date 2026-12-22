@@ -23,9 +23,9 @@ public enum ReportLanguage {
 
     private static final ThreadLocal<ReportLanguage> CURRENT = ThreadLocal.withInitial(() -> FR);
 
-    /** ?lang= of a report or export route: absent or blank means French; anything other than fr or en is refused. */
+    /** ?lang= of a report or export route: absent (null) means French; fr and en only, exactly; anything else, empty included, is refused. */
     public static ReportLanguage parse(String value) {
-        if (value == null || value.isBlank()) return FR;
+        if (value == null) return FR;
         for (ReportLanguage l : values()) if (l.code.equals(value)) return l;
         throw new IllegalArgumentException("Langue de rapport non prise en charge. Langues disponibles : fr, en.");
     }

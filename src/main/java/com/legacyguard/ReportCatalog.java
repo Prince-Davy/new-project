@@ -68,6 +68,17 @@ final class ReportCatalog {
         return null;
     }
 
+    /** Stored texts shown as they are in another language: known English (≤ 2.2, OSV client) or technical values. */
+    static boolean knownAsIs(String text) {
+        return KNOWN_TECHNICAL.contains(text) || knownEnglish(text);
+    }
+
+    /** Severity sources and other technical values stored by the engine: identifiers, not sentences. */
+    private static final Set<String> KNOWN_TECHNICAL = Set.of(
+            "OSV database_specific",
+            "OSV ecosystem_specific",
+            "OSV affected.database_specific");
+
     /** English sentences older versions (≤ 2.2) and the OSV client store: already English, shown as they are. */
     static boolean knownEnglish(String text) {
         return KNOWN_ENGLISH.contains(text)
@@ -94,7 +105,10 @@ final class ReportCatalog {
             "OSV returned a malformed component response",
             "OSV returned an invalid component payload",
             "OSV returned an oversized pagination token",
-            "OSV batch pagination or availability prevented full coverage");
+            "OSV batch pagination or availability prevented full coverage",
+            "No previous scan of this application exists",
+            "No previous scan of this application exists.",
+            "Multiple versions in the SBOM; not evidence of a Maven resolution conflict.");
 
     static {
         stored("stored.offline",
@@ -141,10 +155,10 @@ final class ReportCatalog {
                 "Run the build, unit and integration tests after each dependency or framework migration.");
         stored("stored.centralStale",
                 "Maven Central injoignable pendant l'analyse : {0} liste(s) de versions publiées reprise(s) du cache local (30 jours au plus) ; les publications les plus récentes peuvent manquer. Relancez l'analyse plus tard.",
-                "Maven Central unreachable during the analysis: {0} list(s) of published versions taken from the local cache (30 days at most); the most recent releases may be missing. Run the analysis again later.");
+                "Maven Central unreachable during the analysis: {0## list|# lists} of published versions taken from the local cache (30 days at most); the most recent releases may be missing. Run the analysis again later.");
         stored("stored.centralUnreadable",
                 "Maven Central : {0} artefact(s) illisible(s) après {1} tentatives ({2}) ; leurs versions cibles ne sont pas confirmées comme publiées. Relancez l'analyse.",
-                "Maven Central: {0} artifact(s) unreadable after {1} attempts ({2}); their target versions are not confirmed as published. Run the analysis again.");
+                "Maven Central: {0## artifact|# artifacts} unreadable after {1} attempts ({2}); their target versions are not confirmed as published. Run the analysis again.");
         stored("stored.skipped",
                 "{0} composants non contrôlés par OSV (coordonnées incomplètes ou non prises en charge)",
                 "{0} components not checked by OSV (incomplete or unsupported coordinates)");
@@ -169,10 +183,10 @@ final class ReportCatalog {
         en("report.metric.components", "Components");
         en("report.metric.advisories", "OSV advisories");
         en("report.metric.high", "HIGH/CRITICAL advisories, declared or computed from CVSS v3");
-        en("report.metric.fixes", "Advisories with a fix lead");
+        en("report.metric.fixes", "Advisories with potential fixes");
         en("report.metric.unqualified", "Unqualified or withdrawn advisories to review");
         en("report.summary", "<h2>Executive summary</h2><p>A CycloneDX inventory was imported. The search covers only the Maven components that could be queried and the data available on the date of the scan. "
-                + "OSV matches require human qualification of their exploitability and of the remediation plan. No automatic update was performed.</p>");
+                + "OSV matches require a manual assessment of their exploitability and of the remediation plan. No automatic update was performed.</p>");
         en("report.notIdentified", "Not identified in the SBOM");
         en("report.java", "<p>Java: <strong>");
         en("report.bootLabel", "</strong> · Spring Boot: <strong>");
@@ -202,7 +216,8 @@ final class ReportCatalog {
                 + "handle them right after the KEV vulnerabilities.");
         // OSV coverage and gaps
         en("report.coverage.title", "<h2>OSV search coverage</h2>");
-        en("report.coverage.counts", "<p><strong>{0} / {1}</strong> components queried with a complete OSV search response; {2} component(s) not queried.</p>");
+        en("report.coverage.counts", "<p><strong>{0} / {1}</strong> components queried with a complete OSV search response; "
+                + "{2#all components were queried|# component was not queried|# components were not queried}.</p>");
         en("report.coverage.notRequested", "<p>OSV search not requested.</p>");
         en("report.coverage.partial", "<div class='notice'>Partial coverage or incomplete metadata; review the warnings before drawing any conclusion.</div>");
         en("report.coverage.historic", "<div class='notice'>OSV coverage was not measured in this older report. Its historic status does not prove a complete check.</div>");
@@ -211,7 +226,7 @@ final class ReportCatalog {
         en("report.gaps.title", "<h2>Dependencies not queried on OSV</h2>");
         en("report.gaps.historic", "<div class='notice'>Reasons unavailable for this historic report. They cannot be reconstructed from the counts alone.</div>");
         en("report.gaps.none", "<p>No unqueried entry recorded in this diagnostic. This guarantees neither the completeness of the SBOM nor the completeness of advisory metadata.</p>");
-        en("report.gaps.count", "<p>{0} entry(ies) not queried. Reasons derived from the checks made at scan time, with no inference about their security.</p>");
+        en("report.gaps.count", "<p>{0## entry|# entries} not queried. Reasons derived from the checks made at scan time, with no inference about their security.</p>");
         en("report.gaps.header", "<table><thead><tr><th>SBOM entry</th><th>Component and version</th><th>Reason</th><th>Recommended action</th></tr></thead><tbody>");
         en("report.gaps.preview", "<p class='notice'>Preview of {0} / {1} entries: export the CSV of unqueried dependencies for the complete list.</p>");
         en("gap.title.MISSING_COORDINATES", "Incomplete Maven coordinates");
@@ -279,10 +294,10 @@ final class ReportCatalog {
         en("migration.10.verification", "Clean build, unit/integration tests, security analyses, code review and a rollback strategy.");
         // Spring Boot plan
         en("report.boot.title", "<h2>Upgrade Spring Boot rather than each dependency</h2><p>");
-        en("report.boot.header", "</p><table><thead><tr><th>Spring Boot</th><th>Change</th><th>Advisories fixed</th>"
-                + "<th>Remaining (managed by Boot)</th><th>Dependencies outside the BOM</th><th>Migration</th></tr></thead><tbody>");
+        en("report.boot.header", "</p><table><thead><tr><th>Spring Boot</th><th>Change</th><th>Advisories addressed (estimate)</th>"
+                + "<th>Remaining (managed by Boot, estimate)</th><th>Dependencies outside the BOM</th><th>Migration</th></tr></thead><tbody>");
         en("report.boot.bestSameMajor", " (best option without a major version change)");
-        en("report.boot.fullFix", " (fixes everything Spring Boot manages)");
+        en("report.boot.fullFix", " (estimated to address every advisory on dependencies Spring Boot manages)");
         en("boot.notice", "Managed versions read from the published Spring Boot BOMs (spring-boot-dependencies and imported BOMs). "
                 + "A version set explicitly in your pom.xml is not replaced by the BOM. Compatibility not tested.");
         en("boot.note.sameMajor", "Same major version: follow the release notes of each minor line.");
@@ -290,11 +305,11 @@ final class ReportCatalog {
         en("boot.note.major", "Major version change: follow the official Spring Boot migration guide.");
         en("boot.summary.start", "Spring Boot {0}: ");
         en("boot.summary.sep", "; ");
-        en("boot.summary.sameMajor", "moving to {0} fixes {1} of {2} advisories");
-        en("boot.summary.best", "{0} fixes {1} advisories");
+        en("boot.summary.sameMajor", "upgrading to {0} is estimated to address {1} of {2} advisories");
+        en("boot.summary.best", "{0} is estimated to address {1} advisories");
         en("boot.summary.full", " (every dependency managed by Spring Boot)");
         en("boot.summary.major", ", major migration");
-        en("boot.summary.outside", "; {0} dependency(ies) outside the BOM to update separately");
+        en("boot.summary.outside", "; {0## dependency|# dependencies} outside the BOM to update separately");
         en("report.change.patch", "fix on the current branch");
         en("report.change.minor", "minor version upgrade");
         en("report.change.major", "MAJOR version upgrade");
@@ -350,7 +365,7 @@ final class ReportCatalog {
         en("remediation.target.major", "No version of the {0} branch covers every known advisory: "
                 + "MAJOR version upgrade required (Java, API and framework compatibility to assess).");
         en("remediation.target.minor", "No version of the {0} branch covers every known advisory: minor version upgrade required.");
-        en("remediation.target.patch", "Fix available on the {0} branch for every known advisory.");
+        en("remediation.target.patch", "A documented fix exists on the {0} branch for every known advisory (to be tested).");
         en("remediation.target.noFix", "No version documented by OSV covers every known advisory: "
                 + "replacement, mitigation or commercial support to consider.");
         en("remediation.target.oldScan", "Threshold computed without OSV ranges (older scan): run the analysis again.");

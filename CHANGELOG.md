@@ -1,6 +1,6 @@
 ## 3.0 · lot 1C-1 — rapports clients en français et en anglais (sur branche, non publié)
 
-- Langue du rapport choisie indépendamment de l'interface : sélecteur « Langue du rapport » à côté des téléchargements, `?lang=fr|en` sur le rapport HTML/PDF et les 4 exports CSV ; toute autre valeur refusée (400).
+- Langue du rapport choisie indépendamment de l'interface : sélecteur « Langue du rapport » à côté des téléchargements, `?lang=fr|en` sur le rapport HTML/PDF et les 4 exports CSV ; valeur vide, absente après `lang`, répétée ou inconnue refusée (400).
 - Français par défaut, octet pour octet identique à main `8db839c` (11 rapports × 5 sorties) ; identifiants, versions, scores, statuts, codes et blocs de code jamais traduits ; descriptions des sources conservées.
 - Aucun champ ajouté aux rapports enregistrés : les phrases enregistrées sont reconnues depuis leurs modèles centraux ; un texte inconnu reste dans sa langue d'origine et est signalé. Anciens rapports jamais réécrits.
 - Catalogue `ReportCatalog` (204 libellés, 19 phrases), sans service externe ni dépendance, extensible à d'autres langues.

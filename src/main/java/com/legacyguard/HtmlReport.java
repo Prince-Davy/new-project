@@ -45,7 +45,7 @@ public final class HtmlReport {
         var r = ReportText.fromReport(text);
         if (!r.original()) return escape(r.text());
         marked[0] = true;
-        return "<span class='original' lang='fr' title='" + escape(t("report.original.title", "Texte d'origine, non traduit"))
+        return "<span class='original' lang='" + r.lang() + "' title='" + escape(t("report.original.title", "Texte d'origine, non traduit"))
                 + "' style='border-bottom:1px dotted #8a6d3b'>" + escape(r.text()) + "</span>";
     }
 

@@ -462,10 +462,11 @@ public final class ApiServer implements AutoCloseable {
     static ReportLanguage reportLanguage(HttpExchange exchange) {
         String query = exchange.getRequestURI().getRawQuery();
         String value = null;
-        if (query != null) for (String pair : query.split("&")) {
-            if (!pair.startsWith("lang=")) continue;
+        if (query != null) for (String pair : query.split("&", -1)) {
+            if (!pair.equals("lang") && !pair.startsWith("lang=")) continue;
+            // ?lang (no value), ?lang= (empty) and a repeated lang are refused like an unknown language: 400, no effect.
             if (value != null) throw new IllegalArgumentException("Langue de rapport non prise en charge. Langues disponibles : fr, en.");
-            value = pair.substring("lang=".length());
+            value = pair.equals("lang") ? "" : pair.substring("lang=".length());
         }
         return ReportLanguage.parse(value);
     }

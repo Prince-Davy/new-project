@@ -64,7 +64,7 @@ public final class ReportI18nTests {
             var en = ReportLanguage.render(ReportLanguage.EN, () -> ReportText.fromReport(stored));
             ok(!en.original() && !en.text().equals(stored), "phrase enregistrée non traduite : " + key);
             for (String p : placeholders(ReportCatalog.storedFrench(key)))
-                ok(en.text().contains(String.valueOf(values[p.charAt(1) - '0'])), "valeur perdue dans " + key + " : " + en.text());
+                ok(en.text().contains(String.valueOf(values[p.charAt(0) - '0'])), "valeur perdue dans " + key + " : " + en.text());
         }
 
         // 4. Older reports: known English passes through; unknown French is kept and flagged; nothing is rewritten.
@@ -72,19 +72,40 @@ public final class ReportI18nTests {
             var english22 = ReportText.fromReport("OSV query failed; results may be incomplete");
             ok(!english22.original() && english22.text().equals("OSV query failed; results may be incomplete"), "anglais historique modifié");
             var unknown = ReportText.fromReport("Avertissement inconnu d’une version future : à vérifier.");
-            ok(unknown.original() && unknown.text().equals("Avertissement inconnu d’une version future : à vérifier."),
-                    "texte inconnu non signalé ou modifié");
-            var technical = ReportText.fromReport("OSV database_specific");
-            ok(!technical.original() && technical.text().equals("OSV database_specific"), "valeur technique modifiée");
+            ok(unknown.original() && unknown.text().equals("Avertissement inconnu d’une version future : à vérifier.")
+                    && unknown.lang().equals("fr"), "texte inconnu non signalé ou modifié");
+            // Contre-audit PR #55: French with no accent and no listed word is flagged too, never taken for English.
+            for (String plain : List.of("Rapport incomplet", "Analyse impossible", "Action requise", "Attention au risque")) {
+                var r = ReportText.fromReport(plain);
+                ok(r.original() && r.text().equals(plain), "texte sans accent non signalé : " + plain);
+            }
+            var unknownEnglish = ReportText.fromReport("Some future English warning nobody listed");
+            ok(unknownEnglish.original() && unknownEnglish.lang().isEmpty(), "texte de langue inconnue non signalé ou langue devinée");
+            for (String technical : List.of("OSV database_specific", "OSV ecosystem_specific", "OSV affected.database_specific")) {
+                var r = ReportText.fromReport(technical);
+                ok(!r.original() && r.text().equals(technical), "valeur technique modifiée ou signalée : " + technical);
+            }
+            var historic = ReportText.fromReport("12 components were not checked against OSV (unsupported or incomplete coordinates)");
+            ok(!historic.original(), "message anglais historique signalé à tort");
             return null;
         });
 
         // 5. Language selection: absent = French; fr/en only; scoped and always restored, even on failure.
-        ok(ReportLanguage.parse(null) == ReportLanguage.FR && ReportLanguage.parse("") == ReportLanguage.FR, "défaut non français");
+        ok(ReportLanguage.parse(null) == ReportLanguage.FR, "absence de langue : français attendu");
         ok(ReportLanguage.parse("en") == ReportLanguage.EN && ReportLanguage.parse("fr") == ReportLanguage.FR, "fr/en refusés");
-        for (String refused : List.of("de", "EN", "fr-FR", "en_GB", "xx", " en", "en;fr"))
+        for (String refused : List.of("", " ", "de", "EN", "fr-FR", "en_GB", "xx", " en", "en;fr", "%20en"))
             ok(refuses(refused), "langue acceptée à tort : " + refused);
         ok(ReportLanguage.EN.fileSuffix().equals("-en") && ReportLanguage.FR.fileSuffix().isEmpty(), "suffixe de fichier");
+
+        // 6. Plural forms (other languages only): 2 or 3 forms, # = the number; French templates never use them.
+        String forms = "{0#all components were queried|# component was not queried|# components were not queried}";
+        ok(ReportText.format(forms, 0).equals("all components were queried"), "pluriel zéro");
+        ok(ReportText.format(forms, 1).equals("1 component was not queried"), "pluriel un");
+        ok(ReportText.format(forms, 7L).equals("7 components were not queried"), "pluriel plusieurs");
+        ok(ReportText.format("{0## dependency|# dependencies} left", "2").equals("2 dependencies left"), "pluriel depuis une valeur texte");
+        ok(ReportLanguage.render(ReportLanguage.EN, () -> ReportText.t("boot.summary.outside", "x {0}", 1)).contains("1 dependency outside"),
+                "pluriel du catalogue");
+        for (var e : french.entrySet()) ok(!e.getValue().matches("(?s).*\\{\\d#.*"), "forme plurielle dans le français : " + e.getKey());
         try {
             ReportLanguage.render(ReportLanguage.EN, () -> { throw new IllegalStateException("échec simulé"); });
         } catch (IllegalStateException expected) { }
@@ -119,10 +140,11 @@ public final class ReportI18nTests {
         return b.toString().replace("\\\"", "\"").replace("\\\\", "\\");
     }
 
+    /** Indices of {n} and {n#forms} placeholders: the same values must be used in every language. */
     private static Set<String> placeholders(String text) {
         Set<String> out = new TreeSet<>();
-        Matcher m = Pattern.compile("\\{\\d\\}").matcher(text);
-        while (m.find()) out.add(m.group());
+        Matcher m = Pattern.compile("\\{(\\d)[}#]").matcher(text);
+        while (m.find()) out.add(m.group(1));
         return out;
     }
 
