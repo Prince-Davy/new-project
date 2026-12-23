@@ -1,15 +1,22 @@
 package com.legacyguard;
 
+import static com.legacyguard.ReportText.t;
+
 import com.legacyguard.ScanModel.Scan;
 import com.legacyguard.ScanModel.Vulnerability;
 import java.util.Map;
 
-/** Spreadsheet-friendly CSV with formula injection protection. */
+/**
+ * Spreadsheet-friendly CSV with formula injection protection.
+ * 3.0, lot 1C-1: in the report language ({@link ReportLanguage}). French by default, byte for byte as before. In another
+ * language only the header row and the cells written for people change; data and coded values (NON_EVALUE,
+ * EXPLOITATION_OBSERVEE_CISA, NOT_TESTED, reason codes…) never do, so automated integrations keep working.
+ */
 public final class ReportExports {
     private ReportExports() {}
 
     public static String vulnerabilitiesCsv(Scan scan) {
-        StringBuilder csv = new StringBuilder("\uFEFFOSV ID,Composant,Version,Sévérité (déclarée ou CVSS v3 calculée),Source sévérité,Score de base CVSS v3 calculé,Vecteur CVSS,Priorité indicative,CVE / Alias,CISA KEV,CVE figurant dans KEV,EPSS 30 jours (FIRST),Percentile EPSS,Versions fixes citées,Description,Statut enrichissement,URL OSV\r\n");
+        StringBuilder csv = new StringBuilder("\uFEFF" + t("csv.vulnerabilities.header", "OSV ID,Composant,Version,Sévérité (déclarée ou CVSS v3 calculée),Source sévérité,Score de base CVSS v3 calculé,Vecteur CVSS,Priorité indicative,CVE / Alias,CISA KEV,CVE figurant dans KEV,EPSS 30 jours (FIRST),Percentile EPSS,Versions fixes citées,Description,Statut enrichissement,URL OSV") + "\r\n");
         for (Vulnerability v : KevPriority.exploitFirst(scan.vulnerabilities(), scan.kevEvidence(), scan.epssEvidence())) {
             String cvssBase = CvssV3.assess(v.cvssVector()).map(s -> String.valueOf(s.base())).orElse("");
             String listedCve = "";
@@ -33,10 +40,10 @@ public final class ReportExports {
             String epssCell = !scan.epssEvidence().available() ? "NON_EVALUE"
                     : epssScore.map(e -> String.format(java.util.Locale.ROOT, "%.5f", e.epss())).orElse("SANS_SCORE");
             String epssPercentile = epssScore.map(e -> String.format(java.util.Locale.ROOT, "%.5f", e.percentile())).orElse("");
-            String[] fields = {v.id(), v.component(), v.version(), v.severity(), v.severitySource(),
+            String[] fields = {v.id(), v.component(), v.version(), v.severity(), ReportText.fromReport(v.severitySource()).text(),
                     cvssBase, v.cvssVector(), v.triage(), String.join("; ", v.aliases()),
                     kevLabel, listedCve, epssCell, epssPercentile, String.join("; ", v.fixedVersions()), v.summary(),
-                    v.enriched() ? "Détaillé" : "Identifiant seul", v.sourceUrl()};
+                    v.enriched() ? t("csv.enriched.yes", "Détaillé") : t("csv.enriched.no", "Identifiant seul"), v.sourceUrl()};
             for (int i = 0; i < fields.length; i++) {
                 if (i > 0) csv.append(',');
                 csv.append(cell(fields[i]));
@@ -49,7 +56,7 @@ public final class ReportExports {
     /** Grouped candidate worksheet. Values are hints, never approved fixes. */
     public static String remediationsCsv(Scan scan) {
         var worksheet = RemediationPlanner.forScan(scan);
-        StringBuilder csv = new StringBuilder("\uFEFFComposant,Version installee,Priorite indicative,Avis OSV,Metadonnees OSV,Candidat indicatif,Borne commune fixed OSV non validee,Type de changement,Statut de la cible,Type de changement cible,Publication Maven Central,Cible commune famille,Rester sur la version majeure,Avis restants si version majeure conservee,Verification,Caveat\r\n");
+        StringBuilder csv = new StringBuilder("\uFEFF" + t("csv.remediations.header", "Composant,Version installee,Priorite indicative,Avis OSV,Metadonnees OSV,Candidat indicatif,Borne commune fixed OSV non validee,Type de changement,Statut de la cible,Type de changement cible,Publication Maven Central,Cible commune famille,Rester sur la version majeure,Avis restants si version majeure conservee,Verification,Caveat") + "\r\n");
         for (Object raw : (java.util.List<?>)worksheet.get("plans")) {
             var p = Json.object(raw);
             var first = Json.arrayOrEmpty(p.get("candidates"));
@@ -76,7 +83,7 @@ public final class ReportExports {
 
     /** Declared dependency topology only. BOM provenance and convergence remain unverified. */
     public static String dependenciesCsv(Scan scan) {
-        StringBuilder csv = new StringBuilder("\uFEFFComposant,Version,Classement declare,Profondeur,Nombre de parents,Chemin exemple,BOM management\r\n");
+        StringBuilder csv = new StringBuilder("\uFEFF" + t("csv.dependencies.header", "Composant,Version,Classement declare,Profondeur,Nombre de parents,Chemin exemple,BOM management") + "\r\n");
         Map<String,Object> graph = DependencyGraph.forScan(scan);
         for (Object raw : Json.arrayOrEmpty(graph.get("components"))) {
             var item = Json.object(raw);
@@ -96,11 +103,11 @@ public final class ReportExports {
 
     /** Complete diagnostic of unqueried SBOM entries; formula-safe and never claims a historic unknown is zero. */
     public static String osvGapsCsv(Scan scan) {
-        StringBuilder csv = new StringBuilder("\uFEFFIndex SBOM,Composant,Version,Code motif,Motif,Action recommandee\r\n");
+        StringBuilder csv = new StringBuilder("\uFEFF" + t("csv.gaps.header", "Index SBOM,Composant,Version,Code motif,Motif,Action recommandee") + "\r\n");
         var diagnostics = scan.osvDiagnostics();
         if (!diagnostics.available()) {
-            String[] unknown = {"", "", "", "INCONNU", "Diagnostic non disponible pour ce rapport historique",
-                    "Relancer une analyse OSV pour obtenir un diagnostic par composant"};
+            String[] unknown = {"", "", "", "INCONNU", t("csv.gaps.historic", "Diagnostic non disponible pour ce rapport historique"),
+                    t("csv.gaps.historicAction", "Relancer une analyse OSV pour obtenir un diagnostic par composant")};
             for (int i = 0; i < unknown.length; i++) {
                 if (i > 0) csv.append(',');
                 csv.append(cell(unknown[i]));
@@ -119,6 +126,12 @@ public final class ReportExports {
         }
         return csv.toString();
     }
+
+    /** The four exports in a language (each call scoped to that language only). */
+    public static String vulnerabilitiesCsv(Scan scan, ReportLanguage l) { return ReportLanguage.render(l, () -> vulnerabilitiesCsv(scan)); }
+    public static String remediationsCsv(Scan scan, ReportLanguage l) { return ReportLanguage.render(l, () -> remediationsCsv(scan)); }
+    public static String dependenciesCsv(Scan scan, ReportLanguage l) { return ReportLanguage.render(l, () -> dependenciesCsv(scan)); }
+    public static String osvGapsCsv(Scan scan, ReportLanguage l) { return ReportLanguage.render(l, () -> osvGapsCsv(scan)); }
 
     /** Quotes everything and prevents spreadsheet formula execution even after leading whitespace. */
     static String cell(String text) {

@@ -1,5 +1,7 @@
 package com.legacyguard;
 
+import static com.legacyguard.ReportText.t;
+
 import com.legacyguard.ScanModel.BootOption;
 import com.legacyguard.ScanModel.Scan;
 import com.legacyguard.ScanModel.Vulnerability;
@@ -104,26 +106,26 @@ public final class OverrideSnippets {
 
             if (BOOT_GROUP.equals(unit.group())) {
                 beyond.add(beyond(unit, members, fullTarget, bootStay.isEmpty()
-                        ? "Modules Spring Boot : monter la version du parent (voir le plan Spring Boot), pas chaque module."
-                        : "Modules Spring Boot : couverts par la montée du parent vers " + bootStay + "."));
+                        ? t("snippets.boot.parent", "Modules Spring Boot : monter la version du parent (voir le plan Spring Boot), pas chaque module.")
+                        : t("snippets.boot.covered", "Modules Spring Boot : couverts par la montée du parent vers {0}.", bootStay)));
                 continue;
             }
 
             // Ceiling: Spring Boot-managed line, known breaking line, else next major.
-            String ceiling = nextMajor(unit.current()), reason = "montée de version majeure nécessaire";
+            String ceiling = nextMajor(unit.current()), reason = t("snippets.reason.major", "montée de version majeure nécessaire");
             if (reference != null && !extended) {
                 String managed = members.stream().map(c -> reference.managed().get(c)).filter(v -> v != null).findFirst().orElse(null);
                 if (managed != null && MavenVersion.compare(nextMinor(managed), unit.current()) > 0
                         && MavenVersion.compare(nextMinor(managed), ceiling) < 0) {
                     ceiling = nextMinor(managed);
-                    reason = "au-delà de la ligne " + MavenVersion.branch(managed) + ".x gérée par Spring Boot " + bootStay;
+                    reason = t("snippets.reason.bootLine", "au-delà de la ligne {0}.x gérée par Spring Boot {1}", MavenVersion.branch(managed), bootStay);
                 }
             }
             String[] breaking = BREAKING_LINES.get(unit.group());
             if (breaking != null && MavenVersion.compare(unit.current(), breaking[0]) < 0
                     && MavenVersion.compare(breaking[0], ceiling) <= 0) { // same limit: the breaking reason is more precise
                 ceiling = breaking[0];
-                reason = breaking[1];
+                reason = t("snippets.breaking." + unit.group(), breaking[1]);
             }
 
             // Allowed candidates: published for every member that has a known list.
@@ -173,8 +175,8 @@ public final class OverrideSnippets {
             }
             if (best.isEmpty() || bestScore > 0)
                 beyond.add(beyond(unit, members, fullTarget, best.isEmpty()
-                            ? "Aucune version compatible ne réduit les avis connus : " + reason + "."
-                            : bestScore + " avis resteraient ouverts avec " + best + " ; correction complète : " + reason + "."));
+                            ? t("snippets.beyond.none", "Aucune version compatible ne réduit les avis connus : {0}.", reason)
+                            : t("snippets.beyond.partial", "{0} avis resteraient ouverts avec {1} ; correction complète : {2}.", bestScore, best, reason)));
         }
         Map<String,String> properties = bootProperties(scan, reference, entries);
         Map<String,Object> out = new LinkedHashMap<>();
@@ -213,11 +215,10 @@ public final class OverrideSnippets {
         out.put("incomingChecked", scan.targetEvidence().incomingChecked());
         out.put("incomingComplete", scan.targetEvidence().incomingComplete());
         out.put("notice", extended
-                ? "Bloc étendu, à tester : versions mineures au-delà des lignes gérées par Spring Boot (souvent compatibles, "
-                  + "sans garantie). Pas de montée majeure ni de seuil incompatible connu ; compiler, tester et relancer l'analyse."
-                : "Bloc compatible avec la pile actuelle : pas de montée majeure, lignes gérées par Spring Boot "
-                  + (bootStay.isEmpty() ? "" : bootStay + " ") + "conservées, seuils incompatibles connus non franchis. "
-                  + "Compiler, tester et relancer l'analyse.");
+                ? t("snippets.notice.extended", "Bloc étendu, à tester : versions mineures au-delà des lignes gérées par Spring Boot (souvent compatibles, "
+                  + "sans garantie). Pas de montée majeure ni de seuil incompatible connu ; compiler, tester et relancer l'analyse.")
+                : t("snippets.notice.compatible", "Bloc compatible avec la pile actuelle : pas de montée majeure, lignes gérées par Spring Boot "
+                  + "{0}conservées, seuils incompatibles connus non franchis. Compiler, tester et relancer l'analyse.", bootStay.isEmpty() ? "" : bootStay + " "));
         return out;
     }
 

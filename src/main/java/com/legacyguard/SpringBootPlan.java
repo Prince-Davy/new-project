@@ -1,5 +1,7 @@
 package com.legacyguard;
 
+import static com.legacyguard.ReportText.t;
+
 import com.legacyguard.ScanModel.BootOption;
 import com.legacyguard.ScanModel.Scan;
 import com.legacyguard.ScanModel.Vulnerability;
@@ -96,31 +98,30 @@ public final class SpringBootPlan {
         out.put("fullFixOnBomManaged", fullFix == null ? "" : fullFix.get("version"));
         out.put("fewestOnBomManaged", fewest == null ? "" : fewest.get("version"));
         out.put("summaryLine", summary(current, allIds.size(), bestSameMajor, fullFix != null ? fullFix : fewest, fullFix != null));
-        out.put("notice", "Versions gérées lues dans les BOM Spring Boot publiés (spring-boot-dependencies et BOM importés). "
-                + "Une version fixée explicitement dans votre pom.xml n'est pas remplacée par le BOM. Compatibilité non testée.");
+        out.put("notice", t("boot.notice", "Versions gérées lues dans les BOM Spring Boot publiés (spring-boot-dependencies et BOM importés). "
+                + "Une version fixée explicitement dans votre pom.xml n'est pas remplacée par le BOM. Compatibilité non testée."));
         return out;
     }
 
     static String migrationNote(String current, String target) {
         String from = MavenVersion.segment(current, 0), to = MavenVersion.segment(target, 0);
-        if (from.equals(to)) return "Même version majeure : suivre les notes de version de chaque ligne mineure.";
-        if ("2".equals(from)) return "Spring Boot 3+ : Java 17 minimum et migration javax → jakarta ; suivre le guide de migration officiel.";
-        return "Changement de version majeure : suivre le guide de migration Spring Boot officiel.";
+        if (from.equals(to)) return t("boot.note.sameMajor", "Même version majeure : suivre les notes de version de chaque ligne mineure.");
+        if ("2".equals(from)) return t("boot.note.boot3", "Spring Boot 3+ : Java 17 minimum et migration javax → jakarta ; suivre le guide de migration officiel.");
+        return t("boot.note.major", "Changement de version majeure : suivre le guide de migration Spring Boot officiel.");
     }
 
     private static String summary(String current, int total, Map<String,Object> sameMajor, Map<String,Object> best, boolean full) {
-        StringBuilder b = new StringBuilder("Spring Boot " + current + " : ");
+        StringBuilder b = new StringBuilder(t("boot.summary.start", "Spring Boot {0} : ", current));
         if (sameMajor != null)
-            b.append("passer à ").append(sameMajor.get("version")).append(" corrige ").append(sameMajor.get("clearedAdvisories"))
-                    .append(" avis sur ").append(total);
+            b.append(t("boot.summary.sameMajor", "passer à {0} corrige {1} avis sur {2}", sameMajor.get("version"), sameMajor.get("clearedAdvisories"), total));
         if (best != null && (sameMajor == null || !best.get("version").equals(sameMajor.get("version")))) {
-            if (sameMajor != null) b.append(" ; ");
-            b.append(best.get("version")).append(" corrige ").append(best.get("clearedAdvisories")).append(" avis")
-                    .append(full ? " (toutes les dépendances gérées par Spring Boot)" : "")
-                    .append("MAJOR".equals(best.get("change")) ? ", migration majeure" : "");
+            if (sameMajor != null) b.append(t("boot.summary.sep", " ; "));
+            b.append(t("boot.summary.best", "{0} corrige {1} avis", best.get("version"), best.get("clearedAdvisories")))
+                    .append(full ? t("boot.summary.full", " (toutes les dépendances gérées par Spring Boot)") : "")
+                    .append("MAJOR".equals(best.get("change")) ? t("boot.summary.major", ", migration majeure") : "");
         }
         int outside = best == null ? 0 : ((List<?>) best.get("outsideBom")).size();
-        if (outside > 0) b.append(" ; ").append(outside).append(" dépendance(s) hors BOM à mettre à jour séparément");
+        if (outside > 0) b.append(t("boot.summary.outside", " ; {0} dépendance(s) hors BOM à mettre à jour séparément", outside));
         return b.append(".").toString();
     }
 }

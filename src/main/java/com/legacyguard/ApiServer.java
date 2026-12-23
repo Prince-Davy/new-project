@@ -225,21 +225,24 @@ public final class ApiServer implements AutoCloseable {
                 if (parts.length == 6 && "report".equals(parts[5]) && method.equals("GET")) {
                     var found = store.find(id);
                     if (found.isEmpty()) { error(exchange, 404, "Scan not found"); return; }
-                    exchange.getResponseHeaders().set("Content-Disposition", "attachment; filename=legacyguard-" + id + ".html");
-                    send(exchange, 200, "text/html; charset=utf-8", HtmlReport.render(found.get()).getBytes(StandardCharsets.UTF_8)); return;
+                    ReportLanguage language = reportLanguage(exchange);
+                    exchange.getResponseHeaders().set("Content-Disposition", "attachment; filename=legacyguard-" + id + language.fileSuffix() + ".html");
+                    send(exchange, 200, "text/html; charset=utf-8", HtmlReport.render(found.get(), language).getBytes(StandardCharsets.UTF_8)); return;
                 }
                 if (parts.length == 6 && "vulnerabilities.csv".equals(parts[5]) && method.equals("GET")) {
                     var found = store.find(id);
                     if (found.isEmpty()) { error(exchange, 404, "Scan not found"); return; }
-                    exchange.getResponseHeaders().set("Content-Disposition", "attachment; filename=legacyguard-" + id + "-vulnerabilities.csv");
-                    send(exchange, 200, "text/csv; charset=utf-8", ReportExports.vulnerabilitiesCsv(found.get()).getBytes(StandardCharsets.UTF_8)); return;
+                    ReportLanguage language = reportLanguage(exchange);
+                    exchange.getResponseHeaders().set("Content-Disposition", "attachment; filename=legacyguard-" + id + language.fileSuffix() + "-vulnerabilities.csv");
+                    send(exchange, 200, "text/csv; charset=utf-8", ReportExports.vulnerabilitiesCsv(found.get(), language).getBytes(StandardCharsets.UTF_8)); return;
                 }
                 if (parts.length == 6 && "osv-gaps.csv".equals(parts[5]) && method.equals("GET")) {
                     var found = store.find(id);
                     if (found.isEmpty()) { error(exchange, 404, "Scan not found"); return; }
-                    exchange.getResponseHeaders().set("Content-Disposition", "attachment; filename=legacyguard-" + id + "-osv-gaps.csv");
+                    ReportLanguage language = reportLanguage(exchange);
+                    exchange.getResponseHeaders().set("Content-Disposition", "attachment; filename=legacyguard-" + id + language.fileSuffix() + "-osv-gaps.csv");
                     send(exchange, 200, "text/csv; charset=utf-8",
-                            ReportExports.osvGapsCsv(found.get()).getBytes(StandardCharsets.UTF_8)); return;
+                            ReportExports.osvGapsCsv(found.get(), language).getBytes(StandardCharsets.UTF_8)); return;
                 }
                 if (parts.length == 6 && "dependencies".equals(parts[5]) && method.equals("GET")) {
                     var found = store.find(id);
@@ -249,8 +252,9 @@ public final class ApiServer implements AutoCloseable {
                 if (parts.length == 6 && "dependencies.csv".equals(parts[5]) && method.equals("GET")) {
                     var found = store.find(id);
                     if (found.isEmpty()) { error(exchange, 404, "Scan not found"); return; }
-                    exchange.getResponseHeaders().set("Content-Disposition", "attachment; filename=legacyguard-" + id + "-dependencies.csv");
-                    send(exchange, 200, "text/csv; charset=utf-8", ReportExports.dependenciesCsv(found.get()).getBytes(StandardCharsets.UTF_8)); return;
+                    ReportLanguage language = reportLanguage(exchange);
+                    exchange.getResponseHeaders().set("Content-Disposition", "attachment; filename=legacyguard-" + id + language.fileSuffix() + "-dependencies.csv");
+                    send(exchange, 200, "text/csv; charset=utf-8", ReportExports.dependenciesCsv(found.get(), language).getBytes(StandardCharsets.UTF_8)); return;
                 }
                 if (parts.length == 6 && "maven-evidence".equals(parts[5])) {
                     var found = store.find(id);
@@ -361,8 +365,9 @@ public final class ApiServer implements AutoCloseable {
                 if (parts.length == 6 && "remediations.csv".equals(parts[5]) && method.equals("GET")) {
                     var found = store.find(id);
                     if (found.isEmpty()) { error(exchange, 404, "Scan not found"); return; }
-                    exchange.getResponseHeaders().set("Content-Disposition", "attachment; filename=legacyguard-" + id + "-remediations.csv");
-                    send(exchange, 200, "text/csv; charset=utf-8", ReportExports.remediationsCsv(found.get()).getBytes(StandardCharsets.UTF_8)); return;
+                    ReportLanguage language = reportLanguage(exchange);
+                    exchange.getResponseHeaders().set("Content-Disposition", "attachment; filename=legacyguard-" + id + language.fileSuffix() + "-remediations.csv");
+                    send(exchange, 200, "text/csv; charset=utf-8", ReportExports.remediationsCsv(found.get(), language).getBytes(StandardCharsets.UTF_8)); return;
                 }
                 if (parts.length == 6 && "compare".equals(parts[5]) && method.equals("GET")) {
                     var found = store.find(id);
@@ -450,6 +455,22 @@ public final class ApiServer implements AutoCloseable {
     private static void error(HttpExchange exchange, int code, String message) throws IOException {
         json(exchange, code, Map.of("error", message));
     }
+    /**
+     * ?lang= of a report or export (3.0, lot 1C-1): absent means French, as before; fr or en; anything else is a 400
+     * (IllegalArgumentException), before any byte is sent. Only one lang parameter is read; others are refused.
+     */
+    static ReportLanguage reportLanguage(HttpExchange exchange) {
+        String query = exchange.getRequestURI().getRawQuery();
+        String value = null;
+        if (query != null) for (String pair : query.split("&", -1)) {
+            if (!pair.equals("lang") && !pair.startsWith("lang=")) continue;
+            // ?lang (no value), ?lang= (empty) and a repeated lang are refused like an unknown language: 400, no effect.
+            if (value != null) throw new IllegalArgumentException("Langue de rapport non prise en charge. Langues disponibles : fr, en.");
+            value = pair.equals("lang") ? "" : pair.substring("lang=".length());
+        }
+        return ReportLanguage.parse(value);
+    }
+
     /** Module java-patch, loaded on first allowed use (the route was decided before), then kept. */
     private Modules.Patches patches(Capabilities.Operation op) {
         Modules.Patches p = patches;

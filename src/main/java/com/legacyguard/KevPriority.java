@@ -1,5 +1,7 @@
 package com.legacyguard;
 
+import static com.legacyguard.ReportText.t;
+
 import com.legacyguard.ScanModel.EpssEvidence;
 import com.legacyguard.ScanModel.EpssScore;
 import com.legacyguard.ScanModel.KevEvidence;
@@ -91,13 +93,12 @@ public final class KevPriority {
         int named = groups.size() <= MAX_SUMMARY_LINES ? groups.size() : MAX_SUMMARY_LINES - 1;
         List<String> lines = new ArrayList<>();
         for (Group group : groups.subList(0, named))
-            lines.add("CISA KEV : " + group.component() + " @ " + group.version()
-                    + " (" + String.join(", ", group.cves()) + ") : exploitation observée dans la nature ; "
-                    + "prioriser l'analyse de l'exposition et la correction.");
+            lines.add(t("kev.line", "CISA KEV : {0} @ {1} ({2}) : exploitation observée dans la nature ; "
+                    + "prioriser l'analyse de l'exposition et la correction.", group.component(), group.version(), String.join(", ", group.cves())));
         int hidden = groups.size() - named;
         if (hidden > 0)
-            lines.add("CISA KEV : " + hidden + (hidden == 1 ? " autre composant" : " autres composants")
-                    + " avec exploitation observée ; voir le détail des avis.");
+            lines.add(hidden == 1 ? t("kev.more.one", "CISA KEV : {0} autre composant avec exploitation observée ; voir le détail des avis.", hidden)
+                    : t("kev.more.many", "CISA KEV : {0} autres composants avec exploitation observée ; voir le détail des avis.", hidden));
         return List.copyOf(lines);
     }
 
@@ -165,9 +166,8 @@ public final class KevPriority {
                 .map(Map.Entry::getKey).toList();
         String listed = String.join(", ", names.subList(0, Math.min(3, names.size())))
                 + (names.size() > 3 ? " (+" + (names.size() - 3) + ")" : "");
-        return Optional.of("EPSS ≥ 10 % : " + count + " avis"
-                + " hors KEV avec une probabilité élevée d'exploitation sous 30 jours (" + listed
-                + ") ; à traiter juste après les failles KEV.");
+        return Optional.of(t("epss.line", "EPSS ≥ 10 % : {0} avis hors KEV avec une probabilité élevée d'exploitation sous 30 jours ({1}) ; "
+                + "à traiter juste après les failles KEV.", count, listed));
     }
 
     /** Stable order for tables and exports: KEV-listed advisories first, existing order otherwise. */

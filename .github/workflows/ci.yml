@@ -39,10 +39,21 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/pw"
           "$RUNNER_TEMP/pw/bin/pip" install --quiet playwright
           "$RUNNER_TEMP/pw/bin/python" tests/browser_1b.py
+      # 3.0 lot 1C-1: French and English client reports, printed to PDF in Chrome (R11) and chosen in the interface (R12).
+      - name: Client reports FR/EN, PDF and interface (lot 1C-1)
+        env:
+          LG_CHROME: /usr/bin/google-chrome
+        run: |
+          command -v pdftotext >/dev/null || sudo apt-get install -y --no-install-recommends poppler-utils
+          "$RUNNER_TEMP/pw/bin/python" tests/report_i18n_1c1.py
       - name: Keep the browser report
         if: always()
         uses: actions/upload-artifact@v6
         with:
           name: browser-1b
-          path: build/browser-1b.json
+          path: |
+            build/browser-1b.json
+            build/report-i18n-1c1.json
+            build/rapport-petclinic-fr.pdf
+            build/rapport-petclinic-en.pdf
           if-no-files-found: ignore

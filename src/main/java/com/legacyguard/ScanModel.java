@@ -1,5 +1,7 @@
 package com.legacyguard;
 
+import static com.legacyguard.ReportText.t;
+
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -170,30 +172,30 @@ public final class ScanModel {
         }
         public String title() {
             return switch (reason) {
-                case "MISSING_COORDINATES" -> "Coordonnées Maven incomplètes";
-                case "MISSING_VERSION" -> "Version absente";
-                case "UNSUPPORTED_ECOSYSTEM" -> "Écosystème non pris en charge par ce contrôle Maven";
-                case "QUERY_LIMIT" -> "Limite de 1 000 requêtes atteinte";
-                case "OSV_REQUEST_FAILED" -> "Requête OSV interrompue";
-                case "OSV_INVALID_RESPONSE" -> "Réponse OSV inexploitable";
-                case "OSV_PAGINATION_LIMIT" -> "Pagination OSV inachevée";
-                case "NOT_ATTEMPTED_AFTER_FAILURE" -> "Non interrogé après une interruption";
-                case "NOT_REQUESTED" -> "Recherche OSV non activée";
-                default -> "Motif non déterminé";
+                case "MISSING_COORDINATES" -> t("gap.title." + "MISSING_COORDINATES", "Coordonnées Maven incomplètes");
+                case "MISSING_VERSION" -> t("gap.title." + "MISSING_VERSION", "Version absente");
+                case "UNSUPPORTED_ECOSYSTEM" -> t("gap.title." + "UNSUPPORTED_ECOSYSTEM", "Écosystème non pris en charge par ce contrôle Maven");
+                case "QUERY_LIMIT" -> t("gap.title." + "QUERY_LIMIT", "Limite de 1 000 requêtes atteinte");
+                case "OSV_REQUEST_FAILED" -> t("gap.title." + "OSV_REQUEST_FAILED", "Requête OSV interrompue");
+                case "OSV_INVALID_RESPONSE" -> t("gap.title." + "OSV_INVALID_RESPONSE", "Réponse OSV inexploitable");
+                case "OSV_PAGINATION_LIMIT" -> t("gap.title." + "OSV_PAGINATION_LIMIT", "Pagination OSV inachevée");
+                case "NOT_ATTEMPTED_AFTER_FAILURE" -> t("gap.title." + "NOT_ATTEMPTED_AFTER_FAILURE", "Non interrogé après une interruption");
+                case "NOT_REQUESTED" -> t("gap.title." + "NOT_REQUESTED", "Recherche OSV non activée");
+                default -> t("gap.title.OTHER", "Motif non déterminé");
             };
         }
         public String action() {
             return switch (reason) {
-                case "MISSING_COORDINATES" -> "Vérifier groupId/artifactId dans le SBOM et sa génération Maven.";
-                case "MISSING_VERSION" -> "Générer un SBOM avec les versions Maven réellement résolues.";
-                case "UNSUPPORTED_ECOSYSTEM" -> "Utiliser un analyseur compatible avec cet écosystème ; ne pas le déclarer Maven artificiellement.";
-                case "QUERY_LIMIT" -> "Réaliser des contrôles par périmètre réduit ; vérifier les dépendances restantes.";
-                case "OSV_REQUEST_FAILED" -> "Contrôler la connectivité et la disponibilité d’OSV, puis relancer.";
-                case "OSV_INVALID_RESPONSE" -> "Examiner la réponse OSV et réessayer la recherche.";
-                case "OSV_PAGINATION_LIMIT" -> "Réduire le périmètre ou compléter la recherche manuellement.";
-                case "NOT_ATTEMPTED_AFTER_FAILURE" -> "Relancer l’analyse après résolution de l’erreur précédente.";
-                case "NOT_REQUESTED" -> "Relancer l’analyse en activant la recherche OSV en ligne.";
-                default -> "Examiner la dépendance et le périmètre de l’analyse.";
+                case "MISSING_COORDINATES" -> t("gap.action." + "MISSING_COORDINATES", "Vérifier groupId/artifactId dans le SBOM et sa génération Maven.");
+                case "MISSING_VERSION" -> t("gap.action." + "MISSING_VERSION", "Générer un SBOM avec les versions Maven réellement résolues.");
+                case "UNSUPPORTED_ECOSYSTEM" -> t("gap.action." + "UNSUPPORTED_ECOSYSTEM", "Utiliser un analyseur compatible avec cet écosystème ; ne pas le déclarer Maven artificiellement.");
+                case "QUERY_LIMIT" -> t("gap.action." + "QUERY_LIMIT", "Réaliser des contrôles par périmètre réduit ; vérifier les dépendances restantes.");
+                case "OSV_REQUEST_FAILED" -> t("gap.action." + "OSV_REQUEST_FAILED", "Contrôler la connectivité et la disponibilité d’OSV, puis relancer.");
+                case "OSV_INVALID_RESPONSE" -> t("gap.action." + "OSV_INVALID_RESPONSE", "Examiner la réponse OSV et réessayer la recherche.");
+                case "OSV_PAGINATION_LIMIT" -> t("gap.action." + "OSV_PAGINATION_LIMIT", "Réduire le périmètre ou compléter la recherche manuellement.");
+                case "NOT_ATTEMPTED_AFTER_FAILURE" -> t("gap.action." + "NOT_ATTEMPTED_AFTER_FAILURE", "Relancer l’analyse après résolution de l’erreur précédente.");
+                case "NOT_REQUESTED" -> t("gap.action." + "NOT_REQUESTED", "Relancer l’analyse en activant la recherche OSV en ligne.");
+                default -> t("gap.action.OTHER", "Examiner la dépendance et le périmètre de l’analyse.");
             };
         }
         public Map<String,Object> toMap() {

@@ -18,6 +18,7 @@ java -ea -cp build/classes:build/test-classes com.legacyguard.CompatibilityTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.CompatibilityAuditTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.CapabilitiesTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.ModularityTests
+java -ea -cp build/classes:build/test-classes com.legacyguard.ReportI18nTests
 LEGACYGUARD_DATA_DIR="$(mktemp -d)/scans" java -ea -cp build/classes:build/test-classes com.legacyguard.ProjectInitTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.GitHubPullRequestTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.IncomingDependenciesTests
@@ -37,3 +38,6 @@ if command -v jar >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then ba
 # 3.0 lot 1B: physical isolation of the distributions (clean source copies, JAR contents, jdeps, tampering, real 2.3.2
 # and lot 1 reports, missions, refusals). Report: build/isolation-1b.json. The browser checks (P10) are tests/browser_1b.py.
 if command -v jdeps >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then python3 tests/isolation_1b.py; fi
+# 3.0 lot 1C-1: client reports in French and English (French byte-identical to main, business data FR = EN, CSV,
+# historic reports, three distributions). PDF and interface checks run when Playwright is installed. Report: build/report-i18n-1c1.json.
+if command -v jar >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then python3 tests/report_i18n_1c1.py --no-browser; fi

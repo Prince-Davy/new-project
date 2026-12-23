@@ -21,8 +21,7 @@ public final class ScanEngine implements Modules.Analyzer {
     /** Network requests sent again (OSV, Maven Central) since this engine was created: slow external sources. */
     @Override public int networkRetries() { return osv.retries() + central.retries(); }
 
-    static final String BOOT_PLAN_UNAVAILABLE = "Plan Spring Boot indisponible : Maven Central n'a pas fourni les BOM Spring Boot "
-            + "pendant cette analyse (réseau ou limitation de débit). Relancez l'analyse pour obtenir les options de montée.";
+    static final String BOOT_PLAN_UNAVAILABLE = ReportText.stored("stored.bootPlanUnavailable");
     private boolean verifyTargets = true;
     /** Tests with a scripted OSV server can disable target probing to keep their request counts exact. */
     ScanEngine withoutTargetVerification() { this.verifyTargets = false; return this; }
@@ -77,13 +76,11 @@ public final class ScanEngine implements Modules.Analyzer {
             releaseEvidence = central.check(List.copyOf(coordinates));
             int stale = central.staleReads() - staleBefore;
             if (stale > 0)
-                warnings.add("Maven Central injoignable pendant l'analyse : " + stale + " liste(s) de versions publiées reprise(s) du cache local"
-                        + " (30 jours au plus) ; les publications les plus récentes peuvent manquer. Relancez l'analyse plus tard.");
+                warnings.add(ReportText.stored("stored.centralStale", stale));
             if (!releaseEvidence.unreadable().isEmpty()) {
                 var list = releaseEvidence.unreadable();
-                warnings.add("Maven Central : " + list.size() + " artefact(s) illisible(s) après "
-                        + MavenCentralClient.ATTEMPTS + " tentatives (" + String.join(", ", list.subList(0, Math.min(3, list.size())))
-                        + (list.size() > 3 ? "…" : "") + ") ; leurs versions cibles ne sont pas confirmées comme publiées. Relancez l'analyse.");
+                warnings.add(ReportText.stored("stored.centralUnreadable", list.size(), MavenCentralClient.ATTEMPTS,
+                        String.join(", ", list.subList(0, Math.min(3, list.size()))) + (list.size() > 3 ? "…" : "")));
             }
         }
         for (var gap : result.gaps()) {
@@ -97,14 +94,14 @@ public final class ScanEngine implements Modules.Analyzer {
         String status = fullyChecked ? "CHECKED" : "PARTIAL";
         Integer score = fullyChecked ? Math.min(100, vulnerabilities.size() * 15) : null;
         if (!result.warning().isBlank()) warnings.add(result.warning());
-        if (skipped > 0) warnings.add(skipped + " composants non contrôlés par OSV (coordonnées incomplètes ou non prises en charge)");
+        if (skipped > 0) warnings.add(ReportText.stored("stored.skipped", skipped));
         SbomInventory.closeWarnings(inventory, warnings, gaps, confirmedQueries, true);
         String boot = inventory.springBootVersion();
         BootEvidence bootEvidence = !vulnerabilities.isEmpty() && !boot.isBlank()
                 ? bootBoms.check(boot, inventory.components().stream().map(c -> c.group() + ":" + c.name()).toList())
                 : BootEvidence.unavailable();
         if (central.enabled() && !vulnerabilities.isEmpty() && !boot.isBlank() && MavenVersion.isUsable(boot) && !bootEvidence.available())
-            warnings.add(BOOT_PLAN_UNAVAILABLE);
+            warnings.add(ReportText.stored("stored.bootPlanUnavailable"));
         Scan scan = SbomInventory.finish(inventory, status, score, vulnerabilities, warnings, confirmedQueries, gaps,
                 kevEvidence, epssEvidence, releaseEvidence, bootEvidence, true);
         // Proposed versions are themselves checked on OSV, then targets are recomputed.
