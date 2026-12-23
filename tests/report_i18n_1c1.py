@@ -161,7 +161,14 @@ def main():
         trap = iso.Trap()
         with iso.Server(jars["standard"], scans, os.path.join(work, "travail"), trap=trap) as s:
             viewer = s.login("VIEWER")
-            hashes = {sid: {r: hashlib.sha256(raw_bytes(viewer, sid, r)[1]).hexdigest() for r in ROUTES} for sid in sorted(ids)}
+            bodies = {sid: {r: raw_bytes(viewer, sid, r)[1] for r in ROUTES} for sid in sorted(ids)}
+            # Print PR: the only change to the HTML report is one print rule. Each report must carry it exactly once and,
+            # with it removed, match main 8db839c byte for byte; the 4 CSV are compared as they are. The reference file
+            # is never regenerated.
+            rule = PRINT_RULE.encode()
+            rule_count = {sid: b["report"].count(rule) for sid, b in bodies.items()}
+            hashes = {sid: {r: hashlib.sha256(b[r].replace(rule, b"") if r == "report" else b[r]).hexdigest() for r in ROUTES}
+                      for sid, b in bodies.items()}
             if a.write_baseline:
                 real = {sid: h for sid, h in hashes.items() if ids[sid]["version"] != "crafted"}
                 os.makedirs(os.path.dirname(BASELINE), exist_ok=True)
@@ -169,8 +176,12 @@ def main():
                 print(f"empreintes de référence écrites : {BASELINE} ({len(real)} rapports × {len(ROUTES)} sorties)"); return
             base = json.load(open(BASELINE))["sha256"]
             diff = [f"{sid[:8]} {r}" for sid in base for r in ROUTES if hashes.get(sid, {}).get(r) != base[sid][r]]
-            record("R1", "rapport et 4 CSV par défaut identiques à main 8db839c", f"{len(base) * len(ROUTES)} sorties identiques (SHA-256)",
+            record("R1", "rapport et 4 CSV par défaut identiques à main 8db839c (rapport : hors la seule règle d'impression ajoutée)",
+                   f"{len(base) * len(ROUTES)} sorties identiques (SHA-256)",
                    diff or f"{len(base) * len(ROUTES)} identiques", not diff, proof="tests/fixtures/report-i18n/baseline-sha256.json")
+            wrong = {sid[:8]: n for sid, n in rule_count.items() if n != 1}
+            record("R1", "règle d'impression des blocs de code présente une fois dans chaque rapport", f"{len(bodies)} rapports × 1",
+                   wrong or f"{len(bodies)}/{len(bodies)}", not wrong)
             diff = [f"{sid[:8]} {r}" for sid in ids for r in ROUTES if raw_bytes(viewer, sid, r, "fr")[1] != raw_bytes(viewer, sid, r)[1]]
             record("R2", "?lang=fr identique au défaut", "identique à l'octet", diff or "identique", not diff)
             all_scans = {sid: json.load(open(os.path.join(scans, sid + ".json"))) for sid in ids}
@@ -270,6 +281,11 @@ def main():
     sys.exit(1 if failed else 0)
 
 
+PRINT_FACTS = {}
+# The single print rule added by the print PR, exactly as written in HtmlReport.PRINT_CODE_WRAP.
+PRINT_RULE = "pre{white-space:pre-wrap;overflow-wrap:anywhere}"
+
+
 def browser_checks(jar, scans, ids, work):
     try:
         from playwright.sync_api import sync_playwright
@@ -277,41 +293,68 @@ def browser_checks(jar, scans, ids, work):
         record("R11", "navigateur", "Playwright disponible", "absent", False); return
     import browser_1b as bb
     pc = next(sid for sid, m in ids.items() if m["version"] == "petclinic")
+    scans_by_id = {pc: json.load(open(os.path.join(scans, pc + ".json")))}
     with iso.Server(jar, scans, os.path.join(work, "travail navigateur")) as s, sync_playwright() as pw:
         exe = bb.chrome()
         browser = pw.chromium.launch(headless=True, executable_path=exe, args=["--no-proxy-server"]) if exe else pw.chromium.launch(headless=True)
         page = browser.new_context().new_page()
+        # The printable width of A4 with 12 mm side margins: 186 mm = 703 CSS px at 96 dpi. Layout is measured there.
+        a4 = browser.new_context(viewport={"width": 703, "height": 1000})
         bb.login(page, s.base, s.codes, "VIEWER")
         external = []
         for lang in ("fr", "en"):
             # The route answers with a download: its HTML is loaded as the file a client would open, with no base address.
             report = fetch(s.login("VIEWER"), pc, "report", "en" if lang == "en" else None)[1]
-            p = page.context.new_page()
+            p = a4.new_page()
             p.on("request", lambda r: external.append(r.url) if not r.url.startswith("data:") and r.url != "about:blank" else None)
             p.set_content(report, wait_until="load")
             p.emulate_media(media="print")
-            overflow = p.evaluate("""() => [...document.querySelectorAll('table, pre, p, li, td')]
-                .filter(e => e.scrollWidth > e.clientWidth + 2 && getComputedStyle(e).overflowX !== 'auto').length""")
+            # Print PR: at A4 width, no element (code blocks and tables included) may be wider than its box, and the document
+            # may not be wider than the page: a wider document makes Chromium shrink the whole page.
+            overflow = p.evaluate("""() => [...document.querySelectorAll('body *')].filter(e => e.scrollWidth > e.clientWidth + 1)
+                .map(e => `${e.tagName.toLowerCase()} ${e.scrollWidth}>${e.clientWidth}`)""")
             body_w = p.evaluate("() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]")
+            # Table readability: no cell narrower than 4 characters of its own font.
+            narrow = p.evaluate("""() => [...document.querySelectorAll('td, th')].filter(c => c.textContent.trim() &&
+                c.clientWidth < 4 * parseFloat(getComputedStyle(c).fontSize)).length""")
             pdf = os.path.join(work, f"rapport-petclinic-{lang}.pdf")
             p.pdf(path=pdf, format="A4", print_background=True, margin={"top": "15mm", "bottom": "15mm", "left": "12mm", "right": "12mm"})
             pages = int(re.search(r"Pages:\s+(\d+)", subprocess.run(["pdfinfo", pdf], capture_output=True, text=True).stdout).group(1))
             text = subprocess.run(["pdftotext", "-layout", pdf, "-"], capture_output=True, text=True).stdout
             widths = subprocess.run(["pdftotext", "-bbox", pdf, "-"], capture_output=True, text=True).stdout
             beyond = [float(x) for x in re.findall(r'xMax="([\d.]+)"', widths) if float(x) > 595.3]
-            ids_ok = all(x in text for x in ("CVE-", "mysql:mysql-connector-java", "org.springframework"))
+            # No identifier lost: every advisory id, alias and component coordinate of the scan is in the PDF text, line
+            # breaks inside a narrow cell rejoined (a long coordinate may wrap; it must not disappear).
+            compact = re.sub(r"\s+", "", subprocess.run(["pdftotext", "-raw", pdf, "-"], capture_output=True, text=True).stdout)
+            scan_pc = scans_by_id[pc]
+            expected_ids = {x for v in scan_pc["vulnerabilities"] for x in [v["id"], *v.get("aliases", [])]} \
+                | {v["component"] for v in scan_pc["vulnerabilities"]}
+            missing_ids = sorted(x for x in expected_ids if re.sub(r"\s+", "", x) not in compact)
+            ids_ok = not missing_ids
             # No text lost: every line of every code block ends inside the PDF text (a wide block shrinks the page, it
             # is not cut; that scaling is reported, a print-layout change is proposed separately).
             flat = subprocess.run(["pdftotext", "-raw", pdf, "-"], capture_output=True, text=True).stdout.replace("\n", " ")
             lines = [l.strip() for blk in re.findall(r"(?s)<pre>(.*?)</pre>", report) for l in html.unescape(blk).split("\n") if l.strip()]
             lost = [l for l in lines if l[-20:] not in flat]
-            record("R11", f"impression PDF {lang.upper()}", "A4, aucun mot hors page, aucune fin de ligne perdue, identifiants présents",
-                   f"{pages} pages, {len(beyond)} mot(s) hors page, {len(lost)}/{len(lines)} ligne(s) de code perdue(s), identifiants {'oui' if ids_ok else 'non'} "
-                   f"(observation : {overflow} bloc(s) plus large(s) que la page, page {body_w[0]} px pour {body_w[1]})",
-                   pages > 0 and not beyond and not lost and ids_ok and (lang == "fr" or "Executive summary" in text))
+            heights = [float(a) - float(c) for c, a in re.findall(r'yMin="([\d.]+)" xMax="[\d.]+" yMax="([\d.]+)"', widths)]
+            median_h = sorted(heights)[len(heights) // 2] if heights else 0
+            exec_ok = "Executive summary" in text if lang == "en" else "Synthèse" in text
+            record("R11", f"impression PDF {lang.upper()}",
+                   "A4 : 0 élément plus large que sa boîte, document à la largeur de la page, 0 mot hors page, 0 ligne de code perdue, "
+                   "cellules lisibles, identifiants et synthèse présents",
+                   f"{pages} pages, {len(overflow)} débordement(s) {overflow[:3]}, document {body_w[0]} px pour {body_w[1]}, {len(beyond)} mot(s) hors page, "
+                   f"{len(lost)}/{len(lines)} ligne(s) de code perdue(s), {len(expected_ids) - len(missing_ids)}/{len(expected_ids)} identifiants "
+                   f"{missing_ids[:3] if missing_ids else ''}, {narrow} cellule(s) trop étroite(s), hauteur médiane des mots {median_h:.2f} pt",
+                   pages > 0 and not overflow and body_w[0] <= body_w[1] and not beyond and not lost and not narrow and ids_ok and exec_ok)
+            PRINT_FACTS[lang] = {"pages": pages, "median_word_pt": round(median_h, 2), "code_lines": len(lines)}
             os.makedirs(os.path.join(REPO, "build"), exist_ok=True)
             shutil.copy2(pdf, os.path.join(REPO, "build", os.path.basename(pdf)))
             p.close()
+        if len(PRINT_FACTS) == 2:
+            fr, en = PRINT_FACTS["fr"], PRINT_FACTS["en"]
+            record("R11", "impression : même échelle de texte en FR et EN", "hauteur médiane des mots identique à 0,2 pt près, mêmes blocs de code",
+                   f"FR {fr['median_word_pt']} pt / EN {en['median_word_pt']} pt, {fr['code_lines']} / {en['code_lines']} lignes de code",
+                   abs(fr["median_word_pt"] - en["median_word_pt"]) <= 0.2 and fr["code_lines"] == en["code_lines"])
         record("R10", "rapport : aucune ressource externe chargée", "0 requête hors 127.0.0.1", external or "0", not external)
         # R12: the interface (French) offers the report language next to the downloads.
         page.click(f'[data-open="{pc}"]'); page.wait_for_selector("#delete-scan", timeout=20000)
