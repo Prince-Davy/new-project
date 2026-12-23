@@ -17,6 +17,12 @@ import java.util.Map;
  * translated; stored text the catalogue does not know is shown as recorded and marked.
  */
 public final class HtmlReport {
+    /**
+     * Print only: long code lines wrap inside the page instead of widening the document, which made Chromium shrink every
+     * printed page. On screen, code blocks keep their exact lines. The copied text is the same: only its display wraps.
+     */
+    static final String PRINT_CODE_WRAP = "pre{white-space:pre-wrap;overflow-wrap:anywhere}";
+
     private HtmlReport() {}
     public static String escape(String text) {
         if (text == null) return "";
@@ -190,7 +196,7 @@ public final class HtmlReport {
                 .append(".notice{padding:12px 16px;background:#fff8e4;border-left:4px solid #e6a23c;margin:12px 0;font-size:12px}")
                 .append(".metric{display:inline-block;padding:13px;border:1px solid #dae1e8;border-radius:10px;margin:5px 9px 5px 0;min-width:125px}")
                 .append(".metric strong{display:block;font-size:28px}.decision{border:2px solid #e4d8ff;padding:14px 20px;border-radius:12px;background:#faf8ff}.decision li{margin:8px 0}.kev{color:#8e2d15;font-weight:bold}.priority{font-weight:bold}a{color:#285ec5}small{display:block;color:#697a92}")
-                .append("@media print{body{margin:0}.metric{break-inside:avoid}tr{break-inside:avoid}a{color:#192338}}</style></head><body>")
+                .append("@media print{body{margin:0}.metric{break-inside:avoid}tr{break-inside:avoid}a{color:#192338}" + PRINT_CODE_WRAP + "}</style></head><body>")
                 .append(t("report.kicker", "<p class='muted'>LEGACYGUARD / RAPPORT DE DÉPENDANCES ET DE REMÉDIATION</p><h1>"))
                 .append(escape(scan.project())).append(t("report.reference", "</h1><p class='muted'>Référence ")).append(escape(scan.id()))
                 .append(t("report.date", " · Analyse du ")).append(escape(scan.createdAt())).append("</p>")
