@@ -8,14 +8,20 @@ Cette PR n'ajoute ni route, ni bouton, ni HTML, ni nouvelle sortie : le document
 ## Couverture
 
 L'état se décide dans cet ordre ; la première règle remplie l'emporte. Le dénominateur est toujours l'inventaire
-réel (`components`), jamais un total annoncé plus petit.
+réel (`components`), jamais un total annoncé différent.
 
 | Ordre | État | Condition |
 |---|---|---|
-| 1 | `UNMEASURED` | `osvCoverage` absent ou indisponible (archive antérieure à la mesure) |
-| 2 | `UNVERIFIED` | `NOT_CHECKED`, 0 composant interrogé ou inventaire vide |
-| 3 | `PARTIAL` | statut autre que `CHECKED`, total annoncé différent de l'inventaire, interrogés < inventaire, ou au moins une lacune |
-| 4 | `COMPLETE` | `CHECKED`, inventaire entier interrogé, sans lacune |
+| 1 | `UNVERIFIED` | aucune recherche OSV (statut autre que `CHECKED` ou `PARTIAL`, par exemple `NOT_CHECKED`), qu'une mesure de couverture existe ou non |
+| 2 | `UNMEASURED` | pas de mesure de couverture (archive antérieure à la mesure) |
+| 3 | `UNMEASURED` | compteurs incohérents avec l'inventaire (total annoncé ≠ inventaire), cause `INVENTORY_MISMATCH` |
+| 4 | `UNVERIFIED` | 0 composant interrogé ou inventaire vide |
+| 5 | `PARTIAL` | statut `PARTIAL`, interrogés < inventaire, ou au moins une lacune |
+| 6 | `COMPLETE` | `CHECKED`, inventaire entier interrogé, sans lacune |
+
+`queried` et `notQueried` ne sont publiés que si les compteurs sont cohérents (`countersConsistent`). Sinon ils
+valent `null`, jamais 0 ni une valeur négative, et les valeurs brutes restent à part dans `announced`. La disponibilité
+de la mesure (`measured`) est indépendante de l'état : une archive hors ligne est `UNVERIFIED` avec `measured = false`.
 
 Les causes sont tirées des motifs existants :
 
@@ -26,8 +32,9 @@ Les causes sont tirées des motifs existants :
 | `INVENTORY_NOT_QUERYABLE` | `MISSING_COORDINATES`, `MISSING_VERSION`, `UNSUPPORTED_ECOSYSTEM` |
 | `QUERY_LIMIT` | `QUERY_LIMIT` |
 
-Sans motif enregistré, la cause vaut `INVENTORY_MISMATCH` (total annoncé ≠ inventaire), `OSV_RESPONSE_INCOMPLETE`
-(statut `PARTIAL` alors que tout a été interrogé) ou `UNAVAILABLE`. Plusieurs familles de motifs donnent `MULTIPLE`.
+Sans motif enregistré, la cause vaut `OFFLINE` (`NOT_CHECKED`), `MEASUREMENT_ABSENT`, `INVENTORY_MISMATCH`,
+`OSV_RESPONSE_INCOMPLETE` (statut `PARTIAL` alors que tout a été interrogé) ou `UNAVAILABLE`. Plusieurs familles
+de motifs donnent `MULTIPLE`.
 
 ## Comptes mesurés
 
@@ -36,17 +43,21 @@ Sans motif enregistré, la cause vaut `INVENTORY_MISMATCH` (total annoncé ≠ i
 - **Gravité** : la plus haute parmi les enregistrements. `MODERATE` compte comme `MEDIUM`, et une valeur absente ou
   inconnue donne `UNKNOWN`.
 - **CVE KEV** : un alias présent dans le relevé KEV de l'analyse. Une CVE compte une fois, quels que soient ses
-  identifiants OSV ou ses composants.
+  identifiants OSV ou ses composants. Les occurrences KEV sont lues sur leurs propres enregistrements.
 - **EPSS** : le score maximal sur les alias, pour les avis non KEV. Un avis sans score est compté à part
   (`withoutScore`), jamais comme un score nul.
 - **Qualificatif** : `EXACT` en couverture complète, `AT_LEAST` sinon.
 - **Valeurs non mesurables** : en `UNVERIFIED`, aucun compte n'est donné (`NOT_VERIFIED`). Un catalogue KEV ou EPSS
   indisponible donne `NOT_EVALUATED`.
+- **Lignes composants** : gravité maximale et nombre de critiques calculés sur les occurrences de ce composant
+  seulement, jamais sur la gravité qu'un même identifiant a ailleurs ; la carte globale garde la pire gravité par
+  identifiant. Sans catalogue KEV, le marquage KEV d'une ligne vaut `null` (inconnu), jamais `false`.
 
-## Trajectoires (estimations)
+## Trajectoires : projections bornées
 
-Les trajectoires ne sont calculées qu'en couverture complète ; sinon `paths` est vide et `pathsHiddenReason` en
-donne la raison. Il y en a quatre :
+Une trajectoire est une projection bornée par les preuves enregistrées : elle ne prouve ni la compatibilité ni la
+correction. Les trajectoires ne sont calculées qu'en couverture complète ; sinon `paths` est vide et
+`pathsHiddenReason` en donne la raison. Il y en a quatre :
 
 - Spring Boot de la même version majeure, seul ;
 - bloc compatible ;
@@ -55,25 +66,42 @@ donne la raison. Il y en a quatre :
 
 Pour chacune :
 
-1. **Versions effectives.** Elles suivent la règle du plan correspondant. Pour un bloc : la surcharge, sinon la
-   version décalée, sinon la version du parent Spring Boot si elle est plus haute. Pour une ligne Spring Boot : la
-   version gérée si elle est plus haute. Les déplacements dus au BOM comptent comme cibles.
+1. **Versions effectives, par paire installée.** Elles sont calculées par paire installée `coordonnée@version`,
+   jamais par coordonnée : une coordonnée installée en plusieurs versions n'est jamais descendue implicitement.
+   - Une surcharge explicite s'applique à toutes les versions installées de sa coordonnée, comme le fait
+     `dependencyManagement`.
+   - Sinon, la version décalée s'applique.
+   - Sinon, la version du parent ou de la ligne Spring Boot s'applique, seulement si elle est plus haute que la
+     version installée.
+
+   Les déplacements dus au BOM comptent comme cibles. Les cibles sont dédupliquées par paire cible
+   (`movedTargets`, `probedTargets`).
 2. **Avis restants.** Ce sont les avis dont une plage couvre encore la version effective, plus ceux des dépendances
-   entrantes. `consistentWithPlan` vérifie qu'ils sont identiques à ceux du plan.
+   entrantes. Ils doivent être identiques à ceux du plan. Sinon, la trajectoire est retenue
+   (`WITHHELD_INCONSISTENT_WITH_PLAN`) : aucun chiffre n'est publié, seulement le diagnostic (`onlyInPlan`,
+   `onlyInSummary`), et la décision `INVESTIGATE_PLAN_INCONSISTENCY` remplace les décisions chiffrées.
 3. **Gravité d'un avis restant.** Elle provient uniquement de l'enregistrement de la coordonnée et de la version
-   retenues, qu'il s'agisse de la version installée ou d'une cible interrogée. Les autres versions cibles ne sont
-   jamais réunies. Sans enregistrement, la gravité est `UNKNOWN` et l'avis figure dans `unqualifiedAdvisoryIds`.
-4. **KEV.** Seules les CVE identifiées lors de l'analyse peuvent être conclues (`identifiedRemaining` sur
-   `identified`). Une CVE rencontrée seulement sur une cible n'a jamais été comparée au catalogue
-   (`cvesNotEvaluated`). Sans catalogue : `NOT_EVALUATED`.
-5. **Limites.** Elles comprennent les cibles déplacées et interrogées (`movedTargets`, `probedTargets`) et l'état
-   des dépendances entrantes (`COMPLETE`, `INCOMPLETE` ou `NOT_ASSESSED`, ce dernier pour les lignes Spring Boot).
+   retenues. Sans enregistrement, elle est `UNKNOWN` et l'avis figure dans `unqualifiedAdvisoryIds`.
+4. **KEV.** Les alias d'un identifiant viennent de tous ses enregistrements, car ils ne dépendent pas de la version :
+   une gravité inconnue n'efface donc jamais une CVE KEV connue.
+   - `identifiedRemaining` sur `identified` : les CVE identifiées lors de l'analyse et qui restent.
+   - `cvesNotEvaluated` : les CVE rencontrées seulement sur une cible, jamais comparées au catalogue.
+   - `advisoriesWithoutRecord` : les avis connus par leur seul identifiant.
+   - `newAdvisoriesWithoutCve` : les nouveaux avis sans alias CVE.
+   - `conclusive` est faux dès qu'un de ces trois derniers compteurs n'est pas nul.
+
+   Sans catalogue : `NOT_EVALUATED`.
+5. **Limites.** Elles comprennent les cibles déplacées et interrogées, ainsi que les dépendances entrantes :
+   - `COMPLETE` ;
+   - `INCOMPLETE`, quand la liste est connue pour être incomplète (`incomingComplete = false`) ;
+   - `NOT_ASSESSED`, pour les lignes Spring Boot, dont le plan n'évalue pas les dépendances apportées.
+
    `partialEstimate` est vrai dès qu'une limite s'applique.
 
 Un restant au niveau d'un composant (`remainingAtTarget`) n'est donné que si sa cible a été interrogée sur OSV.
 Sinon, la valeur est `null`, jamais 0.
 
-Résultats sur PetClinic (`tests/fixtures/petclinic-28ea39c`), tous des estimations partielles :
+Résultats sur PetClinic (`tests/fixtures/petclinic-28ea39c`), tous des projections bornées et partielles :
 
 | Trajectoire | Restants | Nouveaux | Critiques | CVE KEV identifiées restantes |
 |---|---|---|---|---|
@@ -112,8 +140,9 @@ avis. La compilation et les tests restent `NOT_VERIFIED`. Un nom de projet ident
 |---|---|---|
 | 1 | `RERUN_AFTER_CAUSE` | couverture non complète |
 | 2 | `CHECK_KEV_EXPOSURE` | KEV mesuré avec au moins une CVE, hors `UNVERIFIED` |
-| 3 | `TEST_CANDIDATE_BLOCK_ON_BRANCH` | trajectoire du bloc compatible disponible |
-| 4 | `PLAN_MAJOR_MIGRATION` | trajectoire Spring Boot majeure disponible |
+| 3 | `INVESTIGATE_PLAN_INCONSISTENCY` | au moins une trajectoire retenue pour désaccord avec son plan |
+| 4 | `TEST_CANDIDATE_BLOCK_ON_BRANCH` | trajectoire du bloc compatible chiffrée et cohérente |
+| 5 | `PLAN_MAJOR_MIGRATION` | trajectoire Spring Boot majeure chiffrée et cohérente |
 
 ## Tests
 
@@ -130,5 +159,8 @@ avis. La compilation et les tests restent `NOT_VERIFIED`. Un nom de projet ident
   - cibles du BOM et cible non interrogée ;
   - preuve et nouvelle analyse ;
   - déterminisme.
+- `ExecutiveSummaryRegressionTests` reprend, par le seul modèle public, les dix contre-exemples du contre-audit de
+  la PR #58. Sur `4ba1351`, 9 cas échouent ; le dixième verrouille un comportement déjà correct. Après correction,
+  les 10 cas passent.
 - `tests/test_executive_summary_fixtures.py` régénère la fixture simulée et vérifie que son contenu JSON canonique
   est identique (`tests/fixtures/executive-summary/README.md`).

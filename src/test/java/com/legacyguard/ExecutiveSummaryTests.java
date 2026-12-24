@@ -90,6 +90,7 @@ public final class ExecutiveSummaryTests {
         incomingDependencies();
         coverageStates();
         movedAndProbedTargets();
+        withheldWhenInconsistent();
         proofAndRescan();
         determinism();
         System.out.println("ExecutiveSummaryTests: " + checks + " checks passed");
@@ -138,7 +139,8 @@ public final class ExecutiveSummaryTests {
             eq(e[5], p.get("incoming"), e[0] + " incoming state");
             eq(true, p.get("partialEstimate"), e[0] + " is a partial estimate");
             eq(true, p.get("consistentWithPlan"), e[0] + " same advisories as the existing plan");
-            eq("ESTIMATE", p.get("nature"), e[0] + " nature");
+            eq("BOUNDED_PROJECTION", p.get("nature"), e[0] + " nature");
+            eq("ESTIMATED", p.get("status"), e[0] + " status");
         }
         // The plans' own figures (rapport technique): 69 and 43 after the blocks, 118 for 2.7.18 alone.
         var overrides = OverrideSnippets.forScan(scan);
@@ -159,7 +161,7 @@ public final class ExecutiveSummaryTests {
         var s = ExecutiveSummary.forScan(scan);
         String id = "GHSA-ggg2-9786-hwc8", coordinate = "org.springframework.boot:spring-boot-autoconfigure";
         eq(List.of(id), path(s, "compatible").get("newAdvisoryIds"), "the only new advisory of the compatible block");
-        eq("2.7.18", ExecutiveSummary.blockEffective(scan, OverrideSnippets.forScan(scan), "compatible").get(coordinate),
+        eq("2.7.18", ExecutiveSummary.blockEffective(scan, OverrideSnippets.forScan(scan), "compatible").get(coordinate + "@2.6.3"),
                 "the block moves spring-boot-autoconfigure to 2.7.18 through its Spring Boot parent");
         var record = scan.targetEvidence().advisories().stream()
                 .filter(v -> v.id().equals(id) && v.component().equals(coordinate) && v.version().equals("2.7.18")).findFirst();
@@ -190,11 +192,11 @@ public final class ExecutiveSummaryTests {
         List<String> remaining = OverrideSnippets.forScan(base).get("compatible") instanceof Map<?,?> m
                 ? Json.arrayOrEmpty(((Map<?,?>) m).get("predictedAdvisoryIds")).stream().map(Json::string).toList() : List.of();
         for (var t : base.targetEvidence().advisories()) {
-            if (!t.version().equals(effective.get(t.component())) || !remaining.contains(t.id())) continue;
+            if (!retained(effective, t.component(), t.version()) || !remaining.contains(t.id())) continue;
             if (!initialSeverity.containsKey(t.id())) continue;
             long sameId = base.vulnerabilities().stream().filter(v -> v.id().equals(t.id())).count()
                     + base.targetEvidence().advisories().stream().filter(v -> v.id().equals(t.id())
-                    && v.version().equals(effective.get(v.component()))).count();
+                    && retained(effective, v.component(), v.version())).count();
             if (sameId != 2) continue; // one installed record, one effective target record: an unambiguous case
             if (up == null && "MEDIUM".equals(t.severity()) && "MEDIUM".equals(initialSeverity.get(t.id()))) up = t.id() + "|" + t.component() + "|" + t.version();
             if (down == null && "CRITICAL".equals(t.severity()) && "CRITICAL".equals(initialSeverity.get(t.id()))) down = t.id() + "|" + t.component() + "|" + t.version();
@@ -226,6 +228,11 @@ public final class ExecutiveSummaryTests {
         eq(1, sev(p, "UNKNOWN"), "no evidence on the effective pair: unknown severity");
         eq(List.of(u[0]), p.get("unqualifiedAdvisoryIds"), "listed as unqualified");
         eq(true, p.get("partialEstimate"), "partial estimate");
+    }
+
+    /** Whether {@code coordinate@version} is the effective target of one of the installed pairs of that coordinate. */
+    static boolean retained(Map<String,String> effective, String coordinate, String version) {
+        return effective.entrySet().stream().anyMatch(e -> e.getKey().startsWith(coordinate + "@") && e.getValue().equals(version));
     }
 
     static void setSeverity(Map<String,Object> data, String[] key, String severity) {
@@ -282,7 +289,7 @@ public final class ExecutiveSummaryTests {
         eq(Map.of("status", "NOT_EVALUATED"), s.get("epss"), "EPSS not evaluated, no count");
         for (Object o : list(s, "paths")) eq(Map.of("status", "NOT_EVALUATED"), map(o).get("kev"), map(o).get("path") + ": KEV not evaluated");
         eq(List.of("TEST_CANDIDATE_BLOCK_ON_BRANCH", "PLAN_MAJOR_MIGRATION"), s.get("decisions"), "no KEV decision without a catalogue");
-        for (Object o : list(s, "priorityComponents")) eq(false, map(o).get("kev"), "no KEV flag without a catalogue");
+        for (Object o : list(s, "priorityComponents")) eq(null, map(o).get("kev"), "KEV unknown without a catalogue, not false");
     }
 
     /** New advisories on a retained target: counted, qualified by their own record, KEV not evaluated. */
@@ -350,9 +357,11 @@ public final class ExecutiveSummaryTests {
             data.put("osvDiagnostics", Map.of("available", true, "gaps", List.of()));
         }));
         c = map(mismatch.get("coverage"));
-        eq("PARTIAL", c.get("state"), "85/85 announced, 86 in the inventory: partial");
+        eq("UNMEASURED", c.get("state"), "85/85 announced, 86 in the inventory: counters unusable");
         eq("INVENTORY_MISMATCH", c.get("cause"), "cause");
-        eq(1, c.get("notQueried"), "the missing entry is visible");
+        eq(86, c.get("inventory"), "the real inventory is visible");
+        eq(null, c.get("notQueried"), "no number derived from inconsistent counters");
+        eq(Map.of("total", 85, "queried", 85), c.get("announced"), "raw counters kept apart");
         eq(List.of(), mismatch.get("paths"), "no global path");
 
         var enrichment = ExecutiveSummary.forScan(variant(PETCLINIC, data -> data.put("status", "PARTIAL")));
@@ -422,6 +431,23 @@ public final class ExecutiveSummaryTests {
         var p = path(unprobed, "compatible");
         eq((Integer) p.get("movedTargets") - 1, p.get("probedTargets"), "one target not queried");
         eq(true, p.get("partialEstimate"), "partial estimate");
+    }
+
+    /** A path that disagrees with its plan is withheld: no contradicting figure, a diagnostic and a decision. */
+    @SuppressWarnings("unchecked")
+    static void withheldWhenInconsistent() throws Exception {
+        var s = ExecutiveSummary.forScan(scan(PETCLINIC));
+        var compatible = path(s, "compatible");
+        var ids = new ArrayList<>((List<String>) compatible.get("advisoryIds"));
+        String dropped = ids.remove(0);
+        ids.add("TEST-ONLY-IN-PLAN");
+        var withheld = ExecutiveSummary.reconcile(compatible, ids);
+        eq("WITHHELD_INCONSISTENT_WITH_PLAN", withheld.get("status"), "withheld");
+        eq(false, withheld.get("consistentWithPlan"), "flagged");
+        ok(!withheld.containsKey("remaining") && !withheld.containsKey("bySeverity") && !withheld.containsKey("kev"), "no figure published");
+        eq(List.of("TEST-ONLY-IN-PLAN"), withheld.get("onlyInPlan"), "diagnostic: only in the plan");
+        eq(List.of(dropped), withheld.get("onlyInSummary"), "diagnostic: only in the summary");
+        eq("ESTIMATED", ExecutiveSummary.reconcile(compatible, (List<String>) compatible.get("advisoryIds")).get("status"), "same ids: usable");
     }
 
     /** No proof is ever deduced: default not documented; a same-name rescan is not enough. */
