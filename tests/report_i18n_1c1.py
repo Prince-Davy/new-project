@@ -161,7 +161,14 @@ def main():
         trap = iso.Trap()
         with iso.Server(jars["standard"], scans, os.path.join(work, "travail"), trap=trap) as s:
             viewer = s.login("VIEWER")
-            hashes = {sid: {r: hashlib.sha256(raw_bytes(viewer, sid, r)[1]).hexdigest() for r in ROUTES} for sid in sorted(ids)}
+            bodies = {sid: {r: raw_bytes(viewer, sid, r)[1] for r in ROUTES} for sid in sorted(ids)}
+            # Print PR: the only change to the HTML report is one print rule. Each report must carry it exactly once and,
+            # with it removed, match main 8db839c byte for byte; the 4 CSV are compared as they are. The reference file
+            # is never regenerated.
+            rule = PRINT_RULE.encode()
+            rule_count = {sid: b["report"].count(rule) for sid, b in bodies.items()}
+            hashes = {sid: {r: hashlib.sha256(b[r].replace(rule, b"") if r == "report" else b[r]).hexdigest() for r in ROUTES}
+                      for sid, b in bodies.items()}
             if a.write_baseline:
                 real = {sid: h for sid, h in hashes.items() if ids[sid]["version"] != "crafted"}
                 os.makedirs(os.path.dirname(BASELINE), exist_ok=True)
@@ -169,8 +176,12 @@ def main():
                 print(f"empreintes de référence écrites : {BASELINE} ({len(real)} rapports × {len(ROUTES)} sorties)"); return
             base = json.load(open(BASELINE))["sha256"]
             diff = [f"{sid[:8]} {r}" for sid in base for r in ROUTES if hashes.get(sid, {}).get(r) != base[sid][r]]
-            record("R1", "rapport et 4 CSV par défaut identiques à main 8db839c", f"{len(base) * len(ROUTES)} sorties identiques (SHA-256)",
+            record("R1", "rapport et 4 CSV par défaut identiques à main 8db839c (rapport : hors la seule règle d'impression ajoutée)",
+                   f"{len(base) * len(ROUTES)} sorties identiques (SHA-256)",
                    diff or f"{len(base) * len(ROUTES)} identiques", not diff, proof="tests/fixtures/report-i18n/baseline-sha256.json")
+            wrong = {sid[:8]: n for sid, n in rule_count.items() if n != 1}
+            record("R1", "règle d'impression des blocs de code présente une fois dans chaque rapport", f"{len(bodies)} rapports × 1",
+                   wrong or f"{len(bodies)}/{len(bodies)}", not wrong)
             diff = [f"{sid[:8]} {r}" for sid in ids for r in ROUTES if raw_bytes(viewer, sid, r, "fr")[1] != raw_bytes(viewer, sid, r)[1]]
             record("R2", "?lang=fr identique au défaut", "identique à l'octet", diff or "identique", not diff)
             all_scans = {sid: json.load(open(os.path.join(scans, sid + ".json"))) for sid in ids}
@@ -270,6 +281,114 @@ def main():
     sys.exit(1 if failed else 0)
 
 
+PRINT_FACTS = {}
+# The single print rule added by the print PR, exactly as written in HtmlReport.PRINT_CODE_WRAP.
+PRINT_RULE = "pre{white-space:pre-wrap;overflow-wrap:anywhere}"
+# A4 in PDF points and the margins the report is printed with (15 mm top/bottom, 12 mm left/right).
+A4_W, A4_H, MARGIN_X, MARGIN_Y = 595.28, 841.89, 12 / 25.4 * 72, 15 / 25.4 * 72
+# Tolerance on word boxes against the printable box. pdftotext boxes span the font's full ascender and descender, which
+# reach above the line box: measured up to 1.98 pt at the top of a page on the fixed report (PetClinic, Inter). The ink
+# check of the margins below is strict (1 pt), so this tolerance cannot hide a real overflow.
+EDGE_TOLERANCE_PT = 2.5
+INK_MARGIN_PT = 1.0
+
+
+def code_blocks_problems(blocks, pdf_text):
+    """Every code block, whole, in order and occurrence by occurrence. Print may only ADD line breaks (pre-wrap wraps
+    long lines, possibly inside a word): any other change fails, including a line whose end is intact but whose start
+    or middle changed, a missing or reordered block, or a space of the original that is gone."""
+    flat, where = [], []
+    for i, ch in enumerate(pdf_text):
+        if not ch.isspace(): flat.append(ch); where.append(i)
+    flat = "".join(flat); cursor, problems = 0, []
+    for n, block in enumerate(blocks):
+        wanted = "".join(ch for ch in block if not ch.isspace())
+        if not wanted: continue
+        start = flat.find(wanted, cursor)
+        if start < 0:
+            problems.append(f"bloc {n + 1} absent ou modifié : {block.strip().splitlines()[0][:50]!r}"); continue
+        # The spaces of the original must still be there (as a space or a line break) between the same characters.
+        k = start
+        for i, ch in enumerate(block):
+            if ch.isspace(): continue
+            if i + 1 < len(block) and block[i + 1].isspace() and any(not c.isspace() for c in block[i + 1:]):
+                a, b = where[k], where[k + 1]
+                if not any(c.isspace() for c in pdf_text[a + 1:b]):
+                    problems.append(f"bloc {n + 1} : espace disparu après {block[max(0, i - 15):i + 1]!r}"); break
+            k += 1
+        cursor = start + len(wanted)
+    return problems
+
+
+def pdf_words(bbox_xml):
+    """(page, xMin, yMin, xMax, yMax, word) for every word pdftotext -bbox finds."""
+    words = []
+    for page, body in enumerate(re.findall(r"(?s)<page [^>]*>(.*?)</page>", bbox_xml), start=1):
+        for x0, y0, x1, y1, w in re.findall(r'<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">(.*?)</word>', body):
+            words.append((page, float(x0), float(y0), float(x1), float(y1), html.unescape(w)))
+    return words
+
+
+def outside_printable(words):
+    """Words reaching beyond any of the four edges of the printable box (page minus margins, tolerance included)."""
+    t = EDGE_TOLERANCE_PT
+    return [w for w in words if w[1] < MARGIN_X - t or w[3] > A4_W - MARGIN_X + t or w[2] < MARGIN_Y - t or w[4] > A4_H - MARGIN_Y + t]
+
+
+def unpainted_words(pdf, words, pages, dpi=110):
+    """Visual clipping: a word in the text layer whose box holds no ink once the page is rendered (drawn under a clip).
+    Rendered with pdftoppm as greyscale PGM, read without any image library."""
+    missing = []
+    for page in pages:
+        base = os.path.join(os.path.dirname(pdf), f"rognage-{os.path.basename(pdf)}-{page}")
+        subprocess.run(["pdftoppm", "-gray", "-r", str(dpi), "-f", str(page), "-l", str(page), "-singlefile", pdf, base], check=True)
+        raw = open(base + ".pgm", "rb").read()
+        head = re.match(rb"P5\s+(\d+)\s+(\d+)\s+(\d+)\s", raw)
+        width, height, pixels = int(head.group(1)), int(head.group(2)), raw[head.end():]
+        k = dpi / 72
+        for w in (w for w in words if w[0] == page and w[5].strip()):
+            xa, xb = max(0, int(w[1] * k)), min(width, int(w[3] * k) + 1)
+            ya, yb = max(0, int(w[2] * k)), min(height, int(w[4] * k) + 1)
+            if xa >= xb or ya >= yb or min(min(pixels[y * width + xa:y * width + xb]) for y in range(ya, yb)) > 160:
+                missing.append(w)
+    return missing
+
+
+def margin_ink(pdf, dpi=60):
+    """Visual check of every page: the four margin strips (printable box + 1 pt outside) must hold no ink. Text cut at the
+    page edge or drawn into the margin is caught here even when the text layer looks complete."""
+    base = os.path.join(os.path.dirname(pdf), f"marges-{os.path.basename(pdf)}")
+    subprocess.run(["pdftoppm", "-gray", "-r", str(dpi), pdf, base], check=True)
+    k, found = dpi / 72, []
+    for name in sorted(f for f in os.listdir(os.path.dirname(pdf)) if f.startswith(os.path.basename(base)) and f.endswith(".pgm")):
+        raw = open(os.path.join(os.path.dirname(pdf), name), "rb").read()
+        head = re.match(rb"P5\s+(\d+)\s+(\d+)\s+(\d+)\s", raw)
+        width, height, px = int(head.group(1)), int(head.group(2)), raw[head.end():]
+        xl, xr = int((MARGIN_X - INK_MARGIN_PT) * k), int((A4_W - MARGIN_X + INK_MARGIN_PT) * k) + 1
+        yt, yb = int((MARGIN_Y - INK_MARGIN_PT) * k), int((A4_H - MARGIN_Y + INK_MARGIN_PT) * k) + 1
+        page = int(re.search(r"-(\d+)\.pgm$", name).group(1))
+        for side, xs, ys in (("gauche", range(0, xl), range(height)), ("droite", range(xr, width), range(height)),
+                             ("haut", range(width), range(0, yt)), ("bas", range(width), range(yb, height))):
+            if any(px[y * width + x] < 200 for y in ys for x in xs): found.append((page, side))
+    return found
+
+
+def comparator_selftest():
+    """Negative tests of the code comparison: each altered copy must be refused; an added print break must pass."""
+    blocks = ["<dependency>\n  <groupId>org.springframework</groupId>\n  <version>5.3.39</version>\n</dependency>",
+              "implementation 'ch.qos.logback:logback-core:1.2.13' // ch.qos.logback:logback-core 1.2.10 -> 1.2.13 (PATCH, 6 avis)"]
+    good = "Avant\n" + blocks[0] + "\ntexte\n" + blocks[1].replace("logback-core 1.2.10", "logback-\ncore 1.2.10") + "\nfin"
+    cases = {
+        "repli ajouté par l'impression (accepté)": (good, True),
+        "début de ligne altéré, fin intacte": (good.replace("implementation 'ch.qos", "testImplementation 'ch.qos"), False),
+        "milieu de ligne altéré, fin intacte": (good.replace("<groupId>org.springframework</groupId>", "<groupId>org.spring.framework</groupId>"), False),
+        "ligne supprimée": (good.replace("  <version>5.3.39</version>\n", ""), False),
+        "blocs inversés": ("Avant\n" + blocks[1] + "\n" + blocks[0], False),
+        "espace d'origine disparu": (good.replace("// ch.qos", "//ch.qos"), False),
+    }
+    return {name: (not code_blocks_problems(blocks, text)) == ok for name, (text, ok) in cases.items()}
+
+
 def browser_checks(jar, scans, ids, work):
     try:
         from playwright.sync_api import sync_playwright
@@ -277,41 +396,110 @@ def browser_checks(jar, scans, ids, work):
         record("R11", "navigateur", "Playwright disponible", "absent", False); return
     import browser_1b as bb
     pc = next(sid for sid, m in ids.items() if m["version"] == "petclinic")
+    scans_by_id = {pc: json.load(open(os.path.join(scans, pc + ".json")))}
     with iso.Server(jar, scans, os.path.join(work, "travail navigateur")) as s, sync_playwright() as pw:
         exe = bb.chrome()
         browser = pw.chromium.launch(headless=True, executable_path=exe, args=["--no-proxy-server"]) if exe else pw.chromium.launch(headless=True)
         page = browser.new_context().new_page()
+        # The printable width of A4 with 12 mm side margins: 186 mm = 703 CSS px at 96 dpi. Layout is measured there.
+        a4 = browser.new_context(viewport={"width": 703, "height": 1000})
         bb.login(page, s.base, s.codes, "VIEWER")
         external = []
         for lang in ("fr", "en"):
             # The route answers with a download: its HTML is loaded as the file a client would open, with no base address.
             report = fetch(s.login("VIEWER"), pc, "report", "en" if lang == "en" else None)[1]
-            p = page.context.new_page()
+            p = a4.new_page()
             p.on("request", lambda r: external.append(r.url) if not r.url.startswith("data:") and r.url != "about:blank" else None)
             p.set_content(report, wait_until="load")
             p.emulate_media(media="print")
-            overflow = p.evaluate("""() => [...document.querySelectorAll('table, pre, p, li, td')]
-                .filter(e => e.scrollWidth > e.clientWidth + 2 && getComputedStyle(e).overflowX !== 'auto').length""")
+            # Print PR: at A4 width, no element (code blocks and tables included) may be wider than its box, and the document
+            # may not be wider than the page: a wider document makes Chromium shrink the whole page.
+            overflow = p.evaluate("""() => [...document.querySelectorAll('body *')].filter(e => e.scrollWidth > e.clientWidth + 1)
+                .map(e => `${e.tagName.toLowerCase()} ${e.scrollWidth}>${e.clientWidth}`)""")
             body_w = p.evaluate("() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]")
+            # Table readability: no cell narrower than 4 characters of its own font.
+            narrow = p.evaluate("""() => [...document.querySelectorAll('td, th')].filter(c => c.textContent.trim() &&
+                c.clientWidth < 4 * parseFloat(getComputedStyle(c).fontSize)).length""")
             pdf = os.path.join(work, f"rapport-petclinic-{lang}.pdf")
             p.pdf(path=pdf, format="A4", print_background=True, margin={"top": "15mm", "bottom": "15mm", "left": "12mm", "right": "12mm"})
             pages = int(re.search(r"Pages:\s+(\d+)", subprocess.run(["pdfinfo", pdf], capture_output=True, text=True).stdout).group(1))
             text = subprocess.run(["pdftotext", "-layout", pdf, "-"], capture_output=True, text=True).stdout
             widths = subprocess.run(["pdftotext", "-bbox", pdf, "-"], capture_output=True, text=True).stdout
-            beyond = [float(x) for x in re.findall(r'xMax="([\d.]+)"', widths) if float(x) > 595.3]
-            ids_ok = all(x in text for x in ("CVE-", "mysql:mysql-connector-java", "org.springframework"))
-            # No text lost: every line of every code block ends inside the PDF text (a wide block shrinks the page, it
-            # is not cut; that scaling is reported, a print-layout change is proposed separately).
-            flat = subprocess.run(["pdftotext", "-raw", pdf, "-"], capture_output=True, text=True).stdout.replace("\n", " ")
-            lines = [l.strip() for blk in re.findall(r"(?s)<pre>(.*?)</pre>", report) for l in html.unescape(blk).split("\n") if l.strip()]
-            lost = [l for l in lines if l[-20:] not in flat]
-            record("R11", f"impression PDF {lang.upper()}", "A4, aucun mot hors page, aucune fin de ligne perdue, identifiants présents",
-                   f"{pages} pages, {len(beyond)} mot(s) hors page, {len(lost)}/{len(lines)} ligne(s) de code perdue(s), identifiants {'oui' if ids_ok else 'non'} "
-                   f"(observation : {overflow} bloc(s) plus large(s) que la page, page {body_w[0]} px pour {body_w[1]})",
-                   pages > 0 and not beyond and not lost and ids_ok and (lang == "fr" or "Executive summary" in text))
+            words = pdf_words(widths)
+            beyond = outside_printable(words)
+            # No identifier lost: every advisory id, alias and component coordinate of the scan is in the PDF text, line
+            # breaks inside a narrow cell rejoined (a long coordinate may wrap; it must not disappear).
+            compact = re.sub(r"\s+", "", subprocess.run(["pdftotext", "-raw", pdf, "-"], capture_output=True, text=True).stdout)
+            scan_pc = scans_by_id[pc]
+            expected_ids = {x for v in scan_pc["vulnerabilities"] for x in [v["id"], *v.get("aliases", [])]} \
+                | {v["component"] for v in scan_pc["vulnerabilities"]}
+            missing_ids = sorted(x for x in expected_ids if re.sub(r"\s+", "", x) not in compact)
+            ids_ok = not missing_ids
+            # Code blocks whole, in order, occurrence by occurrence; only line breaks added by printing are neutralised.
+            raw_text = subprocess.run(["pdftotext", "-raw", pdf, "-"], capture_output=True, text=True).stdout
+            blocks = [html.unescape(b) for b in re.findall(r"(?s)<pre>(.*?)</pre>", report)]
+            lines = [l for b in blocks for l in b.split("\n") if l.strip()]
+            lost = code_blocks_problems(blocks, raw_text)
+            # Visual clipping on the pages holding the five longest Gradle lines: every word there must be painted.
+            longest = sorted((l.strip() for b in blocks if "dependencies {" in b or "implementation" in b for l in b.split("\n")), key=len)[-5:]
+            tails = {l.split()[-1] for l in longest}
+            clip_pages = sorted({w[0] for w in words if w[5] in tails})
+            unpainted = unpainted_words(pdf, words, clip_pages)
+            inked = margin_ink(pdf)
+            heights = [float(a) - float(c) for c, a in re.findall(r'yMin="([\d.]+)" xMax="[\d.]+" yMax="([\d.]+)"', widths)]
+            median_h = sorted(heights)[len(heights) // 2] if heights else 0
+            exec_ok = "Executive summary" in text if lang == "en" else "Synthèse" in text
+            record("R11", f"impression PDF {lang.upper()}",
+                   f"A4 : 0 élément plus large que sa boîte, document à la largeur de la page, 0 mot hors de la zone imprimable (4 bords, "
+                   f"tolérance {EDGE_TOLERANCE_PT} pt), marges sans encre sur toutes les pages, blocs de code complets dans l'ordre, 0 mot rogné sur les pages des lignes Gradle "
+                   "les plus longues, cellules lisibles, identifiants et synthèse présents",
+                   f"{pages} pages, {len(overflow)} débordement(s) {overflow[:3]}, document {body_w[0]} px pour {body_w[1]}, "
+                   f"{len(beyond)} mot(s) hors zone {[w[5] for w in beyond[:3]]}, {len(blocks) - len({x.split(' ')[1] for x in lost})}/{len(blocks)} blocs "
+                   f"({len(lines)} lignes) intacts {lost[:2]}, {len(unpainted)} mot(s) rogné(s) sur les pages {clip_pages}, "
+                   f"encre dans les marges : {len(inked)} {inked[:3]}, "
+                   f"{len(expected_ids) - len(missing_ids)}/{len(expected_ids)} identifiants "
+                   f"{missing_ids[:3] if missing_ids else ''}, {narrow} cellule(s) trop étroite(s), hauteur médiane des mots {median_h:.2f} pt",
+                   pages > 0 and not overflow and body_w[0] <= body_w[1] and not beyond and not lost and not unpainted and clip_pages and not inked
+                   and not narrow and ids_ok and exec_ok)
+            PRINT_FACTS[lang] = {"pages": pages, "median_word_pt": round(median_h, 2), "code_lines": len(lines)}
             os.makedirs(os.path.join(REPO, "build"), exist_ok=True)
             shutil.copy2(pdf, os.path.join(REPO, "build", os.path.basename(pdf)))
             p.close()
+        selftest = comparator_selftest()
+        record("R11", "test négatif du comparateur de blocs de code", "6 cas : un repli d'impression accepté ; début, milieu, ligne, ordre, espace altérés refusés",
+               [k for k, ok in selftest.items() if not ok] or f"{sum(selftest.values())}/{len(selftest)} cas conformes", all(selftest.values()))
+        # Negative test on a real PDF: the same report without the print rule (main before this PR) must be caught.
+        report = fetch(s.login("VIEWER"), pc, "report")[1]
+        p = a4.new_page(); p.set_content(report.replace(PRINT_RULE, ""), wait_until="load"); p.emulate_media(media="print")
+        neg_over = p.evaluate("() => [...document.querySelectorAll('body *')].filter(e => e.scrollWidth > e.clientWidth + 1).length")
+        neg_pdf = os.path.join(work, "rapport-petclinic-sans-regle.pdf")
+        p.pdf(path=neg_pdf, format="A4", print_background=True, margin={"top": "15mm", "bottom": "15mm", "left": "12mm", "right": "12mm"})
+        p.close()
+        neg_words = pdf_words(subprocess.run(["pdftotext", "-bbox", neg_pdf, "-"], capture_output=True, text=True).stdout)
+        neg_blocks = [html.unescape(b) for b in re.findall(r"(?s)<pre>(.*?)</pre>", report)]
+        neg_longest = sorted((l.strip() for b in neg_blocks if "dependencies {" in b or "implementation" in b for l in b.split("\n")), key=len)[-5:]
+        neg_tails = {l.split()[-1] for l in neg_longest}
+        neg_pages = sorted({w[0] for w in neg_words if w[5] in neg_tails})
+        neg_out, neg_ink = outside_printable(neg_words), margin_ink(neg_pdf)
+        neg_unpainted = unpainted_words(neg_pdf, neg_words, neg_pages)
+        neg_raw = subprocess.run(["pdftotext", "-raw", neg_pdf, "-"], capture_output=True, text=True).stdout
+        neg_lost = code_blocks_problems(neg_blocks, neg_raw)
+        compact_neg = re.sub(r"\s+", "", neg_raw)
+        neg_lines = [l.strip() for b in neg_blocks for l in b.split("\n") if l.strip()]
+        neg_cut = [l for l in neg_lines if re.sub(r"\s+", "", l) not in compact_neg]
+        old_flat = neg_raw.replace("\n", " ")
+        old_check = [l for l in neg_lines if l[-20:] not in old_flat]  # the former R11 criterion, kept only as evidence
+        record("R11", "test négatif : le rapport sans la règle d'impression (main) est refusé",
+               "débordements A4 détectés et blocs de code incomplets détectés (l'ancien contrôle sur les 20 derniers caractères n'y voyait rien)",
+               f"{neg_over} débordement(s), {len(neg_lost)} bloc(s) incomplet(s), {len(neg_cut)} ligne(s) de code tronquée(s) dans le PDF ; "
+               f"ancien contrôle : {len(old_check)} ligne perdue ; observations : {len(neg_out)} mot hors zone, encre dans les marges {len(neg_ink)}, "
+               f"mots non peints {len(neg_unpainted)} (le texte coupé n'est ni dessiné ni présent dans la couche texte)",
+               neg_over > 0 and len(neg_lost) > 0 and len(neg_cut) > 0)
+        if len(PRINT_FACTS) == 2:
+            fr, en = PRINT_FACTS["fr"], PRINT_FACTS["en"]
+            record("R11", "impression : même échelle de texte en FR et EN", "hauteur médiane des mots identique à 0,2 pt près, mêmes blocs de code",
+                   f"FR {fr['median_word_pt']} pt / EN {en['median_word_pt']} pt, {fr['code_lines']} / {en['code_lines']} lignes de code",
+                   abs(fr["median_word_pt"] - en["median_word_pt"]) <= 0.2 and fr["code_lines"] == en["code_lines"])
         record("R10", "rapport : aucune ressource externe chargée", "0 requête hors 127.0.0.1", external or "0", not external)
         # R12: the interface (French) offers the report language next to the downloads.
         page.click(f'[data-open="{pc}"]'); page.wait_for_selector("#delete-scan", timeout=20000)

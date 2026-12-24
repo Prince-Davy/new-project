@@ -1,3 +1,8 @@
+## 3.0 · impression des rapports (sur branche, non publié)
+
+- Impression : les blocs de code longs se replient dans la page A4 (`pre{white-space:pre-wrap;overflow-wrap:anywhere}` en `@media print` uniquement). Le document imprimé n'est plus plus large que la page : Chromium ne réduit plus tout le rapport à ~67 %, et aucune ligne de code n'est coupée au bord. À l'écran, rien ne change.
+- R11 bloquant : 0 élément plus large que sa boîte à la largeur A4, 0 mot hors page, 492/492 lignes de code, 376/376 identifiants, cellules lisibles, échelle identique en FR et en EN. R1 prouve que le rapport HTML ne diffère de main que par cette règle, sans régénérer la référence. Détails : `docs/IMPRESSION_RAPPORTS.md`.
+
 ## 3.0 · lot 1C-1 — rapports clients en français et en anglais (sur branche, non publié)
 
 - Langue du rapport choisie indépendamment de l'interface : sélecteur « Langue du rapport » à côté des téléchargements, `?lang=fr|en` sur le rapport HTML/PDF et les 4 exports CSV ; valeur vide, absente après `lang`, répétée ou inconnue refusée (400).
