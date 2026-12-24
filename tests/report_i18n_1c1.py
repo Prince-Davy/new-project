@@ -286,12 +286,11 @@ def main():
 PRINT_FACTS = {}
 # The single print rule added by the print PR, exactly as written in HtmlReport.PRINT_CODE_WRAP.
 PRINT_RULE = "pre{white-space:pre-wrap;overflow-wrap:anywhere}"
-# Screen: a long code block scrolls inside itself, the page does not (HtmlReport.SCREEN_CODE_SCROLL).
-SCREEN_RULE = "pre{overflow-x:auto;max-width:100%}"
-# Lists: a long Maven coordinate may break inside the word when it does not fit (HtmlReport.LIST_TOKEN_WRAP).
-LIST_RULE = "li{overflow-wrap:anywhere}"
-# Every CSS rule added to the HTML report since main 8db839c; R1 removes them and compares with the unchanged reference.
-ADDED_RULES = [PRINT_RULE, SCREEN_RULE, LIST_RULE]
+# Screen only (HtmlReport.SCREEN_ONLY): code blocks scroll in their box, long list words may break. Print is untouched.
+SCREEN_WRAPPER = "@media screen{pre{overflow-x:auto;max-width:100%}li{overflow-wrap:anywhere}}"
+# Every CSS addition to the HTML report since main 8db839c (print rule of #56, screen wrapper of #57); R1 removes each,
+# present exactly once, and compares with the unchanged reference.
+ADDED_RULES = [PRINT_RULE, SCREEN_WRAPPER]
 # Screen widths checked by R13: small and common phones, tablet, laptop, large desktop.
 SCREEN_WIDTHS = [(360, 740), (390, 844), (768, 1024), (1280, 800), (1920, 1080)]
 # A4 in PDF points and the margins the report is printed with (15 mm top/bottom, 12 mm left/right).
@@ -477,41 +476,102 @@ def browser_checks(jar, scans, ids, work):
             p.close()
         for lang in ("fr", "en"):
             report_l = fetch(s.login("VIEWER"), pc, "report", lang)[1]
+            reference_l = report_l.replace(SCREEN_WRAPPER, "")  # = main 1c3c255 for this report (R1 proves the bytes)
             expected = [html.unescape(b) for b in re.findall(r"(?s)<pre>(.*?)</pre>", report_l)]
-            problems, scrolled = [], 0
-            for w, h in SCREEN_WIDTHS:
+            reference_blocks = [html.unescape(b) for b in re.findall(r"(?s)<pre>(.*?)</pre>", reference_l)]
+            gradle = next(i for i, b in enumerate(expected) if "dependencies {" in b and "implementation(" in b)
+
+            # 1. Print unchanged: every computed style of every element, in print media, equals main 1c3c255's.
+            styles = {}
+            for name, doc in (("PR", report_l), ("1c3c255", reference_l)):
+                p = a4.new_page(); p.set_content(doc, wait_until="load"); p.emulate_media(media="print")
+                styles[name] = p.evaluate("""() => [...document.querySelectorAll('*')].map(e => {
+                    const cs = getComputedStyle(e); let out = e.tagName;
+                    for (let i = 0; i < cs.length; i++) out += '|' + cs[i] + ':' + cs.getPropertyValue(cs[i]);
+                    return out; })""")
+                p.close()
+            diff = [i for i, (a, b) in enumerate(zip(styles["PR"], styles["1c3c255"])) if a != b]
+            record("R11", f"impression {lang.upper()} : styles calculés identiques à main 1c3c255",
+                   "chaque propriété calculée de chaque élément, en médias print, égale à celle du rapport de référence",
+                   diff[:3] or f"{len(styles['PR'])} éléments identiques",
+                   not diff and len(styles["PR"]) == len(styles["1c3c255"]))
+
+            # 2. Screen at five widths, plus the same checks on the report without the screen wrapper (negative).
+            def screen_check(doc, w, h):
                 ctx = browser.new_context(viewport={"width": w, "height": h}, is_mobile=w < 768, has_touch=w < 768)
-                p = ctx.new_page(); p.set_content(report_l, wait_until="load")
-                m = p.evaluate("""() => {
-                  const doc = [document.documentElement.scrollWidth, document.documentElement.clientWidth];
-                  const pres = [...document.querySelectorAll('pre')];
-                  const info = pres.map(e => { const wide = e.scrollWidth > e.clientWidth + 1; const cs = getComputedStyle(e);
-                    if (wide) e.scrollLeft = 1e6;
-                    return {wide, ox: cs.overflowX, ws: cs.whiteSpace, moved: e.scrollLeft > 0, right: e.getBoundingClientRect().right,
-                            text: e.textContent}; });
-                  const others = [...document.querySelectorAll('body *')].filter(e => !e.closest('pre')
-                    && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX === 'visible').map(e => e.tagName.toLowerCase());
-                  return {doc, info, others}; }""")
-                if m["doc"][0] > m["doc"][1]: problems.append(f"{w}px : page {m['doc'][0]} px pour {m['doc'][1]}")
-                for i, b in enumerate(m["info"]):
-                    if b["right"] > m["doc"][1] + 1: problems.append(f"{w}px : bloc {i + 1} dépasse l'écran")
-                    if b["ws"] != "pre": problems.append(f"{w}px : bloc {i + 1} replié à l'écran ({b['ws']})")
-                    if b["wide"] and not (b["ox"] in ("auto", "scroll") and b["moved"]): problems.append(f"{w}px : bloc {i + 1} large sans défilement propre")
-                    if b["text"] != expected[i]: problems.append(f"{w}px : bloc {i + 1} modifié")
-                    scrolled += b["wide"] and b["moved"]
-                if m["others"]: problems.append(f"{w}px : autres éléments débordants {m['others'][:3]}")
-                if lang == "fr" and w in (390, 1280): p.screenshot(path=os.path.join(REPO, "build", f"ecran-{w}-{lang}.png"))
+                p = ctx.new_page(); p.set_content(doc, wait_until="load")
+                m = p.evaluate("""(g) => {
+                  const pres = [...document.querySelectorAll('pre')], t = pres[g];
+                  const before = window.scrollX, wide = t.scrollWidth > t.clientWidth + 1;
+                  t.scrollLeft = t.scrollWidth;                       // to the far right end of the known Gradle block
+                  return {inner: window.innerWidth, client: document.documentElement.clientWidth,
+                          doc: document.documentElement.scrollWidth, wide, ox: getComputedStyle(t).overflowX,
+                          ws: getComputedStyle(t).whiteSpace, end: Math.abs(t.scrollLeft + t.clientWidth - t.scrollWidth) <= 1,
+                          right: t.getBoundingClientRect().right, pageMoved: window.scrollX !== before,
+                          texts: pres.map(e => e.textContent),
+                          others: [...document.querySelectorAll('body *')].filter(e => !e.closest('pre')
+                            && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX === 'visible').map(e => e.tagName.toLowerCase())}; }""", gradle)
                 ctx.close()
+                bad = []
+                if m["inner"] != w: bad.append(f"{w}px : fenêtre réelle {m['inner']} px")
+                if m["doc"] > m["client"]: bad.append(f"{w}px : page {m['doc']} px pour {m['client']}")
+                if not m["wide"] and w in (360, 1280): bad.append(f"{w}px : bloc Gradle pas plus large que sa boîte (test sans objet)")
+                if m["wide"] and not (m["ox"] in ("auto", "scroll") and m["end"] and not m["pageMoved"]):
+                    bad.append(f"{w}px : extrémité droite du bloc Gradle non atteinte dans sa boîte")
+                if m["right"] > m["client"] + 1: bad.append(f"{w}px : bloc Gradle dépasse l'écran")
+                if m["ws"] != "pre": bad.append(f"{w}px : code replié à l'écran ({m['ws']})")
+                if m["texts"] != expected or m["texts"] != reference_blocks: bad.append(f"{w}px : contenu des blocs différent du code généré")
+                if m["others"]: bad.append(f"{w}px : autres éléments débordants {m['others'][:3]}")
+                return bad
+            problems = [x for w, h in SCREEN_WIDTHS for x in screen_check(report_l, w, h)]
             record("R13", f"écran {lang.upper()} : défilement limité aux blocs de code ({', '.join(str(w) for w, _ in SCREEN_WIDTHS)} px)",
-                   "page jamais plus large que l'écran ; chaque bloc large défile dans sa boîte ; code non replié et identique ; aucun autre débordement",
-                   problems[:4] or f"{len(SCREEN_WIDTHS)} largeurs conformes, {scrolled} défilement(s) de bloc vérifié(s)", not problems)
+                   "fenêtre à la largeur attendue ; page jamais plus large ; bloc Gradle plus large que sa boîte à 360 et 1280 px, "
+                   "extrémité droite atteinte sans déplacer la page ; code non replié, identique au code généré et à main ; aucun autre débordement",
+                   problems[:4] or f"{len(SCREEN_WIDTHS)} largeurs conformes", not problems)
+            neg = [x for w, h in ((360, 740), (1280, 800)) for x in screen_check(reference_l, w, h)]
+            record("R13", f"test négatif écran {lang.upper()} : sans le bloc @media screen (impression gardée), le défaut réapparaît",
+                   "la page redevient plus large que l'écran à 360 et 1280 px", neg[:3] or "aucun défaut détecté",
+                   any("page " in x for x in neg) and sum("page " in x for x in neg) == 2)
+
+            # 3. Real input in Chromium: keyboard (Tab to the block, then arrow keys) and a touch swipe on a phone.
+            ctx = browser.new_context(viewport={"width": 1280, "height": 800})
+            p = ctx.new_page(); p.set_content(report_l, wait_until="load")
+            tabs = 0
+            while tabs < 800 and not p.evaluate("(g) => document.activeElement === document.querySelectorAll('pre')[g]", gradle):
+                p.keyboard.press("Tab"); tabs += 1
+            reached = p.evaluate("(g) => document.activeElement === document.querySelectorAll('pre')[g]", gradle)
+            for _ in range(25): p.keyboard.press("ArrowRight")
+            p.wait_for_timeout(300)  # arrow keys scroll smoothly: measure once the movement is over
+            k = p.evaluate("(g) => [document.querySelectorAll('pre')[g].scrollLeft, window.scrollX]", gradle)
+            ctx.close()
+            record("R13", f"clavier {lang.upper()} (Chromium) : bloc Gradle atteint par Tab, défilé par les flèches",
+                   "bloc focalisable par Tab ; flèche droite → défilement du bloc, page immobile",
+                   f"atteint en {tabs} Tab ; défilement du bloc {k[0]} px, page {k[1]} px" if reached else f"non atteint après {tabs} Tab",
+                   reached and k[0] > 0 and k[1] == 0)
+            ctx = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+            p = ctx.new_page(); p.set_content(report_l, wait_until="load")
+            box = p.evaluate("""(g) => { const t = document.querySelectorAll('pre')[g]; t.scrollIntoView({block: 'center'});
+                const r = t.getBoundingClientRect(); return [r.left + r.width * 0.8, r.top + Math.min(r.height / 2, 200)]; }""", gradle)
+            # Raw touch events (finger down, 20 moves to the left, finger up), as a touchscreen sends them. Chromium's
+            # high-level synthesizeScrollGesture does not scroll in headless mode, so it is not used.
+            cdp = ctx.new_cdp_session(p)
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": box[0], "y": box[1]}]})
+            for i in range(1, 21):
+                cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": box[0] - 12 * i, "y": box[1]}]})
+            cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+            p.wait_for_timeout(300)
+            t = p.evaluate("(g) => [document.querySelectorAll('pre')[g].scrollLeft, window.scrollX]", gradle)
+            ctx.close()
+            record("R13", f"tactile {lang.upper()} (Chromium, 390 px) : glissement horizontal sur le bloc Gradle",
+                   "événements tactiles (appui, glissement de 240 px vers la gauche, relâchement) → défilement du bloc, page immobile", f"défilement du bloc {t[0]} px, page {t[1]} px",
+                   t[0] > 0 and t[1] == 0)
         selftest = comparator_selftest()
         record("R11", "test négatif du comparateur de blocs de code", "6 cas : un repli d'impression accepté ; début, milieu, ligne, ordre, espace altérés refusés",
                [k for k, ok in selftest.items() if not ok] or f"{sum(selftest.values())}/{len(selftest)} cas conformes", all(selftest.values()))
         # Negative test on a real PDF: the same report without the print rule (main before this PR) must be caught.
         report = fetch(s.login("VIEWER"), pc, "report")[1]
         main_report = report
-        for rule in ADDED_RULES: main_report = main_report.replace(rule, "")  # exactly main 8db839c (R1 proves it)
+        for rule in ADDED_RULES: main_report = main_report.replace(rule, "")  # baseline 8db839c, before #56 (R1 proves it)
         p = a4.new_page(); p.set_content(main_report, wait_until="load"); p.emulate_media(media="print")
         neg_over = p.evaluate("() => [...document.querySelectorAll('body *')].filter(e => e.scrollWidth > e.clientWidth + 1).length")
         neg_pdf = os.path.join(work, "rapport-petclinic-sans-regle.pdf")
@@ -531,7 +591,7 @@ def browser_checks(jar, scans, ids, work):
         neg_cut = [l for l in neg_lines if re.sub(r"\s+", "", l) not in compact_neg]
         old_flat = neg_raw.replace("\n", " ")
         old_check = [l for l in neg_lines if l[-20:] not in old_flat]  # the former R11 criterion, kept only as evidence
-        record("R11", "test négatif : le rapport de main (règles ajoutées retirées) est refusé",
+        record("R11", "test négatif historique : le rapport de référence 8db839c (avant #56) est refusé",
                "débordements A4 détectés et blocs de code incomplets détectés (l'ancien contrôle sur les 20 derniers caractères n'y voyait rien)",
                f"{neg_over} débordement(s), {len(neg_lost)} bloc(s) incomplet(s), {len(neg_cut)} ligne(s) de code tronquée(s) dans le PDF ; "
                f"ancien contrôle : {len(old_check)} ligne perdue ; observations : {len(neg_out)} mot hors zone, encre dans les marges {len(neg_ink)}, "
