@@ -19,6 +19,7 @@ java -ea -cp build/classes:build/test-classes com.legacyguard.CompatibilityAudit
 java -ea -cp build/classes:build/test-classes com.legacyguard.CapabilitiesTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.ModularityTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.ReportI18nTests
+java -ea -cp build/classes:build/test-classes com.legacyguard.ExecutiveSummaryTests
 LEGACYGUARD_DATA_DIR="$(mktemp -d)/scans" java -ea -cp build/classes:build/test-classes com.legacyguard.ProjectInitTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.GitHubPullRequestTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.IncomingDependenciesTests

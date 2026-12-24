@@ -9,6 +9,7 @@ Coordinates.java
 CvssV3.java
 DependencyGraph.java
 EvidenceBundleReview.java
+ExecutiveSummary.java
 HtmlReport.java
 InventoryReconciliation.java
 Json.java

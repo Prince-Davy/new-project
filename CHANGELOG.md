@@ -1,3 +1,11 @@
+## 3.0 · synthèse dirigeant, PR 1 : modèle de calcul (sur branche, non publié)
+
+- `ExecutiveSummary`, calcul pur et déterministe depuis le scan enregistré et les plans existants (`SpringBootPlan`, `OverrideSnippets`) : sans réseau, sans fichier, sans texte. Aucune route, aucun bouton, aucun HTML, aucune nouvelle sortie ; rapports et CSV inchangés.
+- 4 états de couverture, décidés sur l'inventaire réel (couverture non mesurée, vulnérabilités non vérifiées, couverture OSV partielle, couverture OSV complète), avec une cause tirée des diagnostics existants. Comptes « au moins » hors couverture complète ; aucune valeur quand rien n'a été vérifié ; KEV et EPSS indisponibles : « non évalué », jamais zéro.
+- Trajectoires seulement en couverture complète, toujours qualifiées d'estimations : avis restants, nouveaux avis, gravité lue sur l'enregistrement de la coordonnée et de la version retenues (sinon inconnue), CVE KEV identifiées restantes (CVE des nouveaux avis : non évaluées), cibles déplacées et interrogées, dépendances entrantes. Avis identiques aux plans existants (69, 43, 118 et 4 sur PetClinic).
+- Preuve de correction en trois constats indépendants, jamais déduits : nouvelle analyse comparable non documentée, compilation et tests non vérifiés. Une nouvelle analyse de même nom sans filiation établie ou de périmètre différent n'est pas comparable.
+- Tests : `ExecutiveSummaryTests` (174 vérifications, fixtures réelles et variantes en mémoire), fixture simulée `tests/fixtures/executive-summary/` reproductible octet pour octet (`tests/test_executive_summary_fixtures.py`). Détails : `docs/SYNTHESE_DIRIGEANT_MODELE.md`.
+
 ## 3.0 · affichage écran des rapports (sur branche, non publié)
 
 - À l'écran, un bloc de code large défile dans sa propre boîte et la page reste à la largeur de l'écran : 360 px sur téléphone au lieu de 1 566 px, 1 280 px au lieu de 1 642 px (`@media screen{pre{overflow-x:auto;max-width:100%}li{overflow-wrap:anywhere}}`) ; les longues coordonnées Maven des listes peuvent se couper si nécessaire. Code non replié et identique ; impression strictement inchangée (styles calculés identiques à 1c3c255).
