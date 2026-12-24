@@ -1,3 +1,8 @@
+## 3.0 · affichage écran des rapports (sur branche, non publié)
+
+- À l'écran, un bloc de code large défile dans sa propre boîte et la page reste à la largeur de l'écran : 360 px sur téléphone au lieu de 1 566 px, 1 280 px au lieu de 1 642 px (`pre{overflow-x:auto;max-width:100%}`). Les longues coordonnées Maven des listes peuvent se couper si nécessaire (`li{overflow-wrap:anywhere}`). Code non replié et identique ; impression A4 inchangée.
+- R13 bloquant, FR et EN, à 5 largeurs (360 à 1 920 px). R1 reconnaît les 3 règles ajoutées sans régénérer la référence. Détails : `docs/AFFICHAGE_ECRAN_RAPPORTS.md`.
+
 ## 3.0 · impression des rapports (sur branche, non publié)
 
 - Impression : les blocs de code longs se replient dans la page A4 (`pre{white-space:pre-wrap;overflow-wrap:anywhere}` en `@media print` uniquement). Le document imprimé n'est plus plus large que la page : Chromium ne réduit plus tout le rapport à ~67 %, et aucune ligne de code n'est coupée au bord. À l'écran, rien ne change.
