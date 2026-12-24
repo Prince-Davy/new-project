@@ -22,6 +22,13 @@ public final class HtmlReport {
      * printed page. On screen, code blocks keep their exact lines. The copied text is the same: only its display wraps.
      */
     static final String PRINT_CODE_WRAP = "pre{white-space:pre-wrap;overflow-wrap:anywhere}";
+    /**
+     * Screen only, so print keeps exactly the styles validated with PRINT_CODE_WRAP. A long code block scrolls
+     * horizontally inside its own box and the page never becomes wider than the window; lines stay exactly as generated,
+     * ready to copy. A Maven coordinate in a list (one unbreakable word that widened the page on a phone) may break inside
+     * the word only when it does not fit; its text is unchanged.
+     */
+    static final String SCREEN_ONLY = "@media screen{pre{overflow-x:auto;max-width:100%}li{overflow-wrap:anywhere}}";
 
     private HtmlReport() {}
     public static String escape(String text) {
@@ -192,6 +199,7 @@ public final class HtmlReport {
                 .append("<style>body{font-family:system-ui,-apple-system,Arial,sans-serif;max-width:1080px;margin:36px auto;padding:0 24px;color:#1b2638;line-height:1.55}")
                 .append("h1{font-size:36px;letter-spacing:-.03em;margin:8px 0}h2{border-bottom:1px solid #dfe5ec;padding-bottom:8px;margin-top:30px}")
                 .append("table{width:100%;border-collapse:collapse;font-size:12px;table-layout:fixed}td,th{padding:9px;border-bottom:1px solid #e6e9ef;text-align:left;overflow-wrap:anywhere;vertical-align:top}")
+                .append(SCREEN_ONLY)
                 .append(".muted{color:#697a92;font-size:12px}.pill{display:inline-block;background:#e8f1f8;padding:5px 12px;border-radius:20px}")
                 .append(".notice{padding:12px 16px;background:#fff8e4;border-left:4px solid #e6a23c;margin:12px 0;font-size:12px}")
                 .append(".metric{display:inline-block;padding:13px;border:1px solid #dae1e8;border-radius:10px;margin:5px 9px 5px 0;min-width:125px}")
