@@ -165,9 +165,11 @@ def main():
             # Print PR: the only change to the HTML report is one print rule. Each report must carry it exactly once and,
             # with it removed, match main 8db839c byte for byte; the 4 CSV are compared as they are. The reference file
             # is never regenerated.
-            rule = PRINT_RULE.encode()
-            rule_count = {sid: b["report"].count(rule) for sid, b in bodies.items()}
-            hashes = {sid: {r: hashlib.sha256(b[r].replace(rule, b"") if r == "report" else b[r]).hexdigest() for r in ROUTES}
+            def strip_rules(body):
+                for rule in ADDED_RULES: body = body.replace(rule.encode(), b"")
+                return body
+            rule_count = {sid: [b["report"].count(rule.encode()) for rule in ADDED_RULES] for sid, b in bodies.items()}
+            hashes = {sid: {r: hashlib.sha256(strip_rules(b[r]) if r == "report" else b[r]).hexdigest() for r in ROUTES}
                       for sid, b in bodies.items()}
             if a.write_baseline:
                 real = {sid: h for sid, h in hashes.items() if ids[sid]["version"] != "crafted"}
@@ -176,11 +178,11 @@ def main():
                 print(f"empreintes de référence écrites : {BASELINE} ({len(real)} rapports × {len(ROUTES)} sorties)"); return
             base = json.load(open(BASELINE))["sha256"]
             diff = [f"{sid[:8]} {r}" for sid in base for r in ROUTES if hashes.get(sid, {}).get(r) != base[sid][r]]
-            record("R1", "rapport et 4 CSV par défaut identiques à main 8db839c (rapport : hors la seule règle d'impression ajoutée)",
+            record("R1", "rapport et 4 CSV par défaut identiques à main 8db839c (rapport : hors les règles CSS ajoutées, listées dans ADDED_RULES)",
                    f"{len(base) * len(ROUTES)} sorties identiques (SHA-256)",
                    diff or f"{len(base) * len(ROUTES)} identiques", not diff, proof="tests/fixtures/report-i18n/baseline-sha256.json")
-            wrong = {sid[:8]: n for sid, n in rule_count.items() if n != 1}
-            record("R1", "règle d'impression des blocs de code présente une fois dans chaque rapport", f"{len(bodies)} rapports × 1",
+            wrong = {sid[:8]: n for sid, n in rule_count.items() if n != [1] * len(ADDED_RULES)}
+            record("R1", f"règles CSS ajoutées présentes une fois chacune dans chaque rapport ({len(ADDED_RULES)} règles)", f"{len(bodies)} rapports × {len(ADDED_RULES)}",
                    wrong or f"{len(bodies)}/{len(bodies)}", not wrong)
             diff = [f"{sid[:8]} {r}" for sid in ids for r in ROUTES if raw_bytes(viewer, sid, r, "fr")[1] != raw_bytes(viewer, sid, r)[1]]
             record("R2", "?lang=fr identique au défaut", "identique à l'octet", diff or "identique", not diff)
@@ -284,6 +286,14 @@ def main():
 PRINT_FACTS = {}
 # The single print rule added by the print PR, exactly as written in HtmlReport.PRINT_CODE_WRAP.
 PRINT_RULE = "pre{white-space:pre-wrap;overflow-wrap:anywhere}"
+# Screen: a long code block scrolls inside itself, the page does not (HtmlReport.SCREEN_CODE_SCROLL).
+SCREEN_RULE = "pre{overflow-x:auto;max-width:100%}"
+# Lists: a long Maven coordinate may break inside the word when it does not fit (HtmlReport.LIST_TOKEN_WRAP).
+LIST_RULE = "li{overflow-wrap:anywhere}"
+# Every CSS rule added to the HTML report since main 8db839c; R1 removes them and compares with the unchanged reference.
+ADDED_RULES = [PRINT_RULE, SCREEN_RULE, LIST_RULE]
+# Screen widths checked by R13: small and common phones, tablet, laptop, large desktop.
+SCREEN_WIDTHS = [(360, 740), (390, 844), (768, 1024), (1280, 800), (1920, 1080)]
 # A4 in PDF points and the margins the report is printed with (15 mm top/bottom, 12 mm left/right).
 A4_W, A4_H, MARGIN_X, MARGIN_Y = 595.28, 841.89, 12 / 25.4 * 72, 15 / 25.4 * 72
 # Tolerance on word boxes against the printable box. pdftotext boxes span the font's full ascender and descender, which
@@ -465,12 +475,44 @@ def browser_checks(jar, scans, ids, work):
             os.makedirs(os.path.join(REPO, "build"), exist_ok=True)
             shutil.copy2(pdf, os.path.join(REPO, "build", os.path.basename(pdf)))
             p.close()
+        for lang in ("fr", "en"):
+            report_l = fetch(s.login("VIEWER"), pc, "report", lang)[1]
+            expected = [html.unescape(b) for b in re.findall(r"(?s)<pre>(.*?)</pre>", report_l)]
+            problems, scrolled = [], 0
+            for w, h in SCREEN_WIDTHS:
+                ctx = browser.new_context(viewport={"width": w, "height": h}, is_mobile=w < 768, has_touch=w < 768)
+                p = ctx.new_page(); p.set_content(report_l, wait_until="load")
+                m = p.evaluate("""() => {
+                  const doc = [document.documentElement.scrollWidth, document.documentElement.clientWidth];
+                  const pres = [...document.querySelectorAll('pre')];
+                  const info = pres.map(e => { const wide = e.scrollWidth > e.clientWidth + 1; const cs = getComputedStyle(e);
+                    if (wide) e.scrollLeft = 1e6;
+                    return {wide, ox: cs.overflowX, ws: cs.whiteSpace, moved: e.scrollLeft > 0, right: e.getBoundingClientRect().right,
+                            text: e.textContent}; });
+                  const others = [...document.querySelectorAll('body *')].filter(e => !e.closest('pre')
+                    && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX === 'visible').map(e => e.tagName.toLowerCase());
+                  return {doc, info, others}; }""")
+                if m["doc"][0] > m["doc"][1]: problems.append(f"{w}px : page {m['doc'][0]} px pour {m['doc'][1]}")
+                for i, b in enumerate(m["info"]):
+                    if b["right"] > m["doc"][1] + 1: problems.append(f"{w}px : bloc {i + 1} dépasse l'écran")
+                    if b["ws"] != "pre": problems.append(f"{w}px : bloc {i + 1} replié à l'écran ({b['ws']})")
+                    if b["wide"] and not (b["ox"] in ("auto", "scroll") and b["moved"]): problems.append(f"{w}px : bloc {i + 1} large sans défilement propre")
+                    if b["text"] != expected[i]: problems.append(f"{w}px : bloc {i + 1} modifié")
+                    scrolled += b["wide"] and b["moved"]
+                if m["others"]: problems.append(f"{w}px : autres éléments débordants {m['others'][:3]}")
+                if lang == "fr" and w in (390, 1280): p.screenshot(path=os.path.join(REPO, "build", f"ecran-{w}-{lang}.png"))
+                ctx.close()
+            record("R13", f"écran {lang.upper()} : défilement limité aux blocs de code ({', '.join(str(w) for w, _ in SCREEN_WIDTHS)} px)",
+                   "page jamais plus large que l'écran ; chaque bloc large défile dans sa boîte ; code non replié et identique ; aucun autre débordement",
+                   problems[:4] or f"{len(SCREEN_WIDTHS)} largeurs conformes, {scrolled} défilement(s) de bloc vérifié(s)", not problems)
         selftest = comparator_selftest()
         record("R11", "test négatif du comparateur de blocs de code", "6 cas : un repli d'impression accepté ; début, milieu, ligne, ordre, espace altérés refusés",
                [k for k, ok in selftest.items() if not ok] or f"{sum(selftest.values())}/{len(selftest)} cas conformes", all(selftest.values()))
         # Negative test on a real PDF: the same report without the print rule (main before this PR) must be caught.
         report = fetch(s.login("VIEWER"), pc, "report")[1]
-        p = a4.new_page(); p.set_content(report.replace(PRINT_RULE, ""), wait_until="load"); p.emulate_media(media="print")
+        main_report = report
+        for rule in ADDED_RULES: main_report = main_report.replace(rule, "")  # exactly main 8db839c (R1 proves it)
+        p = a4.new_page(); p.set_content(main_report, wait_until="load"); p.emulate_media(media="print")
         neg_over = p.evaluate("() => [...document.querySelectorAll('body *')].filter(e => e.scrollWidth > e.clientWidth + 1).length")
         neg_pdf = os.path.join(work, "rapport-petclinic-sans-regle.pdf")
         p.pdf(path=neg_pdf, format="A4", print_background=True, margin={"top": "15mm", "bottom": "15mm", "left": "12mm", "right": "12mm"})
@@ -489,7 +531,7 @@ def browser_checks(jar, scans, ids, work):
         neg_cut = [l for l in neg_lines if re.sub(r"\s+", "", l) not in compact_neg]
         old_flat = neg_raw.replace("\n", " ")
         old_check = [l for l in neg_lines if l[-20:] not in old_flat]  # the former R11 criterion, kept only as evidence
-        record("R11", "test négatif : le rapport sans la règle d'impression (main) est refusé",
+        record("R11", "test négatif : le rapport de main (règles ajoutées retirées) est refusé",
                "débordements A4 détectés et blocs de code incomplets détectés (l'ancien contrôle sur les 20 derniers caractères n'y voyait rien)",
                f"{neg_over} débordement(s), {len(neg_lost)} bloc(s) incomplet(s), {len(neg_cut)} ligne(s) de code tronquée(s) dans le PDF ; "
                f"ancien contrôle : {len(old_check)} ligne perdue ; observations : {len(neg_out)} mot hors zone, encre dans les marges {len(neg_ink)}, "
