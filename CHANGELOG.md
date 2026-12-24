@@ -4,7 +4,7 @@
 - 4 états de couverture, décidés sur l'inventaire réel (couverture non mesurée, vulnérabilités non vérifiées, couverture OSV partielle, couverture OSV complète), avec une cause tirée des diagnostics existants. Comptes « au moins » hors couverture complète ; aucune valeur quand rien n'a été vérifié ; KEV et EPSS indisponibles : « non évalué », jamais zéro.
 - Trajectoires seulement en couverture complète, toujours qualifiées d'estimations : avis restants, nouveaux avis, gravité lue sur l'enregistrement de la coordonnée et de la version retenues (sinon inconnue), CVE KEV identifiées restantes (CVE des nouveaux avis : non évaluées), cibles déplacées et interrogées, dépendances entrantes. Avis identiques aux plans existants (69, 43, 118 et 4 sur PetClinic).
 - Preuve de correction en trois constats indépendants, jamais déduits : nouvelle analyse comparable non documentée, compilation et tests non vérifiés. Une nouvelle analyse de même nom sans filiation établie ou de périmètre différent n'est pas comparable.
-- Tests : `ExecutiveSummaryTests` (174 vérifications, fixtures réelles et variantes en mémoire), fixture simulée `tests/fixtures/executive-summary/` reproductible octet pour octet (`tests/test_executive_summary_fixtures.py`). Détails : `docs/SYNTHESE_DIRIGEANT_MODELE.md`.
+- Tests : `ExecutiveSummaryTests` (174 vérifications, fixtures réelles et variantes en mémoire), fixture simulée `tests/fixtures/executive-summary/` reproductible, contenu JSON canonique identique après régénération (`tests/test_executive_summary_fixtures.py`). Détails : `docs/SYNTHESE_DIRIGEANT_MODELE.md`.
 
 ## 3.0 · affichage écran des rapports (sur branche, non publié)
 

@@ -130,5 +130,5 @@ avis. La compilation et les tests restent `NOT_VERIFIED`. Un nom de projet ident
   - cibles du BOM et cible non interrogée ;
   - preuve et nouvelle analyse ;
   - déterminisme.
-- `tests/test_executive_summary_fixtures.py` régénère la fixture simulée et vérifie qu'elle est identique octet pour
-  octet (`tests/fixtures/executive-summary/README.md`).
+- `tests/test_executive_summary_fixtures.py` régénère la fixture simulée et vérifie que son contenu JSON canonique
+  est identique (`tests/fixtures/executive-summary/README.md`).

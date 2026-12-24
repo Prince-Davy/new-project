@@ -3,7 +3,8 @@
 
 Usage (from the repository root):  python3 tests/fixtures/executive-summary/make_fixtures.py [output-dir]
 Without an argument the fixtures are written next to this script. Standard library only; no network.
-The output is byte-for-byte reproducible (sorted keys, gzip mtime 0); tests/test_executive_summary_fixtures.py checks it.
+The JSON content is reproducible (sorted keys, compact separators); tests/test_executive_summary_fixtures.py checks it
+(gzip bytes depend on the local zlib build and are not compared).
 """
 import gzip
 import io
