@@ -56,15 +56,7 @@ public final class HtmlReport {
 
     /** Every CVE of the KEV catalogue that an advisory carries, its own id and its aliases: one advisory may have several. */
     static Set<String> kevCves(Vulnerability advisory, Scan scan) {
-        Set<String> out = new java.util.TreeSet<>();
-        if (advisory.withdrawn() || !scan.kevEvidence().available()) return out;
-        List<String> ids = new ArrayList<>(List.of(advisory.id()));
-        ids.addAll(advisory.aliases());
-        for (String id : ids) {
-            String upper = id.toUpperCase(java.util.Locale.ROOT);
-            if (scan.kevEvidence().matchedCves().containsKey(upper)) out.add(upper);
-        }
-        return out;
+        return new java.util.TreeSet<>(KevPriority.matchedCves(advisory, scan.kevEvidence()));   // the shared definition
     }
 
     /** Stored text (warnings, recommendations) in the report language, or as recorded and marked when unknown. */

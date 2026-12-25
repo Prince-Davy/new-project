@@ -74,9 +74,16 @@ technique et la synthèse dirigeant qualifient donc les mêmes chiffres de la m�
     versions, dates, noms de composants et chiffres communs restent égaux. Chaque libellé de tuile garde sa place. La
     phrase du plan Spring Boot suit une grammaire stricte : versions, avis absents, total et dépendances hors BOM y sont
     égaux à l'ancien texte, et les restants au JSON du plan. Les lignes du tableau sont rapprochées du plan, version
-    comprise. Hors de ces régions, les deux documents sont identiques à l'octet : identifiants, liens et blocs de code
+    comprise. Les nouveaux compteurs sont exigés à l'égalité exacte, recalculés en Python à partir du scan stocké et
+    du plan, sans passer par le code Java (`expected_counters`) :
+    - les avis distincts des tuiles ;
+    - les avis distincts et les occurrences EPSS ;
+    - les occurrences, les avis distincts et les CVE distinctes KEV, sur tous les alias ;
+    - les avis nouveaux du plan Spring Boot, dans la phrase et dans chaque ligne. Hors de ces régions, les deux documents sont identiques à l'octet : identifiants, liens et blocs de code
     compris.
-  - **W4 — 20 autotests négatifs** sur PetClinic, 10 en FR et 10 en EN. Le contrôle doit refuser :
+  - **W4 — 32 autotests négatifs** sur PetClinic, 16 en FR et 16 en EN. Le contrôle doit refuser :
+    - chacun des nouveaux compteurs faussé d'une unité (avis distincts d'une tuile, EPSS, KEV, CVE KEV, nouveaux dans la
+      phrase et dans une ligne) ;
     - un chiffre ou un restant changé dans une ligne ;
     - une version changée dans la phrase du plan ;
     - un restant qui diffère du plan ;

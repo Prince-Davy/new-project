@@ -182,11 +182,12 @@ def main():
             # in the wording regions that PR 3 lists, figures shared by both versions equal. No reference is regenerated.
             import report_wording_p3 as wording
             ref_sha, ref = wording.load_reference()
+            stored_scans = wording.load_scans()
             diff = [f"{sid[:8]} {r}" for sid in base for r in ROUTES if r != "report" and hashes.get(sid, {}).get(r) != base[sid][r]]
             for sid in base:
                 if hashes.get(sid, {}).get("report") == base[sid]["report"]: continue
                 plan = json.loads(raw_bytes(viewer, sid, "remediations")[1])   # the plan the API serves, for the figures of each region
-                ok_w, _, why = wording.compare(ref["reports"][sid + ".fr"], bodies[sid]["report"].decode("utf-8"), plan)
+                ok_w, _, why = wording.compare(ref["reports"][sid + ".fr"], bodies[sid]["report"].decode("utf-8"), plan, stored_scans[sid])
                 if not ok_w or ref_sha != wording.REFERENCE_SHA256: diff.append(f"{sid[:8]} report : {why[:160]}")
             record("R1", "4 CSV par défaut identiques à main 8db839c ; rapport identique à la référence 9fcf1c0 aux seules différences de libellés autorisées (PR 3)",
                    f"{len(base) * len(ROUTES)} sorties conformes",

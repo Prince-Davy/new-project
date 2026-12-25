@@ -102,11 +102,55 @@ def parse_old_boot(text):
     return m.group(1), [(v, int(c)) for v, c, _, _ in found], total, int(outside.group(1)) if outside else 0
 
 
+def load_scans():
+    """The stored scans of tests/fixtures (JSON or gzipped JSON with components and vulnerabilities), by id."""
+    out = {}
+    for dp, _, fs in os.walk(os.path.join(REPO, "tests/fixtures")):
+        for f in sorted(fs):
+            path = os.path.join(dp, f)
+            if not (f.endswith(".json") or f.endswith(".json.gz")): continue
+            try:
+                raw = gzip.open(path).read() if f.endswith(".gz") else open(path, "rb").read()
+                d = json.loads(raw)
+            except Exception:
+                continue
+            if isinstance(d, dict) and "vulnerabilities" in d and "components" in d and d.get("id"): out[d["id"]] = d
+    return out
+
+
+def expected_counters(scan, plan):
+    """Every new counter of the report, recomputed here from the stored data alone (not from the Java code)."""
+    vulns = scan["vulnerabilities"]
+    sev = lambda v: (v.get("severity") or "").strip() or "UNKNOWN"
+    distinct = lambda vs: len({v["id"] for v in vs})
+    names = lambda v: [x for x in [v.get("id")] + list(v.get("aliases") or []) if x]
+    kev = scan.get("kevEvidence") or {}
+    kev_on, matched = kev.get("available") is True, set(kev.get("matchedCves") or {})
+    kev_of = lambda v: set() if v.get("withdrawn") or not kev_on else {x.strip().upper() for x in names(v) if x.strip().upper() in matched}
+    epss = scan.get("epssEvidence") or {}
+    scores = epss.get("scores") or {} if epss.get("available") is True else {}
+    best = lambda v: -1.0 if v.get("withdrawn") else max([scores[x.strip().upper()]["epss"] for x in names(v) if x.strip().upper() in scores] or [-1.0])
+    tiles = [vulns,
+             [v for v in vulns if not v.get("withdrawn") and sev(v) in ("CRITICAL", "HIGH")],
+             [v for v in vulns if not v.get("withdrawn") and v.get("fixedVersions")],
+             [v for v in vulns if not v.get("enriched") or v.get("withdrawn") or sev(v) in ("UNKNOWN", "NONE")]]
+    kev_hits = [v for v in vulns if kev_of(v)]
+    epss_hits = [v for v in vulns if not v.get("withdrawn") and not kev_of(v) and best(v) >= 0.10]
+    initial = {v["id"] for v in vulns if not v.get("withdrawn")}
+    new = {}
+    for o in (plan or {}).get("springBoot", {}).get("options", []):
+        left = {i for ids in (o.get("remainingByComponent") or {}).values() for i in ids}
+        new[o["version"]] = len(left - initial)
+    return {"tiles": [(len(t), distinct(t)) for t in tiles], "kev": (len(kev_hits), distinct(kev_hits), len(set().union(*map(kev_of, kev_hits)))),
+            "epss": (len(epss_hits), distinct(epss_hits)), "bootNew": new}
+
+
 def boot_option(plan, version):
     return next((o for o in (plan or {}).get("springBoot", {}).get("options", []) if o.get("version") == version), None)
 
 
-def check_boot(o, n, plan):
+def check_boot(o, n, ctx):
+    plan = ctx["plan"]
     old, new = parse_old_boot(html.unescape(o["old"])), parse_new_boot(html.unescape(n["new"]))
     if not old or not new: return "phrase hors grammaire"
     lang, complete, cur, options, outside = new
@@ -115,8 +159,10 @@ def check_boot(o, n, plan):
     boot = (plan or {}).get("springBoot", {})
     for x in options:
         opt = boot_option(plan, x["version"])
-        if not opt or x["total"] != boot.get("totalAdvisories") or x["remaining"] != opt["remainingAdvisories"] or x["new"] > x["remaining"]:
+        if not opt or x["total"] != boot.get("totalAdvisories") or x["remaining"] != opt["remainingAdvisories"]:
             return f"{x['version']} : chiffres différents du plan"
+        if x["new"] != ctx["expected"]["bootNew"].get(x["version"]):
+            return f"{x['version']} : {x['new']} nouveaux, {ctx['expected']['bootNew'].get(x['version'])} attendus (plan et scan)"
         if x["full"] != (x["version"] == boot.get("fullFixOnBomManaged")) or x["major"] != (opt.get("change") == "MAJOR"):
             return f"{x['version']} : mention pleine ou majeure différente du plan"
     return None
@@ -138,31 +184,45 @@ RESERVES = ["<div class='notice'>Couverture OSV partielle : ces projections repo
             "<div class='notice'>OSV coverage not measured: these projections rest on the recorded advisories; their completeness is not known.</div>"]
 
 
-def check_tile(o, n, plan):
+def check_tile(o, n, ctx):
     old_l, new_l = html.unescape(o["oldlabel"]), html.unescape(n["newlabel"])
     pos_old = (FR_TILES + EN_TILES).index(old_l)
     if (NEW_FR_TILES + NEW_EN_TILES).index(new_l) != pos_old: return f"libellé {old_l!r} remplacé par {new_l!r}"
     if n["n"] is None: return None if o["n"] == "0" else "« — » à la place d'un nombre non nul"
     d = n["d"] or n["de"]
-    if n["n"] != o["n"] or (d is not None and int(d) > int(n["n"])): return "nombre ou avis distincts incohérents"
+    want_n, want_d = ctx["expected"]["tiles"][pos_old % 4]
+    if int(n["n"]) != want_n or n["n"] != o["n"]: return f"{n['n']} occurrences, {want_n} attendues"
+    if d is None or int(d) != want_d: return f"{d} avis distincts, {want_d} attendus"
     return None
 
 
-def check_row(o, n, plan):
+def check_row(o, n, ctx):
+    plan = ctx["plan"]
     small = (html.unescape(o["osmall"]), html.unescape(n["nsmall"]))
     if small[0] != small[1] and small not in SMALL_PAIRS: return f"mention de ligne {small}"
     opt = boot_option(plan, n["v"])
     if not opt: return f"version {n['v']} absente du plan"
-    if (int(n["c"]), int(n["r"]), int(n["m"])) != (opt["clearedAdvisories"], opt["remainingAdvisories"], opt["remainingOnBomManaged"]) or int(n["nw"]) > int(n["r"]):
+    if (int(n["c"]), int(n["r"]), int(n["m"])) != (opt["clearedAdvisories"], opt["remainingAdvisories"], opt["remainingOnBomManaged"]):
         return f"{n['v']} : ligne différente du plan"
+    if int(n["nw"]) != ctx["expected"]["bootNew"].get(n["v"]):
+        return f"{n['v']} : {n['nw']} nouveaux, {ctx['expected']['bootNew'].get(n['v'])} attendus (plan et scan)"
     return None
 
 
-def le(a, b):
-    return lambda o, n, plan: None if int(n[a]) <= int(n[b]) else f"{a} > {b}"
+def check_epss(o, n, ctx):
+    want_o, want_d = ctx["expected"]["epss"]
+    got_o, got_d = int(n["o"] or n["oe"]), int(n["d"] or n["de"])
+    return None if (got_o, got_d) == (want_o, want_d) else f"{got_d} avis distincts ({got_o} occurrences), {want_d} ({want_o}) attendus"
 
 
-# name, old pattern, new pattern, check(old_match, new_match, plan) -> None or the reason of a refusal.
+def check_kev(o, n, ctx):
+    want = ctx["expected"]["kev"]
+    got = (int(n["o"] or n["oe"]), int(n["d"] or n["de"]), int(n["c"] or n["ce"]))
+    return None if got == want else f"occurrences, avis distincts, CVE distinctes {got}, {want} attendus"
+
+
+# name, old pattern, new pattern, check(old_match, new_match, ctx) -> None or the reason of a refusal; ctx holds the plan
+# and the counters recomputed from the stored scan (expected_counters): every new counter must equal them exactly.
 # Patterns are exact templates: only figures, versions, dates and listed component names vary, and each is compared.
 RULES = [
     ("tuiles : occurrences, avis distincts, au moins ou non vérifié",
@@ -177,7 +237,7 @@ RULES = [
      r"|<li>EPSS ≥ 10%: (?P<oe>\d+) advisories outside KEV with a high probability of exploitation within 30 days \((?P<namese>[^<]*?)\); handle them right after the KEV vulnerabilities\.</li>",
      r"<li>EPSS ≥ 10 % : (?P<d>\d+) avis distincts hors KEV \((?P<o>\d+) occurrences\) avec une probabilité élevée d&#39;exploitation sous 30 jours \((?P<names>[^<]*?)\) ; à traiter juste après les failles KEV\.</li>"
      r"|<li>EPSS ≥ 10%: (?P<de>\d+) distinct advisories outside KEV \((?P<oe>\d+) occurrences\) with a high probability of exploitation within 30 days \((?P<namese>[^<]*?)\); handle them right after the KEV vulnerabilities\.</li>",
-     lambda o, n, plan: None if int(n["d"] or n["de"]) <= int(n["o"] or n["oe"]) else "avis distincts > occurrences"),
+     check_epss),
     ("plan Spring Boot : projection (priorités et section), grammaire stricte, rapprochée du plan",
      r"(?P<tag><li>|<p>)(?P<old>Spring Boot " + VER + r"(?: :|:) [^<]*?\.)(?=</li>|</p>)",
      r"(?P<tag><li>|<p>)(?P<new>Spring Boot " + VER + r", [^<]*?" + alt(re.escape(BOOT_END["fr"]), re.escape(BOOT_END["en"])) + r")(?=</li>|</p>)",
@@ -190,7 +250,7 @@ RULES = [
      r"<tr><td>(?P<v>" + VER + r")<small>(?P<osmall>[^<]*)</small></td><td>(?P<chg>[^<]*)</td><td>(?P<c>\d+) / (?P<t>\d+)</td><td>(?P<m>\d+)</td>",
      r"<tr><td>(?P<v>" + VER + r")<small>(?P<nsmall>[^<]*)</small></td><td>(?P<chg>[^<]*)</td><td>(?P<c>\d+) / (?P<t>\d+)</td><td>"
      + alt(r"(?P<r>\d+) \(dont (?P<nw>\d+) (?:nouveau\(x\)|hors avis initiaux)\)", r"(?P<re>\d+) \((?P<nwe>\d+) (?:new|outside the initial advisories)\)") + r"</td><td>(?P<m>\d+)</td>",
-     lambda o, n, plan: check_row(o, {**n.groupdict(), "r": n["r"] or n["re"], "nw": n["nw"] or n["nwe"]}, plan)),
+     lambda o, n, ctx: check_row(o, {**n.groupdict(), "r": n["r"] or n["re"], "nw": n["nw"] or n["nwe"]}, ctx)),
     ("blocs à copier : projection en avis distincts",
      r" — (?:estimation après application : (?P<a>\d+) avis sur (?P<b>\d+)|estimate after applying it: (?P<ae>\d+) of (?P<be>\d+) advisories)</h3>",
      r" — (?:projection bornée après application : (?P<a>\d+) avis distincts sur (?P<b>\d+)|bounded projection after applying it: (?P<ae>\d+) of (?P<be>\d+) distinct advisories)</h3>",
@@ -200,13 +260,13 @@ RULES = [
      r"(?P<oinc><p>(?:Liste possiblement incomplète : certains POM publiés n'ont pas pu être lus pendant l'analyse\.|List possibly incomplete: some published POMs could not be read during the analysis\.)</p>)?",
      r"<p>(?:Aucune nouvelle dépendance ni version déplacée n'a été relevée dans les POM consultés(?P<ninc> ; certains POM publiés n'ont pas pu être lus : ce constat peut être incomplet)?\."
      r"|No new dependency and no moved version was found in the POMs read(?P<nince>; some published POMs could not be read: this finding may be incomplete)?\.)</p>",
-     lambda o, n, plan: None if (o["oinc"] is not None) == (n["ninc"] is not None or n["nince"] is not None) else "réserve de complétude différente"),
+     lambda o, n, ctx: None if (o["oinc"] is not None) == (n["ninc"] is not None or n["nince"] is not None) else "réserve de complétude différente"),
     ("CISA KEV : occurrences, avis distincts et CVE distinctes",
      r"<strong>CISA KEV :</strong> (?P<o>\d+) avis OSV associés à une CVE du catalogue publié le (?P<date>\S+?)\. "
      r"|<strong>CISA KEV:</strong> (?P<oe>\d+) OSV advisories linked to a CVE in the catalogue published on (?P<datee>\S+?)\. ",
      r"<strong>CISA KEV :</strong> (?P<o>\d+) occurrence\(s\) d'avis OSV \((?P<d>\d+) avis distincts\) associée\(s\) à (?P<c>\d+) CVE distincte\(s\) du catalogue publié le (?P<date>\S+?)(?:, sur les seuls composants interrogés)?\. "
      r"|<strong>CISA KEV:</strong> (?P<oe>\d+) OSV advisory occurrence\(s\) \((?P<de>\d+) distinct advisories\) linked to (?P<ce>\d+) distinct CVE\(s\) in the catalogue published on (?P<datee>\S+?)(?:, on the queried components only)?\. ",
-     lambda o, n, plan: None if 1 <= int(n["d"] or n["de"]) <= int(n["o"] or n["oe"]) and int(n["c"] or n["ce"]) >= 1 else "comptes KEV incohérents"),
+     check_kev),
     ("aucun avis : jamais un résultat nul ni une garantie",
      r"<tr><td colspan='5'>(?:Aucun avis répertorié dans le périmètre interrogé \(vérifier le statut ci-dessus\)\.|No advisory listed within the scope queried \(check the status above\)\.)</td></tr>",
      r"<tr><td colspan='5'>" + alt(
@@ -227,9 +287,11 @@ def record(scope, check, ok, detail=""):
     RESULTS.append({"scope": scope, "check": check, "ok": bool(ok), "detail": detail})
 
 
-def compare(old, new, plan):
+def compare(old, new, plan, scan):
     """Every difference inside an allowed region; returns (ok, per-rule counts, first remaining difference).
-    plan: the plan JSON of the scan (RemediationPlanner), against which the figures of the Boot regions are checked."""
+    plan: the plan JSON of the scan (RemediationPlanner); scan: the stored scan. Every new counter must equal exactly
+    what expected_counters recomputes from them."""
+    ctx = {"plan": plan, "expected": expected_counters(scan, plan)}
     counts = {}
     for name, old_p, new_p, check in RULES:
         new_m = list(re.finditer(new_p, new))
@@ -245,7 +307,7 @@ def compare(old, new, plan):
             for g in shared:
                 if o[g] is not None and n[g] is not None and o[g] != n[g]:
                     return False, counts, f"{name} : {g} {o[g]!r} devient {n[g]!r}"
-            why = check(o, n, plan) if check else None
+            why = check(o, n, ctx) if check else None
             if why:
                 return False, counts, f"{name} : {why} : {o.group(0)[:120]!r} → {n.group(0)[:200]!r}"
             for forbidden in ("<pre", "href=", "<script"):
@@ -328,6 +390,7 @@ def main():
 
     render(work, a.main_from)
     reports, hashes, plans = outputs(work)
+    scans = load_scans()
     for kind, n in (("csv", 96), ("summary.html", 24), ("plan.json", 12)):
         names = [f for f in ref["sha256"] if f.endswith(kind)]
         diff = [f for f in names if hashes.get(f) != ref["sha256"][f]]
@@ -335,7 +398,8 @@ def main():
     totals = {}
     record("W3", "24 rapports (12 analyses × FR/EN)", len(reports) == 24 and set(reports) == set(ref["reports"]), len(reports))
     for name in sorted(ref["reports"]):
-        ok, counts, detail = compare(ref["reports"][name], reports.get(name, ""), plans.get(name.rsplit(".", 1)[0]))
+        sid_ = name.rsplit(".", 1)[0]
+        ok, counts, detail = compare(ref["reports"][name], reports.get(name, ""), plans.get(sid_), scans[sid_])
         record("W3", f"{name} : seules des différences autorisées", ok, detail or counts)
         for k, v in counts.items(): totals[k] = totals.get(k, 0) + v
     # W4: the comparison refuses what it must refuse (permanent self-tests on a real pair, PetClinic FR and EN).
@@ -354,12 +418,19 @@ def main():
             ("une date du catalogue KEV changée dans sa région", ("2026-12-18T19:46:51.5617Z", "2026-12-17T19:46:51.5617Z")),
             ("un identifiant de composant changé dans la ligne EPSS (snakeyaml → snakeyamI)", ("(snakeyaml 1.29,", "(snakeyamI 1.29,")),
             ("un libellé de tuile échangé avec un autre", ((NEW_FR_TILES if fr else NEW_EN_TILES)[1].replace("(", "(", 1), (NEW_FR_TILES if fr else NEW_EN_TILES)[3])),
+            # The new counters, each one off by one: an inequality would accept these; the exact recomputation refuses them.
+            ("tuile : avis distincts faux (142 → 141)", (("<small>142 avis distincts</small>" if fr else "<small>142 distinct advisories</small>"), ("<small>141 avis distincts</small>" if fr else "<small>141 distinct advisories</small>"))),
+            ("EPSS : avis distincts faux (14 → 13)", (("14 avis distincts hors KEV" if fr else "14 distinct advisories outside KEV"), ("13 avis distincts hors KEV" if fr else "13 distinct advisories outside KEV"))),
+            ("KEV : avis distincts faux (3 → 2)", (("(3 avis distincts) associée(s)" if fr else "(3 distinct advisories) linked"), ("(2 avis distincts) associée(s)" if fr else "(2 distinct advisories) linked"))),
+            ("KEV : CVE distinctes fausses (3 → 2)", (("à 3 CVE distincte(s)" if fr else "to 3 distinct CVE(s)"), ("à 2 CVE distincte(s)" if fr else "to 2 distinct CVE(s)"))),
+            ("plan : nouveaux faux dans la phrase (5 → 4)", (("dont 5 nouveau(x) apporté(s)" if fr else "5 of them new, brought"), ("dont 4 nouveau(x) apporté(s)" if fr else "4 of them new, brought"))),
+            ("plan : nouveaux faux dans une ligne (5 → 4)", (("<td>118 (dont 5 nouveau(x))</td>" if fr else "<td>118 (5 new)</td>"), ("<td>118 (dont 4 nouveau(x))</td>" if fr else "<td>118 (4 new)</td>"))),
             ("un mot ajouté hors des régions", ("<h2>", "<h2>Corrigé ")),
             ("un bloc de code modifié", (pre.group(0), pre.group(0).replace("<pre>", "<pre>9", 1)) if pre else ("", "x")),
         ]
         for label, (a_txt, b_txt) in mutations:
             mutated = new_r.replace(a_txt, b_txt, 1)
-            verdict = compare(old_r, mutated, plan)
+            verdict = compare(old_r, mutated, plan, scans[sid])
             record("W4", f"{lang.upper()} refusé : {label}", a_txt in new_r and mutated != new_r and not verdict[0], verdict[2][:180])
     record("W3", "chaque règle autorisée est utilisée", all(totals.get(r[0], 0) > 0 for r in RULES), totals)
     failed = [r for r in RESULTS if not r["ok"]]
