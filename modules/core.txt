@@ -10,6 +10,7 @@ CvssV3.java
 DependencyGraph.java
 EvidenceBundleReview.java
 ExecutiveSummary.java
+ExecutiveSummaryHtml.java
 HtmlReport.java
 InventoryReconciliation.java
 Json.java

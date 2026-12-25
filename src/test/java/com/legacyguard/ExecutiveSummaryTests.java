@@ -120,6 +120,10 @@ public final class ExecutiveSummaryTests {
         var epss = map(s.get("epss"));
         eq(14, epss.get("atOrAboveThreshold"), "EPSS >= 10% outside KEV");
         eq(1, epss.get("withoutScore"), "advisories without EPSS score, counted apart");
+        eq("APPLIED", epss.get("kevExclusion"), "EPSS: KEV advisories excluded");
+        var kevOff = map(ExecutiveSummary.forScan(variant(PETCLINIC, d -> d.put("kevEvidence", Map.of("available", false)))).get("epss"));
+        eq("NOT_EVALUATED", kevOff.get("kevExclusion"), "EPSS without KEV: exclusion not evaluated");
+        eq(17, kevOff.get("atOrAboveThreshold"), "EPSS without KEV: every advisory counted, never called outside KEV");
 
         Object[][] expected = {
                 // path, remaining, new, critical, KEV identified remaining, incoming

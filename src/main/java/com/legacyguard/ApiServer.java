@@ -101,7 +101,7 @@ public final class ApiServer implements AutoCloseable {
             return method.equals("GET") ? Capabilities.Operation.REPORT_READ : method.equals("DELETE") ? Capabilities.Operation.REPORT_DELETE : null;
         if (parts.length != 6) return null;
         return switch (method + " " + parts[5]) {
-            case "GET report", "GET vulnerabilities.csv", "GET osv-gaps.csv", "GET dependencies.csv", "GET remediations.csv" -> Capabilities.Operation.REPORT_EXPORT;
+            case "GET report", "GET summary", "GET vulnerabilities.csv", "GET osv-gaps.csv", "GET dependencies.csv", "GET remediations.csv" -> Capabilities.Operation.REPORT_EXPORT;
             case "GET dependencies", "GET maven-evidence", "GET remediations", "GET compare" -> Capabilities.Operation.REPORT_READ;
             case "POST maven-evidence" -> Capabilities.Operation.MAVEN_EVIDENCE_IMPORT;
             case "POST verify-candidate" -> Capabilities.Operation.TARGET_VERIFY;
@@ -228,6 +228,14 @@ public final class ApiServer implements AutoCloseable {
                     ReportLanguage language = reportLanguage(exchange);
                     exchange.getResponseHeaders().set("Content-Disposition", "attachment; filename=legacyguard-" + id + language.fileSuffix() + ".html");
                     send(exchange, 200, "text/html; charset=utf-8", HtmlReport.render(found.get(), language).getBytes(StandardCharsets.UTF_8)); return;
+                }
+                if (parts.length == 6 && "summary".equals(parts[5]) && method.equals("GET")) {
+                    // 3.0: executive summary, standalone A4 HTML (FR/EN), same contract as the technical report.
+                    var found = store.find(id);
+                    if (found.isEmpty()) { error(exchange, 404, "Scan not found"); return; }
+                    ReportLanguage language = reportLanguage(exchange);
+                    exchange.getResponseHeaders().set("Content-Disposition", "attachment; filename=legacyguard-" + id + language.fileSuffix() + "-summary.html");
+                    send(exchange, 200, "text/html; charset=utf-8", ExecutiveSummaryHtml.render(found.get(), language).getBytes(StandardCharsets.UTF_8)); return;
                 }
                 if (parts.length == 6 && "vulnerabilities.csv".equals(parts[5]) && method.equals("GET")) {
                     var found = store.find(id);

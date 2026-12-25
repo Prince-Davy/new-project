@@ -565,7 +565,7 @@ def p5_p6_p3dyn(ctx):
                        st == 200 and listed == set(ids))
                 bad = []
                 for sid, meta in ids.items():
-                    for path, kind in ((f"/api/v1/scans/{sid}", "json"), (f"/api/v1/scans/{sid}/report", "html"),
+                    for path, kind in ((f"/api/v1/scans/{sid}", "json"), (f"/api/v1/scans/{sid}/report", "html"), (f"/api/v1/scans/{sid}/summary", "html"),
                                        (f"/api/v1/scans/{sid}/vulnerabilities.csv", "csv"), (f"/api/v1/scans/{sid}/osv-gaps.csv", "csv"),
                                        (f"/api/v1/scans/{sid}/dependencies.csv", "csv"), (f"/api/v1/scans/{sid}/remediations.csv", "csv"),
                                        (f"/api/v1/scans/{sid}/dependencies", "json"), (f"/api/v1/scans/{sid}/remediations", "json"),
@@ -577,7 +577,7 @@ def p5_p6_p3dyn(ctx):
                         if kind == "html": okay = okay and "<html" in b.lower() and meta["project"] in b
                         if not okay: bad.append(f"{path} → {st}")
                 record("P6", f"{profile} × {mission} : lecture, comparaison, HTML, CSV, graphe, preuves", "200 partout",
-                       bad or f"{len(ids) * 10} appels en 200", not bad)
+                       bad or f"{len(ids) * 11} appels en 200", not bad)
                 statuses = sorted({m["status"] for m in ids.values()})
                 record("P6", f"{profile} × {mission} : rapports incomplets et hors ligne lisibles", "CHECKED, NOT_CHECKED, PARTIAL",
                        statuses, statuses == ["CHECKED", "NOT_CHECKED", "PARTIAL"])
