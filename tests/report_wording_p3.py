@@ -18,7 +18,7 @@ Checks, on the current tree:
 Usage: python3 tests/report_wording_p3.py [--report build/report-wording-p3.json]
        python3 tests/report_wording_p3.py --write-reference 9fcf1c0   (once, for the reference; then update REFERENCE_SHA256)
 """
-import argparse, gzip, hashlib, json, os, re, shutil, subprocess, sys, tempfile
+import argparse, gzip, hashlib, html, json, os, re, shutil, subprocess, sys, tempfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REFERENCE = os.path.join(REPO, "tests/fixtures/report-wording/reference-9fcf1c0.json.gz")
@@ -66,42 +66,131 @@ def alt(*options):
     return "(?:" + "|".join(options) + ")"
 
 
-def ints(text):
-    return re.findall(r"\d+", text or "")
+VER = r"[0-9][\w.\-]*"
+BOOT_START = {("fr", True): "Spring Boot ({v}), projection bornée en avis distincts : ", ("fr", False): "Spring Boot ({v}), projection sur les données disponibles, en avis distincts : ",
+              ("en", True): "Spring Boot ({v}), bounded projection in distinct advisories: ", ("en", False): "Spring Boot ({v}), projection on the available data, in distinct advisories: "}
+BOOT_OPTION = {("fr", True): r"avec ({v}), (\d+) des (\d+) avis initiaux seraient absents, mais (\d+) resteraient, dont (\d+) nouveau\(x\) apporté\(s\) par les versions cibles",
+               ("fr", False): r"avec ({v}), (\d+) des (\d+) avis initiaux seraient absents et (\d+) avis seraient relevés sur les versions cibles, dont (\d+) hors des avis initiaux \(nouveaux, ou présents sur des composants non interrogés\)",
+               ("en", True): r"with ({v}), (\d+) of the (\d+) initial advisories would be absent, but (\d+) would remain, (\d+) of them new, brought in by the target versions",
+               ("en", False): r"with ({v}), (\d+) of the (\d+) initial advisories would be absent and (\d+) advisories would be found on the target versions, (\d+) of them outside the initial advisories \(new, or present on components not queried\)"}
+BOOT_FULL = {"fr": " (aucun avis restant estimé sur les dépendances gérées par Spring Boot)", "en": " (no advisory estimated to remain on dependencies managed by Spring Boot)"}
+BOOT_MAJOR = {"fr": ", migration majeure", "en": ", major migration"}
+BOOT_SEP = {"fr": " ; ", "en": "; "}
+BOOT_OUTSIDE = {"fr": r" ; (\d+) dépendance\(s\) hors BOM à mettre à jour séparément", "en": r"; (\d+) dependency\(ies\) outside the BOM to update separately"}
+BOOT_END = {"fr": ". À vérifier par compilation, tests et nouvelle analyse comparable.", "en": ". To be checked by build, tests and a comparable new scan."}
 
 
-# name, old pattern, new pattern, check(old_match, new_match) -> bool. A rule with old pattern None is an insertion.
+def parse_new_boot(text):
+    """The new Boot sentence, read by its strict grammar: (lang, complete, current, [option...], outside) or None."""
+    for (lang, complete), start in BOOT_START.items():
+        opt = BOOT_OPTION[(lang, complete)].format(v=VER) + "(" + re.escape(BOOT_FULL[lang]) + ")?(" + re.escape(BOOT_MAJOR[lang]) + ")?"
+        m = re.fullmatch(start.format(v=VER).replace("(", "(", 1) + "(" + opt + ")(?:" + re.escape(BOOT_SEP[lang]) + "(" + opt + "))?(?:" + BOOT_OUTSIDE[lang] + ")?" + re.escape(BOOT_END[lang]), text)
+        if not m: continue
+        options = [tuple(re.fullmatch(opt, part).groups()) for part in (m.group(2), m.group(10)) if part]
+        return lang, complete, m.group(1), [dict(version=o[0], cleared=int(o[1]), total=int(o[2]), remaining=int(o[3]), new=int(o[4]),
+                                                 full=o[5] is not None, major=o[6] is not None) for o in options], int(m.group(18) or 0)
+    return None
+
+
+def parse_old_boot(text):
+    """The old SpringBootPlan.summaryLine (FR or EN): (current, [(version, cleared)], total, outside) or None."""
+    m = re.fullmatch(r"Spring Boot (" + VER + r")(?: : |: )(.*?)\.", text)
+    if not m: return None
+    found = re.findall(r"(?:passer à |upgrading to )?(" + VER + r") (?:corrige|is estimated to address) (\d+) (?:avis sur (\d+)|of (\d+) advisories|avis|advisories)", m.group(2))
+    total = next((int(a or b) for _, _, a, b in found if a or b), None)
+    outside = re.search(r"(\d+) (?:dépendance\(s\) hors BOM|dependenc(?:y|ies) outside the BOM)", m.group(2))
+    return m.group(1), [(v, int(c)) for v, c, _, _ in found], total, int(outside.group(1)) if outside else 0
+
+
+def boot_option(plan, version):
+    return next((o for o in (plan or {}).get("springBoot", {}).get("options", []) if o.get("version") == version), None)
+
+
+def check_boot(o, n, plan):
+    old, new = parse_old_boot(html.unescape(o["old"])), parse_new_boot(html.unescape(n["new"]))
+    if not old or not new: return "phrase hors grammaire"
+    lang, complete, cur, options, outside = new
+    if cur != old[0] or [(x["version"], x["cleared"]) for x in options] != old[1] or outside != old[3]:
+        return f"versions, avis absents ou hors BOM différents de l'ancien texte : {old} / {new}"
+    boot = (plan or {}).get("springBoot", {})
+    for x in options:
+        opt = boot_option(plan, x["version"])
+        if not opt or x["total"] != boot.get("totalAdvisories") or x["remaining"] != opt["remainingAdvisories"] or x["new"] > x["remaining"]:
+            return f"{x['version']} : chiffres différents du plan"
+        if x["full"] != (x["version"] == boot.get("fullFixOnBomManaged")) or x["major"] != (opt.get("change") == "MAJOR"):
+            return f"{x['version']} : mention pleine ou majeure différente du plan"
+    return None
+
+
+FR_TILES = ["Avis OSV", "Avis HIGH/CRITICAL déclarés ou calculés depuis CVSS v3", "Avis avec piste de correction", "Avis non qualifiés / retirés à examiner"]
+EN_TILES = ["OSV advisories", "HIGH/CRITICAL advisories, declared or computed from CVSS v3", "Advisories with potential fixes", "Unqualified or withdrawn advisories to review"]
+NEW_FR_TILES = ["Occurrences d'avis OSV", "Occurrences HIGH/CRITICAL déclarées ou calculées depuis CVSS v3",
+                "Occurrences avec version candidate citée par OSV (non vérifiée)", "Occurrences non qualifiées / retirées à examiner"]
+NEW_EN_TILES = ["OSV advisory occurrences", "HIGH/CRITICAL occurrences, declared or computed from CVSS v3",
+                "Occurrences with a candidate version cited by OSV (not verified)", "Unqualified or withdrawn occurrences to review"]
+SMALL_PAIRS = {(" (corrige tout ce que gère Spring Boot)", " (aucun avis restant estimé sur les dépendances gérées par Spring Boot)"),
+               (" (estimated to address every advisory on dependencies Spring Boot manages)", " (no advisory estimated to remain on dependencies managed by Spring Boot)")}
+RESERVES = ["<div class='notice'>Couverture OSV partielle : ces projections reposent sur les données disponibles. Les avis initiaux ne couvrent que les composants interrogés, "
+            "alors que les versions cibles ont pu être interrogées pour des composants absents de ces avis. Les chiffres projetés ne sont donc ni complets ni un minimum garanti.</div>",
+            "<div class='notice'>Couverture OSV non mesurée : ces projections reposent sur les avis enregistrés ; leur complétude n&#39;est pas connue.</div>",
+            "<div class='notice'>Partial OSV coverage: these projections rest on the available data. The initial advisories cover only the queried components, "
+            "while the target versions may have been queried for components absent from them. The projected figures are therefore neither complete nor a guaranteed minimum.</div>",
+            "<div class='notice'>OSV coverage not measured: these projections rest on the recorded advisories; their completeness is not known.</div>"]
+
+
+def check_tile(o, n, plan):
+    old_l, new_l = html.unescape(o["oldlabel"]), html.unescape(n["newlabel"])
+    pos_old = (FR_TILES + EN_TILES).index(old_l)
+    if (NEW_FR_TILES + NEW_EN_TILES).index(new_l) != pos_old: return f"libellé {old_l!r} remplacé par {new_l!r}"
+    if n["n"] is None: return None if o["n"] == "0" else "« — » à la place d'un nombre non nul"
+    d = n["d"] or n["de"]
+    if n["n"] != o["n"] or (d is not None and int(d) > int(n["n"])): return "nombre ou avis distincts incohérents"
+    return None
+
+
+def check_row(o, n, plan):
+    small = (html.unescape(o["osmall"]), html.unescape(n["nsmall"]))
+    if small[0] != small[1] and small not in SMALL_PAIRS: return f"mention de ligne {small}"
+    opt = boot_option(plan, n["v"])
+    if not opt: return f"version {n['v']} absente du plan"
+    if (int(n["c"]), int(n["r"]), int(n["m"])) != (opt["clearedAdvisories"], opt["remainingAdvisories"], opt["remainingOnBomManaged"]) or int(n["nw"]) > int(n["r"]):
+        return f"{n['v']} : ligne différente du plan"
+    return None
+
+
+def le(a, b):
+    return lambda o, n, plan: None if int(n[a]) <= int(n[b]) else f"{a} > {b}"
+
+
+# name, old pattern, new pattern, check(old_match, new_match, plan) -> None or the reason of a refusal.
+# Patterns are exact templates: only figures, versions, dates and listed component names vary, and each is compared.
 RULES = [
     ("tuiles : occurrences, avis distincts, au moins ou non vérifié",
      r"<strong>(?P<n>\d+)</strong>(?P<oldlabel>" + alt(*map(re.escape, FR_TILES + EN_TILES)) + ")</div>",
-     r"<strong>(?:(?P<n>\d+)|—)</strong>(?P<newlabel>" + alt(*(NEW_FR_TILES + NEW_EN_TILES)) + r")<small>"
-     + alt(r"\d+ avis distincts(?: · au moins : couverture (?:partielle|non mesurée))?", "non vérifié : aucun composant comparé aux avis OSV",
-           r"\d+ distinct advisories(?: · at least: (?:partial coverage|coverage not measured))?", "not verified: no component compared with OSV advisories")
+     r"<strong>(?:(?P<n>\d+)|—)</strong>(?P<newlabel>" + alt(*map(re.escape, NEW_FR_TILES + NEW_EN_TILES)) + r")<small>"
+     + alt(r"(?P<d>\d+) avis distincts(?: · au moins : couverture (?:partielle|non mesurée))?", "non vérifié : aucun composant comparé aux avis OSV",
+           r"(?P<de>\d+) distinct advisories(?: · at least: (?:partial coverage|coverage not measured))?", "not verified: no component compared with OSV advisories")
      + "</small></div>",
-     lambda o, n: (n["n"] == o["n"]) if n["n"] is not None else o["n"] == "0"),
+     check_tile),
     ("priorités : EPSS en avis distincts et occurrences",
      r"<li>EPSS ≥ 10 % : (?P<o>\d+) avis hors KEV avec une probabilité élevée d&#39;exploitation sous 30 jours \((?P<names>[^<]*?)\) ; à traiter juste après les failles KEV\.</li>"
      r"|<li>EPSS ≥ 10%: (?P<oe>\d+) advisories outside KEV with a high probability of exploitation within 30 days \((?P<namese>[^<]*?)\); handle them right after the KEV vulnerabilities\.</li>",
-     r"<li>EPSS ≥ 10 % : \d+ avis distincts hors KEV \((?P<o>\d+) occurrences\) avec une probabilité élevée d&#39;exploitation sous 30 jours \((?P<names>[^<]*?)\) ; à traiter juste après les failles KEV\.</li>"
-     r"|<li>EPSS ≥ 10%: \d+ distinct advisories outside KEV \((?P<oe>\d+) occurrences\) with a high probability of exploitation within 30 days \((?P<namese>[^<]*?)\); handle them right after the KEV vulnerabilities\.</li>",
-     None),
-    ("plan Spring Boot : projection bornée (priorités et section)",
-     r"(?P<tag><li>|<p>)Spring Boot (?P<cur>[\w.\-]+)(?: :|:) (?:passer à|upgrading to|[\w.\-]+ (?:corrige|is estimated))[^<]*?\.(?=</li>|</p>)",
-     r"(?P<tag><li>|<p>)Spring Boot (?P<cur>[\w.\-]+)(?:, projection bornée en avis distincts : |, bounded projection in distinct advisories: )[^<]*?"
-     + alt(r"\. À vérifier par compilation, tests et nouvelle analyse comparable\.", r"\. To be checked by build, tests and a comparable new scan\.") + "(?=</li>|</p>)",
-     lambda o, n: set(ints(o.group(0))) <= set(ints(n.group(0)))),
+     r"<li>EPSS ≥ 10 % : (?P<d>\d+) avis distincts hors KEV \((?P<o>\d+) occurrences\) avec une probabilité élevée d&#39;exploitation sous 30 jours \((?P<names>[^<]*?)\) ; à traiter juste après les failles KEV\.</li>"
+     r"|<li>EPSS ≥ 10%: (?P<de>\d+) distinct advisories outside KEV \((?P<oe>\d+) occurrences\) with a high probability of exploitation within 30 days \((?P<namese>[^<]*?)\); handle them right after the KEV vulnerabilities\.</li>",
+     lambda o, n, plan: None if int(n["d"] or n["de"]) <= int(n["o"] or n["oe"]) else "avis distincts > occurrences"),
+    ("plan Spring Boot : projection (priorités et section), grammaire stricte, rapprochée du plan",
+     r"(?P<tag><li>|<p>)(?P<old>Spring Boot " + VER + r"(?: :|:) [^<]*?\.)(?=</li>|</p>)",
+     r"(?P<tag><li>|<p>)(?P<new>Spring Boot " + VER + r", [^<]*?" + alt(re.escape(BOOT_END["fr"]), re.escape(BOOT_END["en"])) + r")(?=</li>|</p>)",
+     check_boot),
     ("plan Spring Boot : en-têtes du tableau",
      r"<th>" + alt("Avis corrigés", r"Advisories addressed \(estimate\)") + "</th>",
      r"<th>" + alt(r"Avis initiaux estimés absents</th><th>Restants estimés \(dont nouveaux\)", r"Initial advisories estimated absent</th><th>Estimated remaining \(new among them\)") + "</th>",
      None),
-    ("plan Spring Boot : restants estimés et nouveaux par ligne",
-     r"<td>(?P<c>\d+) / (?P<t>\d+)</td><td>(?P<m>\d+)</td>",
-     r"<td>(?P<c>\d+) / (?P<t>\d+)</td><td>" + alt(r"(?:au moins )?\d+ \(dont \d+ (?:nouveau\(x\)|hors avis initiaux)\)", r"(?:at least )?\d+ \(\d+ (?:new|outside the initial advisories)\)") + r"</td><td>(?P<m>\d+)</td>",
-     None),
-    ("plan Spring Boot : ligne sans avis restant estimé (géré par Boot)",
-     r"<small>" + alt(re.escape(" (corrige tout ce que gère Spring Boot)"), re.escape(" (estimated to address every advisory on dependencies Spring Boot manages)")) + "</small>",
-     r"<small>" + alt(re.escape(" (aucun avis restant estimé sur les dépendances gérées par Spring Boot)"), re.escape(" (no advisory estimated to remain on dependencies managed by Spring Boot)")) + "</small>",
-     None),
+    ("plan Spring Boot : lignes du tableau (version, absents, restants, nouveaux), rapprochées du plan",
+     r"<tr><td>(?P<v>" + VER + r")<small>(?P<osmall>[^<]*)</small></td><td>(?P<chg>[^<]*)</td><td>(?P<c>\d+) / (?P<t>\d+)</td><td>(?P<m>\d+)</td>",
+     r"<tr><td>(?P<v>" + VER + r")<small>(?P<nsmall>[^<]*)</small></td><td>(?P<chg>[^<]*)</td><td>(?P<c>\d+) / (?P<t>\d+)</td><td>"
+     + alt(r"(?P<r>\d+) \(dont (?P<nw>\d+) (?:nouveau\(x\)|hors avis initiaux)\)", r"(?P<re>\d+) \((?P<nwe>\d+) (?:new|outside the initial advisories)\)") + r"</td><td>(?P<m>\d+)</td>",
+     lambda o, n, plan: check_row(o, {**n.groupdict(), "r": n["r"] or n["re"], "nw": n["nw"] or n["nwe"]}, plan)),
     ("blocs à copier : projection en avis distincts",
      r" — (?:estimation après application : (?P<a>\d+) avis sur (?P<b>\d+)|estimate after applying it: (?P<ae>\d+) of (?P<be>\d+) advisories)</h3>",
      r" — (?:projection bornée après application : (?P<a>\d+) avis distincts sur (?P<b>\d+)|bounded projection after applying it: (?P<ae>\d+) of (?P<be>\d+) distinct advisories)</h3>",
@@ -111,13 +200,13 @@ RULES = [
      r"(?P<oinc><p>(?:Liste possiblement incomplète : certains POM publiés n'ont pas pu être lus pendant l'analyse\.|List possibly incomplete: some published POMs could not be read during the analysis\.)</p>)?",
      r"<p>(?:Aucune nouvelle dépendance ni version déplacée n'a été relevée dans les POM consultés(?P<ninc> ; certains POM publiés n'ont pas pu être lus : ce constat peut être incomplet)?\."
      r"|No new dependency and no moved version was found in the POMs read(?P<nince>; some published POMs could not be read: this finding may be incomplete)?\.)</p>",
-     lambda o, n: (o["oinc"] is not None) == (n["ninc"] is not None or n["nince"] is not None)),
+     lambda o, n, plan: None if (o["oinc"] is not None) == (n["ninc"] is not None or n["nince"] is not None) else "réserve de complétude différente"),
     ("CISA KEV : occurrences, avis distincts et CVE distinctes",
      r"<strong>CISA KEV :</strong> (?P<o>\d+) avis OSV associés à une CVE du catalogue publié le (?P<date>\S+?)\. "
      r"|<strong>CISA KEV:</strong> (?P<oe>\d+) OSV advisories linked to a CVE in the catalogue published on (?P<datee>\S+?)\. ",
-     r"<strong>CISA KEV :</strong> (?P<o>\d+) occurrence\(s\) d'avis OSV \(\d+ avis distincts\) associée\(s\) à \d+ CVE distincte\(s\) du catalogue publié le (?P<date>\S+?)(?:, sur les seuls composants interrogés)?\. "
-     r"|<strong>CISA KEV:</strong> (?P<oe>\d+) OSV advisory occurrence\(s\) \(\d+ distinct advisories\) linked to \d+ distinct CVE\(s\) in the catalogue published on (?P<datee>\S+?)(?:, on the queried components only)?\. ",
-     None),
+     r"<strong>CISA KEV :</strong> (?P<o>\d+) occurrence\(s\) d'avis OSV \((?P<d>\d+) avis distincts\) associée\(s\) à (?P<c>\d+) CVE distincte\(s\) du catalogue publié le (?P<date>\S+?)(?:, sur les seuls composants interrogés)?\. "
+     r"|<strong>CISA KEV:</strong> (?P<oe>\d+) OSV advisory occurrence\(s\) \((?P<de>\d+) distinct advisories\) linked to (?P<ce>\d+) distinct CVE\(s\) in the catalogue published on (?P<datee>\S+?)(?:, on the queried components only)?\. ",
+     lambda o, n, plan: None if 1 <= int(n["d"] or n["de"]) <= int(n["o"] or n["oe"]) and int(n["c"] or n["ce"]) >= 1 else "comptes KEV incohérents"),
     ("aucun avis : jamais un résultat nul ni une garantie",
      r"<tr><td colspan='5'>(?:Aucun avis répertorié dans le périmètre interrogé \(vérifier le statut ci-dessus\)\.|No advisory listed within the scope queried \(check the status above\)\.)</td></tr>",
      r"<tr><td colspan='5'>" + alt(
@@ -130,10 +219,7 @@ RULES = [
          re.escape("No advisory recorded; the coverage of the OSV search was not measured."),
          re.escape("No known OSV advisory on the queried components at the date of the analysis; this does not guarantee the absence of vulnerabilities.")) + "</td></tr>",
      None),
-    ("réserve de couverture des projections (ajout)", None,
-     r"<div class='notice'>" + alt(r"Couverture OSV (?:partielle|non mesurée) : ces projections ne portent que sur les avis [^<]*",
-                                   r"(?:Partial OSV coverage|OSV coverage not measured): these projections cover only the [^<]*") + "</div>",
-     None),
+    ("réserve de couverture des projections (ajout, texte exact)", None, alt(*map(re.escape, RESERVES)), None),
 ]
 
 
@@ -141,8 +227,9 @@ def record(scope, check, ok, detail=""):
     RESULTS.append({"scope": scope, "check": check, "ok": bool(ok), "detail": detail})
 
 
-def compare(old, new):
-    """Every difference inside an allowed region; returns (ok, per-rule counts, first remaining difference)."""
+def compare(old, new, plan):
+    """Every difference inside an allowed region; returns (ok, per-rule counts, first remaining difference).
+    plan: the plan JSON of the scan (RemediationPlanner), against which the figures of the Boot regions are checked."""
     counts = {}
     for name, old_p, new_p, check in RULES:
         new_m = list(re.finditer(new_p, new))
@@ -158,8 +245,9 @@ def compare(old, new):
             for g in shared:
                 if o[g] is not None and n[g] is not None and o[g] != n[g]:
                     return False, counts, f"{name} : {g} {o[g]!r} devient {n[g]!r}"
-            if check and not check(o, n):
-                return False, counts, f"{name} : contrôle de cohérence en échec : {o.group(0)[:120]!r} → {n.group(0)[:160]!r}"
+            why = check(o, n, plan) if check else None
+            if why:
+                return False, counts, f"{name} : {why} : {o.group(0)[:120]!r} → {n.group(0)[:200]!r}"
             for forbidden in ("<pre", "href=", "<script"):
                 if forbidden in o.group(0) or forbidden in n.group(0):
                     return False, counts, f"{name} : une région autorisée contient {forbidden}"
@@ -201,7 +289,8 @@ def outputs(directory):
     files = sorted(os.listdir(directory))
     reports = {f[:-len(".report.html")]: open(os.path.join(directory, f), encoding="utf-8").read() for f in files if f.endswith(".report.html")}
     hashes = {f: digest(os.path.join(directory, f)) for f in files if not f.endswith(".report.html")}
-    return reports, hashes
+    plans = {f[:-len(".plan.json")]: json.load(open(os.path.join(directory, f), encoding="utf-8")) for f in files if f.endswith(".plan.json")}
+    return reports, hashes, plans
 
 
 def load_reference():
@@ -218,7 +307,7 @@ def main():
     work = tempfile.mkdtemp(prefix="lg-wording-out-")
     if a.write_reference:
         render(work, a.write_reference)
-        reports, hashes = outputs(work)
+        reports, hashes, _ = outputs(work)
         data = json.dumps({"source": f"main {a.write_reference} : 24 rapports HTML (FR/EN), SHA-256 des 96 CSV, 24 synthèses et 12 plans",
                            "reports": reports, "sha256": hashes}, ensure_ascii=False, sort_keys=True, indent=0).encode()
         os.makedirs(os.path.dirname(REFERENCE), exist_ok=True)
@@ -238,7 +327,7 @@ def main():
     record("W1", f"référence authentifiée par l'empreinte 8db839c ({len(base)} rapports FR, sans les règles CSS de #56/#57)", not wrong, wrong or f"{len(base)}/{len(base)}")
 
     render(work, a.main_from)
-    reports, hashes = outputs(work)
+    reports, hashes, plans = outputs(work)
     for kind, n in (("csv", 96), ("summary.html", 24), ("plan.json", 12)):
         names = [f for f in ref["sha256"] if f.endswith(kind)]
         diff = [f for f in names if hashes.get(f) != ref["sha256"][f]]
@@ -246,17 +335,32 @@ def main():
     totals = {}
     record("W3", "24 rapports (12 analyses × FR/EN)", len(reports) == 24 and set(reports) == set(ref["reports"]), len(reports))
     for name in sorted(ref["reports"]):
-        ok, counts, detail = compare(ref["reports"][name], reports.get(name, ""))
+        ok, counts, detail = compare(ref["reports"][name], reports.get(name, ""), plans.get(name.rsplit(".", 1)[0]))
         record("W3", f"{name} : seules des différences autorisées", ok, detail or counts)
         for k, v in counts.items(): totals[k] = totals.get(k, 0) + v
-    # W4: the comparison refuses what it must refuse (permanent self-tests on a real pair).
-    pair = "f373c96e-cbe0-473b-88fc-61bf3f184b04.fr"
-    old_r, new_r = ref["reports"][pair], reports.get(pair, "")
-    pre = re.search(r"<pre>.*?</pre>", new_r, re.S)
-    for label, mutated in (("un chiffre changé dans une région autorisée (29 / 142 → 30 / 142)", new_r.replace("<td>29 / 142</td>", "<td>30 / 142</td>", 1)),
-                           ("un mot ajouté hors des régions", new_r.replace("<h2>", "<h2>Corrigé ", 1)),
-                           ("un bloc de code modifié", new_r.replace(pre.group(0), pre.group(0).replace("<pre>", "<pre>9", 1), 1) if pre else new_r + "x")):
-        record("W4", f"refusé : {label}", mutated != new_r and not compare(old_r, mutated)[0], compare(old_r, mutated)[2][:160])
+    # W4: the comparison refuses what it must refuse (permanent self-tests on a real pair, PetClinic FR and EN).
+    sid = "f373c96e-cbe0-473b-88fc-61bf3f184b04"
+    plan = plans.get(sid)
+    for lang in ("fr", "en"):
+        old_r, new_r = ref["reports"][f"{sid}.{lang}"], reports.get(f"{sid}.{lang}", "")
+        pre = re.search(r"<pre>.*?</pre>", new_r, re.S)
+        fr = lang == "fr"
+        mutations = [
+            ("un chiffre changé dans une ligne (29 / 142 → 30 / 142)", ("<td>29 / 142</td>", "<td>30 / 142</td>")),
+            ("une version changée dans la phrase du plan (2.7.18 → 2.7.19)", (("avec 2.7.18," if fr else "with 2.7.18,"), ("avec 2.7.19," if fr else "with 2.7.19,"))),
+            ("un restant différent du plan dans la phrase (118 → 113)", (("mais 118 resteraient" if fr else "but 118 would remain"), ("mais 113 resteraient" if fr else "but 113 would remain"))),
+            ("un contenu non autorisé dans la phrase du plan", (("seraient absents, mais 118" if fr else "would be absent, but 118"), ("seraient absents (corrigés), mais 118" if fr else "would be absent (fixed), but 118"))),
+            ("un restant différent du plan dans une ligne (118 → 113)", (("<td>118 (dont 5 nouveau(x))</td>" if fr else "<td>118 (5 new)</td>"), ("<td>113 (dont 5 nouveau(x))</td>" if fr else "<td>113 (5 new)</td>"))),
+            ("une date du catalogue KEV changée dans sa région", ("2026-12-18T19:46:51.5617Z", "2026-12-17T19:46:51.5617Z")),
+            ("un identifiant de composant changé dans la ligne EPSS (snakeyaml → snakeyamI)", ("(snakeyaml 1.29,", "(snakeyamI 1.29,")),
+            ("un libellé de tuile échangé avec un autre", ((NEW_FR_TILES if fr else NEW_EN_TILES)[1].replace("(", "(", 1), (NEW_FR_TILES if fr else NEW_EN_TILES)[3])),
+            ("un mot ajouté hors des régions", ("<h2>", "<h2>Corrigé ")),
+            ("un bloc de code modifié", (pre.group(0), pre.group(0).replace("<pre>", "<pre>9", 1)) if pre else ("", "x")),
+        ]
+        for label, (a_txt, b_txt) in mutations:
+            mutated = new_r.replace(a_txt, b_txt, 1)
+            verdict = compare(old_r, mutated, plan)
+            record("W4", f"{lang.upper()} refusé : {label}", a_txt in new_r and mutated != new_r and not verdict[0], verdict[2][:180])
     record("W3", "chaque règle autorisée est utilisée", all(totals.get(r[0], 0) > 0 for r in RULES), totals)
     failed = [r for r in RESULTS if not r["ok"]]
     os.makedirs(os.path.dirname(a.report), exist_ok=True)

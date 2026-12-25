@@ -61,6 +61,23 @@ public final class TechnicalReportWordingTests {
         ok(fr.contains("CISA KEV : 5 occurrence(s) d'avis OSV (3 avis distincts) associée(s) à 3 CVE distincte(s) du catalogue publié le 2026-12-18T19:46:51.5617Z. ")
                 && en.contains("CISA KEV: 5 OSV advisory occurrence(s) (3 distinct advisories) linked to 3 distinct CVE(s)"), "KEV: occurrences, advisories, CVE: " + around(fr, "CISA KEV : 5"));
         ok(fr.contains("EPSS ≥ 10 % : 14 avis distincts hors KEV (14 occurrences)"), "EPSS: distinct and occurrences");
+        // One advisory carrying two KEV CVE (its aliases): both are counted as distinct CVE.
+        Scan twoAliases = ExecutiveSummaryTests.variant(PETCLINIC, d -> {
+            @SuppressWarnings("unchecked") var kev = (Map<String,Object>) d.get("kevEvidence");
+            var matched = new java.util.LinkedHashMap<String,Object>(ExecutiveSummaryTests.map(kev.get("matchedCves")));
+            matched.put("CVE-2099-0001", "2026-12-01");
+            kev.put("matchedCves", matched);
+            @SuppressWarnings("unchecked") var vulns = (List<Map<String,Object>>) d.get("vulnerabilities");
+            for (var v : vulns) if ("GHSA-83qj-6fr2-vhqg".equals(v.get("id"))) {
+                var aliases = new ArrayList<Object>(Json.arrayOrEmpty(v.get("aliases")));
+                aliases.add("CVE-2099-0001");
+                v.put("aliases", aliases);
+            }
+        });
+        String two = text(HtmlReport.render(twoAliases, ReportLanguage.FR));
+        ok(two.contains("CISA KEV : 5 occurrence(s) d'avis OSV (3 avis distincts) associée(s) à 4 CVE distincte(s)"), "one advisory, two KEV CVE: 4 distinct CVE: " + around(two, "CISA KEV : 5"));
+        ok(HtmlReport.kevCves(twoAliases.vulnerabilities().stream().filter(v -> v.id().equals("GHSA-83qj-6fr2-vhqg")).findFirst().orElseThrow(), twoAliases)
+                .equals(new java.util.TreeSet<>(List.of("CVE-2025-24813", "CVE-2099-0001"))), "kevCves: both aliases of one advisory");
         Scan duplicate = ExecutiveSummaryTests.variant(PETCLINIC, d -> {
             @SuppressWarnings("unchecked") var vulns = (List<Map<String,Object>>) d.get("vulnerabilities");
             var copy = new java.util.LinkedHashMap<>(vulns.get(0));
@@ -73,18 +90,25 @@ public final class TechnicalReportWordingTests {
         Scan partial = ExecutiveSummaryTests.variant(PARTIAL, d -> {});
         String p = text(HtmlReport.render(partial, ReportLanguage.FR)), pEn = text(HtmlReport.render(partial, ReportLanguage.EN));
         ok(p.contains("124 Occurrences d'avis OSV 120 avis distincts · au moins : couverture partielle") && pEn.contains("· at least: partial coverage"), "partial: tiles at least: " + around(p, "Occurrences d'avis"));
-        ok(p.contains("Couverture OSV partielle : ces projections ne portent que sur les avis connus des composants interrogés. Les restants sont un minimum")
-                && pEn.contains("Partial OSV coverage: these projections cover only the known advisories of the queried components."), "partial: projection reserve");
-        ok(p.contains("avec 2.7.18, 26 des 120 avis initiaux seraient absents, mais au moins 117 resteraient, dont 23 hors des avis initiaux (nouveaux ou sur des composants non interrogés)")
-                && !p.contains("23 nouveau") && p.contains("au moins 117 (dont 23 hors avis initiaux)")
-                && pEn.contains("but at least 117 would remain, 23 of them outside the initial advisories (new, or on components not queried)"),
+        ok(p.contains("Spring Boot 2.6.3, projection sur les données disponibles, en avis distincts : avec 2.7.18, 26 des 120 avis initiaux seraient absents et 117 avis seraient relevés "
+                + "sur les versions cibles, dont 23 hors des avis initiaux (nouveaux, ou présents sur des composants non interrogés)")
+                && !p.contains("23 nouveau") && p.contains("117 (dont 23 hors avis initiaux)")
+                && pEn.contains("Spring Boot 2.6.3, projection on the available data, in distinct advisories: with 2.7.18, 26 of the 120 initial advisories would be absent and 117 advisories would be found on the target versions, 23 of them outside the initial advisories (new, or present on components not queried)"),
                 "partial: advisories outside the initial ones never called new: " + around(p, "Spring Boot 2.6.3, projection"));
+        // Under partial coverage a projection is neither complete nor a minimum: never « au moins » / « minimum » on a projection,
+        // never « ne sont pas comptés » (the targets of components not queried were probed and counted).
+        String bootPart = between(p, "Monter Spring Boot", "Correctifs prêts à copier");
+        ok(!bootPart.contains("au moins") && !bootPart.contains("Les restants sont un minimum")
+                && !bootPart.contains("ne sont pas comptés") && !between(p, "Priorités", "Ces décisions").contains("au moins"), "partial: projection not called a minimum: " + around(bootPart, "Couverture OSV partielle"));
+        ok(p.contains("Couverture OSV partielle : ces projections reposent sur les données disponibles. Les avis initiaux ne couvrent que les composants interrogés, "
+                + "alors que les versions cibles ont pu être interrogées pour des composants absents de ces avis. Les chiffres projetés ne sont donc ni complets ni un minimum garanti.")
+                && pEn.contains("The projected figures are therefore neither complete nor a guaranteed minimum."), "partial: limit of the projection stated");
         ok(p.contains("du catalogue publié le 2026-12-18T19:46:51.5617Z, sur les seuls composants interrogés.") && pEn.contains(", on the queried components only."), "partial: KEV scope");
 
         Scan archive = ExecutiveSummaryTests.variant(PETCLINIC, d -> { d.remove("osvCoverage"); d.remove("osvDiagnostics"); });
         String arc = text(HtmlReport.render(archive, ReportLanguage.FR));
         ok(arc.contains("149 Occurrences d'avis OSV 142 avis distincts · au moins : couverture non mesurée")
-                && arc.contains("Couverture OSV non mesurée : ces projections ne portent que sur les avis enregistrés."), "archive: minimum and reserve");
+                && arc.contains("Couverture OSV non mesurée : ces projections reposent sur les avis enregistrés ; leur complétude n'est pas connue."), "archive: minimum on measured counts, projection reserve");
 
         for (Path unverified : List.of(OFFLINE, OSV_FAILED)) {
             Scan u = ExecutiveSummaryTests.variant(unverified, d -> {});

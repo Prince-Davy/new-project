@@ -21,13 +21,17 @@ Exemple PetClinic, ligne 2.7.18 : 29 des 142 avis initiaux seraient absents, mai
 apportés par les versions cibles. Le rapport n'annonce pas 113 restants. La phrase se termine par « À vérifier par
 compilation, tests et nouvelle analyse comparable ».
 
-**Couverture incomplète.** Les avis absents des avis initiaux peuvent alors porter sur des composants non interrogés.
-Ils ne sont donc jamais dits « apportés ». Le rapport écrit « au moins N resteraient, dont M hors des avis initiaux
-(nouveaux ou sur des composants non interrogés) ». Une réserve s'ajoute aussi aux projections : en couverture
-partielle, les restants sont un minimum ; en couverture non mesurée, des avis peuvent manquer.
+**Couverture incomplète.** La projection repose alors sur les données disponibles. Les avis initiaux ne couvrent que
+les composants interrogés, mais les versions cibles ont pu être interrogées pour des composants absents de ces avis.
+Les avis hors liste initiale ne sont donc jamais dits « apportés ». Le rapport écrit « N avis seraient relevés sur les
+versions cibles, dont M hors des avis initiaux (nouveaux, ou présents sur des composants non interrogés) ». Le chiffre
+projeté n'est présenté ni comme complet ni comme un minimum garanti. La réserve le dit en toutes lettres. Seuls les
+chiffres mesurés (les tuiles) sont qualifiés « au moins ».
 
 **Unités.** Les tuiles d'en-tête comptent des occurrences et indiquent sous chaque nombre les avis distincts.
-CISA KEV distingue occurrences, avis distincts et CVE distinctes. EPSS distingue avis distincts et occurrences. Les
+CISA KEV distingue occurrences, avis distincts et CVE distinctes. Un avis peut porter plusieurs CVE du catalogue (son
+identifiant et ses alias) : toutes sont comptées (`HtmlReport.kevCves`). La colonne KEV du tableau des avis reste
+inchangée. EPSS distingue avis distincts et occurrences. Les
 blocs à copier comptent des avis distincts.
 
 **Absence de vérification.** Sans comparaison aux avis OSV, les tuiles affichent « — non vérifié » et la liste
@@ -63,13 +67,25 @@ technique et la synthèse dirigeant qualifient donc les mêmes chiffres de la m�
     règles CSS de #56 et #57, retrouvent l'empreinte 8db839c de 1C-1, qui n'a pas changé.
   - **W2 — les autres sorties sont identiques.** Cela concerne les 96 CSV, les 24 synthèses et les 12 plans. Les
     plans sont comparés en JSON canonique, parce que l'ordre des clés n'est pas stable d'une exécution à l'autre,
-    y compris sur main.
+    y compris sur main. Reproduit sur `9fcf1c0` : sur trois exécutions du même code, 5 plans sur 12 diffèrent en
+    octets et 0 en contenu canonique. Les producteurs ne sont pas modifiés.
   - **W3 — les rapports ne changent que dans des régions autorisées.** Chacun des 24 rapports ne diffère que dans
-    des régions nommées et délimitées par un motif. Chaque région apparaît autant de fois des deux côtés, et les
-    chiffres qu'elle partage restent égaux. Hors de ces régions, les deux documents sont identiques à l'octet :
-    identifiants, liens et blocs de code compris.
-  - **W4 — trois autotests négatifs.** Le contrôle doit refuser un chiffre changé, un mot ajouté hors des régions et
-    un bloc de code modifié.
+    des régions nommées et délimitées par un motif exact. Chaque région apparaît autant de fois des deux côtés. Ses
+    versions, dates, noms de composants et chiffres communs restent égaux. Chaque libellé de tuile garde sa place. La
+    phrase du plan Spring Boot suit une grammaire stricte : versions, avis absents, total et dépendances hors BOM y sont
+    égaux à l'ancien texte, et les restants au JSON du plan. Les lignes du tableau sont rapprochées du plan, version
+    comprise. Hors de ces régions, les deux documents sont identiques à l'octet : identifiants, liens et blocs de code
+    compris.
+  - **W4 — 20 autotests négatifs** sur PetClinic, 10 en FR et 10 en EN. Le contrôle doit refuser :
+    - un chiffre ou un restant changé dans une ligne ;
+    - une version changée dans la phrase du plan ;
+    - un restant qui diffère du plan ;
+    - un contenu non autorisé dans la phrase ;
+    - une date KEV changée ;
+    - un identifiant de composant changé dans la ligne EPSS ;
+    - deux libellés de tuile échangés ;
+    - un mot ajouté hors des régions ;
+    - un bloc de code modifié.
 - **R1 de 1C-1** applique la même comparaison au rapport servi par l'API. Les 4 CSV y restent comparés à l'octet
   avec l'empreinte 8db839c.
 - **R11 de 1C-1, impression A4.** Les nouveaux textes déplacent la pagination. Le titre « Couverture de la recherche
@@ -77,7 +93,12 @@ technique et la synthèse dirigeant qualifient donc les mêmes chiffres de la m�
   de la police : elle dépasse la marge de 2,72 pt, au-delà de la tolérance de 2,5 pt calibrée sur du texte courant
   (1,98 pt mesuré). La tolérance verticale devient donc le maximum de 2,5 pt et de 10 % de la hauteur de la boîte
   (3,07 pt pour ce titre). La tolérance horizontale ne change pas. Le contrôle d'encre dans les marges reste strict
-  (1 pt) et ne relève aucune encre.
+  (1 pt) et ne relève aucune encre. R11 enregistre la mesure des quatre bords pour le PDF FR et le PDF EN.
+
+  Un test négatif de rognage s'y ajoute, sur une copie du vrai rapport. On y injecte cinq éléments imprimés : un
+  titre de 18 pt remonté dans la marge haute, un texte descendu dans la marge basse, un texte à gauche, un texte à
+  droite et un texte dessiné sous un découpage. Chaque cas doit être détecté. Le haut et le bas doivent l'être à la
+  fois par la boîte des mots et par l'encre des marges.
 
 ## Recensement des autres formulations
 

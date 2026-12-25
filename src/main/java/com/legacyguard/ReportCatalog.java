@@ -290,19 +290,20 @@ final class ReportCatalog {
         // PR 3: projection wording of the technical report (SpringBootPlan.summaryLine stays as it is for the API and the UI)
         en("report.bootProjection.start", "Spring Boot {0}, bounded projection in distinct advisories: ");
         en("report.bootProjection.option", "with {0}, {1} of the {2} initial advisories would be absent, but {3} would remain, {4} of them new, brought in by the target versions");
-        en("report.bootProjection.optionPartial", "with {0}, {1} of the {2} initial advisories would be absent, but at least {3} would remain, {4} of them outside the initial advisories (new, or on components not queried)");
+        en("report.bootProjection.startPartial", "Spring Boot {0}, projection on the available data, in distinct advisories: ");
+        en("report.bootProjection.optionPartial", "with {0}, {1} of the {2} initial advisories would be absent and {3} advisories would be found on the target versions, {4} of them outside the initial advisories (new, or present on components not queried)");
         en("report.bootProjection.full", " (no advisory estimated to remain on dependencies managed by Spring Boot)");
         en("report.bootProjection.major", ", major migration");
         en("report.bootProjection.sep", "; ");
         en("report.bootProjection.outside", "; {0} dependency(ies) outside the BOM to update separately");
         en("report.bootProjection.end", ". To be checked by build, tests and a comparable new scan.");
-        en("report.projection.partial", "<div class='notice'>Partial OSV coverage: these projections cover only the known advisories of the queried components. The remaining counts are a minimum; components not queried are not counted.</div>");
-        en("report.projection.unmeasured", "<div class='notice'>OSV coverage not measured: these projections cover only the recorded advisories. The remaining counts are a minimum; advisories may be missing.</div>");
+        en("report.projection.partial", "<div class='notice'>Partial OSV coverage: these projections rest on the available data. The initial advisories cover only the queried components, while the target versions may have been queried for components absent from them. The projected figures are therefore neither complete nor a guaranteed minimum.</div>");
+        en("report.projection.unmeasured", "<div class='notice'>OSV coverage not measured: these projections rest on the recorded advisories; their completeness is not known.</div>");
         en("report.boot.table", "<table><thead><tr><th>Spring Boot</th><th>Change</th><th>Initial advisories estimated absent</th>"
                 + "<th>Estimated remaining (new among them)</th><th>Remaining (managed by Boot, estimate)</th><th>Dependencies outside the BOM</th><th>Migration</th></tr></thead><tbody>");
         en("report.boot.noneLeftManaged", " (no advisory estimated to remain on dependencies managed by Spring Boot)");
         en("report.boot.left", "{0} ({1} new)");
-        en("report.boot.leftPartial", "at least {0} ({1} outside the initial advisories)");
+        en("report.boot.leftPartial", "{0} ({1} outside the initial advisories)");
         en("report.incoming.noneFound", "<p>No new dependency and no moved version was found in the POMs read.</p>");
         en("report.incoming.noneFoundIncomplete", "<p>No new dependency and no moved version was found in the POMs read; some published POMs could not be read: this finding may be incomplete.</p>");
         en("report.overrides.projection", " — bounded projection after applying it: {0} of {1} distinct advisories</h3><p>");

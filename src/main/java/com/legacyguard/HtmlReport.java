@@ -54,6 +54,19 @@ public final class HtmlReport {
         return "";
     }
 
+    /** Every CVE of the KEV catalogue that an advisory carries, its own id and its aliases: one advisory may have several. */
+    static Set<String> kevCves(Vulnerability advisory, Scan scan) {
+        Set<String> out = new java.util.TreeSet<>();
+        if (advisory.withdrawn() || !scan.kevEvidence().available()) return out;
+        List<String> ids = new ArrayList<>(List.of(advisory.id()));
+        ids.addAll(advisory.aliases());
+        for (String id : ids) {
+            String upper = id.toUpperCase(java.util.Locale.ROOT);
+            if (scan.kevEvidence().matchedCves().containsKey(upper)) out.add(upper);
+        }
+        return out;
+    }
+
     /** Stored text (warnings, recommendations) in the report language, or as recorded and marked when unknown. */
     private static String stored(String text, boolean[] marked) {
         var r = ReportText.fromReport(text);
@@ -100,14 +113,15 @@ public final class HtmlReport {
         var sameMajor = bootOption(boot, Json.string(boot.get("bestSameMajor")));
         boolean full = !Json.string(boot.get("fullFixOnBomManaged")).isEmpty();
         var best = bootOption(boot, Json.string(boot.get(full ? "fullFixOnBomManaged" : "fewestOnBomManaged")));
-        StringBuilder b = new StringBuilder(t("report.bootProjection.start", "Spring Boot {0}, projection bornée en avis distincts : ",
-                Json.string(boot.get("currentVersion"))));
+        StringBuilder b = new StringBuilder(complete
+                ? t("report.bootProjection.start", "Spring Boot {0}, projection bornée en avis distincts : ", Json.string(boot.get("currentVersion")))
+                : t("report.bootProjection.startPartial", "Spring Boot {0}, projection sur les données disponibles, en avis distincts : ", Json.string(boot.get("currentVersion"))));
         List<String> parts = new ArrayList<>();
         for (var o : java.util.Arrays.asList(sameMajor, best)) {
             if (o == null || (o == best && sameMajor != null && o.get("version").equals(sameMajor.get("version")))) continue;
             parts.add((complete ? t("report.bootProjection.option", "avec {0}, {1} des {2} avis initiaux seraient absents, mais {3} resteraient, dont {4} nouveau(x) apporté(s) par les versions cibles",
                     o.get("version"), o.get("clearedAdvisories"), boot.get("totalAdvisories"), o.get("remainingAdvisories"), newAdvisories(o, scan))
-                    : t("report.bootProjection.optionPartial", "avec {0}, {1} des {2} avis initiaux seraient absents, mais au moins {3} resteraient, dont {4} hors des avis initiaux (nouveaux ou sur des composants non interrogés)",
+                    : t("report.bootProjection.optionPartial", "avec {0}, {1} des {2} avis initiaux seraient absents et {3} avis seraient relevés sur les versions cibles, dont {4} hors des avis initiaux (nouveaux, ou présents sur des composants non interrogés)",
                     o.get("version"), o.get("clearedAdvisories"), boot.get("totalAdvisories"), o.get("remainingAdvisories"), newAdvisories(o, scan)))
                     + (o == best && full ? t("report.bootProjection.full", " (aucun avis restant estimé sur les dépendances gérées par Spring Boot)") : "")
                     + ("MAJOR".equals(o.get("change")) ? t("report.bootProjection.major", ", migration majeure") : ""));
@@ -121,8 +135,8 @@ public final class HtmlReport {
     /** The limit of every projection when OSV did not answer for the whole inventory. */
     private static String projectionReserve(String state) {
         return switch (state) {
-            case "PARTIAL" -> t("report.projection.partial", "<div class='notice'>Couverture OSV partielle : ces projections ne portent que sur les avis connus des composants interrogés. Les restants sont un minimum ; les composants non interrogés ne sont pas comptés.</div>");
-            case "UNMEASURED" -> t("report.projection.unmeasured", "<div class='notice'>Couverture OSV non mesurée : ces projections ne portent que sur les avis enregistrés. Les restants sont un minimum ; des avis peuvent manquer.</div>");
+            case "PARTIAL" -> t("report.projection.partial", "<div class='notice'>Couverture OSV partielle : ces projections reposent sur les données disponibles. Les avis initiaux ne couvrent que les composants interrogés, alors que les versions cibles ont pu être interrogées pour des composants absents de ces avis. Les chiffres projetés ne sont donc ni complets ni un minimum garanti.</div>");
+            case "UNMEASURED" -> t("report.projection.unmeasured", "<div class='notice'>Couverture OSV non mesurée : ces projections reposent sur les avis enregistrés ; leur complétude n'est pas connue.</div>");
             default -> "";
         };
     }
@@ -143,7 +157,7 @@ public final class HtmlReport {
                     .append(escape(changeLabel(Json.string(o.get("change"))))).append("</td><td>")
                     .append(o.get("clearedAdvisories")).append(" / ").append(boot.get("totalAdvisories")).append("</td><td>")
                     .append("COMPLETE".equals(state) ? t("report.boot.left", "{0} (dont {1} nouveau(x))", o.get("remainingAdvisories"), newAdvisories(o, scan))
-                            : t("report.boot.leftPartial", "au moins {0} (dont {1} hors avis initiaux)", o.get("remainingAdvisories"), newAdvisories(o, scan))).append("</td><td>")
+                            : t("report.boot.leftPartial", "{0} (dont {1} hors avis initiaux)", o.get("remainingAdvisories"), newAdvisories(o, scan))).append("</td><td>")
                     .append(o.get("remainingOnBomManaged")).append("</td><td>")
                     .append(((List<?>) o.get("outsideBom")).size()).append("</td><td>")
                     .append(escape(Json.string(o.get("migrationNote")))).append("</td></tr>");
@@ -335,7 +349,7 @@ public final class HtmlReport {
         b.append(t("report.priorities.caveat", "</ol><p class='muted'>Ces décisions sont indicatives : aucune correction ni compatibilité n'a été validée automatiquement.</p></section>"));
         if (scan.kevEvidence().available()) {
             var kevHits = scan.vulnerabilities().stream().filter(v -> !kevCve(v, scan).isBlank()).toList();
-            long kevCves = kevHits.stream().map(v -> kevCve(v, scan)).distinct().count();
+            long kevCves = kevHits.stream().flatMap(v -> kevCves(v, scan).stream()).distinct().count();
             b.append(t("report.kev.occurrences", "<p><strong>CISA KEV :</strong> {0} occurrence(s) d'avis OSV ({1} avis distincts) associée(s) à {2} CVE distincte(s) du catalogue publié le {3}{4}. ",
                     kevHits.size(), distinct(kevHits.stream()), kevCves, escape(scan.kevEvidence().catalogDate()),
                     "COMPLETE".equals(state) ? "" : t("report.kev.scope", ", sur les seuls composants interrogés")));
