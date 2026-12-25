@@ -22,6 +22,7 @@ java -ea -cp build/classes:build/test-classes com.legacyguard.ReportI18nTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.ExecutiveSummaryTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.ExecutiveSummaryRegressionTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.ExecutiveSummaryHtmlTests
+java -ea -cp build/classes:build/test-classes com.legacyguard.TechnicalReportWordingTests
 LEGACYGUARD_DATA_DIR="$(mktemp -d)/scans" java -ea -cp build/classes:build/test-classes com.legacyguard.ProjectInitTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.GitHubPullRequestTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.IncomingDependenciesTests
@@ -44,3 +45,5 @@ if command -v jdeps >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then 
 # 3.0 lot 1C-1: client reports in French and English (French byte-identical to main, business data FR = EN, CSV,
 # historic reports, three distributions). PDF and interface checks run when Playwright is installed. Report: build/report-i18n-1c1.json.
 if command -v jar >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then python3 tests/report_i18n_1c1.py --no-browser; fi
+# PR 3: the technical report, compared with main 9fcf1c0 under the listed wording changes (CSV, summaries, plans identical).
+if command -v python3 >/dev/null 2>&1; then python3 tests/report_wording_p3.py; fi

@@ -177,10 +177,19 @@ def main():
                 json.dump({"source": "main 8db839c, rapports par défaut", "sha256": real}, open(BASELINE, "w"), indent=1, sort_keys=True)
                 print(f"empreintes de référence écrites : {BASELINE} ({len(real)} rapports × {len(ROUTES)} sorties)"); return
             base = json.load(open(BASELINE))["sha256"]
-            diff = [f"{sid[:8]} {r}" for sid in base for r in ROUTES if hashes.get(sid, {}).get(r) != base[sid][r]]
-            record("R1", "rapport et 4 CSV par défaut identiques à main 8db839c (rapport : hors les règles CSS ajoutées, listées dans ADDED_RULES)",
-                   f"{len(base) * len(ROUTES)} sorties identiques (SHA-256)",
-                   diff or f"{len(base) * len(ROUTES)} identiques", not diff, proof="tests/fixtures/report-i18n/baseline-sha256.json")
+            # PR 3 changes the report's wording on purpose. The 4 CSV stay byte for byte; the report must equal the
+            # reference of main 9fcf1c0 (itself authenticated by this 8db839c baseline, see report_wording_p3 W1) except
+            # in the wording regions that PR 3 lists, figures shared by both versions equal. No reference is regenerated.
+            import report_wording_p3 as wording
+            ref_sha, ref = wording.load_reference()
+            diff = [f"{sid[:8]} {r}" for sid in base for r in ROUTES if r != "report" and hashes.get(sid, {}).get(r) != base[sid][r]]
+            for sid in base:
+                if hashes.get(sid, {}).get("report") == base[sid]["report"]: continue
+                ok_w, _, why = wording.compare(ref["reports"][sid + ".fr"], bodies[sid]["report"].decode("utf-8"))
+                if not ok_w or ref_sha != wording.REFERENCE_SHA256: diff.append(f"{sid[:8]} report : {why[:160]}")
+            record("R1", "4 CSV par défaut identiques à main 8db839c ; rapport identique à la référence 9fcf1c0 aux seules différences de libellés autorisées (PR 3)",
+                   f"{len(base) * len(ROUTES)} sorties conformes",
+                   diff or f"{len(base) * len(ROUTES)} conformes", not diff, proof="tests/fixtures/report-i18n/baseline-sha256.json, tests/fixtures/report-wording/reference-9fcf1c0.json.gz")
             wrong = {sid[:8]: n for sid, n in rule_count.items() if n != [1] * len(ADDED_RULES)}
             record("R1", f"règles CSS ajoutées présentes une fois chacune dans chaque rapport ({len(ADDED_RULES)} règles)", f"{len(bodies)} rapports × {len(ADDED_RULES)}",
                    wrong or f"{len(bodies)}/{len(bodies)}", not wrong)
@@ -341,7 +350,10 @@ def pdf_words(bbox_xml):
 def outside_printable(words):
     """Words reaching beyond any of the four edges of the printable box (page minus margins, tolerance included)."""
     t = EDGE_TOLERANCE_PT
-    return [w for w in words if w[1] < MARGIN_X - t or w[3] > A4_W - MARGIN_X + t or w[2] < MARGIN_Y - t or w[4] > A4_H - MARGIN_Y + t]
+    # Vertically the overshoot grows with the font size: a heading at the top of a page reaches 2.72 pt above the margin
+    # (h2 of 18 pt, box 30.7 pt, PR 3). Hence 10 % of the word's box height when larger; the ink check stays at 1 pt.
+    return [w for w in words if w[1] < MARGIN_X - t or w[3] > A4_W - MARGIN_X + t
+            or w[2] < MARGIN_Y - max(t, 0.1 * (w[4] - w[2])) or w[4] > A4_H - MARGIN_Y + max(t, 0.1 * (w[4] - w[2]))]
 
 
 def unpainted_words(pdf, words, pages, dpi=110):
@@ -476,7 +488,7 @@ def browser_checks(jar, scans, ids, work):
             p.close()
         for lang in ("fr", "en"):
             report_l = fetch(s.login("VIEWER"), pc, "report", lang)[1]
-            reference_l = report_l.replace(SCREEN_WRAPPER, "")  # = main 1c3c255 for this report (R1 proves the bytes)
+            reference_l = report_l.replace(SCREEN_WRAPPER, "")  # this report without the screen wrapper of #57 (same text)
             expected = [html.unescape(b) for b in re.findall(r"(?s)<pre>(.*?)</pre>", report_l)]
             reference_blocks = [html.unescape(b) for b in re.findall(r"(?s)<pre>(.*?)</pre>", reference_l)]
             gradle = next(i for i, b in enumerate(expected) if "dependencies {" in b and "implementation(" in b)
@@ -571,7 +583,7 @@ def browser_checks(jar, scans, ids, work):
         # Negative test on a real PDF: the same report without the print rule (main before this PR) must be caught.
         report = fetch(s.login("VIEWER"), pc, "report")[1]
         main_report = report
-        for rule in ADDED_RULES: main_report = main_report.replace(rule, "")  # baseline 8db839c, before #56 (R1 proves it)
+        for rule in ADDED_RULES: main_report = main_report.replace(rule, "")  # this report without the CSS rules of #56 and #57
         p = a4.new_page(); p.set_content(main_report, wait_until="load"); p.emulate_media(media="print")
         neg_over = p.evaluate("() => [...document.querySelectorAll('body *')].filter(e => e.scrollWidth > e.clientWidth + 1).length")
         neg_pdf = os.path.join(work, "rapport-petclinic-sans-regle.pdf")

@@ -9,6 +9,7 @@ import java.util.Comparator;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Audit-ready local printable report; no external resources, scripts or private source code.
@@ -62,20 +63,87 @@ public final class HtmlReport {
                 + "' style='border-bottom:1px dotted #8a6d3b'>" + escape(r.text()) + "</span>";
     }
 
+    /** Coverage state of the scan, as the executive summary model states it (UNVERIFIED, UNMEASURED, PARTIAL, COMPLETE). */
     @SuppressWarnings("unchecked")
-    private static void appendSpringBoot(StringBuilder b, Map<String,Object> boot) {
+    static String coverageState(Scan scan) {
+        return Json.string(((Map<String,Object>) ExecutiveSummary.forScan(scan).get("coverage")).get("state"));
+    }
+
+    /** Distinct advisory ids among the given occurrences. */
+    private static long distinct(java.util.stream.Stream<Vulnerability> occurrences) {
+        return occurrences.map(Vulnerability::id).distinct().count();
+    }
+
+    /** Advisories estimated to remain with a Boot option that were not among the initial ones (brought in by the targets). */
+    private static long newAdvisories(Map<String,Object> option, Scan scan) {
+        Set<String> initial = new java.util.HashSet<>();
+        for (Vulnerability v : scan.vulnerabilities()) if (!v.withdrawn()) initial.add(v.id());
+        Set<String> left = new java.util.LinkedHashSet<>();
+        for (Object ids : Json.objectOrEmpty(option.get("remainingByComponent")).values())
+            for (Object id : Json.arrayOrEmpty(ids)) left.add(Json.string(id));
+        return left.stream().filter(id -> !initial.contains(id)).count();
+    }
+
+    private static Map<String,Object> bootOption(Map<String,Object> boot, String version) {
+        if (version.isEmpty()) return null;
+        for (Object raw : Json.arrayOrEmpty(boot.get("options"))) {
+            var o = Json.object(raw);
+            if (version.equals(Json.string(o.get("version")))) return o;
+        }
+        return null;
+    }
+
+    /** The Boot plan as a bounded projection: initial advisories estimated absent are never a net reduction or a verified fix. */
+    static String bootProjection(Map<String,Object> boot, Scan scan, String state) {
+        // Without complete coverage, an advisory absent from the initial ones may sit on a component not queried: never "brought in".
+        boolean complete = "COMPLETE".equals(state);
+        var sameMajor = bootOption(boot, Json.string(boot.get("bestSameMajor")));
+        boolean full = !Json.string(boot.get("fullFixOnBomManaged")).isEmpty();
+        var best = bootOption(boot, Json.string(boot.get(full ? "fullFixOnBomManaged" : "fewestOnBomManaged")));
+        StringBuilder b = new StringBuilder(t("report.bootProjection.start", "Spring Boot {0}, projection bornée en avis distincts : ",
+                Json.string(boot.get("currentVersion"))));
+        List<String> parts = new ArrayList<>();
+        for (var o : java.util.Arrays.asList(sameMajor, best)) {
+            if (o == null || (o == best && sameMajor != null && o.get("version").equals(sameMajor.get("version")))) continue;
+            parts.add((complete ? t("report.bootProjection.option", "avec {0}, {1} des {2} avis initiaux seraient absents, mais {3} resteraient, dont {4} nouveau(x) apporté(s) par les versions cibles",
+                    o.get("version"), o.get("clearedAdvisories"), boot.get("totalAdvisories"), o.get("remainingAdvisories"), newAdvisories(o, scan))
+                    : t("report.bootProjection.optionPartial", "avec {0}, {1} des {2} avis initiaux seraient absents, mais au moins {3} resteraient, dont {4} hors des avis initiaux (nouveaux ou sur des composants non interrogés)",
+                    o.get("version"), o.get("clearedAdvisories"), boot.get("totalAdvisories"), o.get("remainingAdvisories"), newAdvisories(o, scan)))
+                    + (o == best && full ? t("report.bootProjection.full", " (aucun avis restant estimé sur les dépendances gérées par Spring Boot)") : "")
+                    + ("MAJOR".equals(o.get("change")) ? t("report.bootProjection.major", ", migration majeure") : ""));
+        }
+        b.append(String.join(t("report.bootProjection.sep", " ; "), parts));
+        int outside = best == null ? 0 : Json.arrayOrEmpty(best.get("outsideBom")).size();
+        if (outside > 0) b.append(t("report.bootProjection.outside", " ; {0} dépendance(s) hors BOM à mettre à jour séparément", outside));
+        return b.append(t("report.bootProjection.end", ". À vérifier par compilation, tests et nouvelle analyse comparable.")).toString();
+    }
+
+    /** The limit of every projection when OSV did not answer for the whole inventory. */
+    private static String projectionReserve(String state) {
+        return switch (state) {
+            case "PARTIAL" -> t("report.projection.partial", "<div class='notice'>Couverture OSV partielle : ces projections ne portent que sur les avis connus des composants interrogés. Les restants sont un minimum ; les composants non interrogés ne sont pas comptés.</div>");
+            case "UNMEASURED" -> t("report.projection.unmeasured", "<div class='notice'>Couverture OSV non mesurée : ces projections ne portent que sur les avis enregistrés. Les restants sont un minimum ; des avis peuvent manquer.</div>");
+            default -> "";
+        };
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void appendSpringBoot(StringBuilder b, Map<String,Object> boot, Scan scan, String state) {
         if (!Boolean.TRUE.equals(boot.get("available"))) return;
-        b.append(t("report.boot.title", "<h2>Monter Spring Boot plutôt que chaque dépendance</h2><p>")).append(escape(Json.string(boot.get("summaryLine"))))
-                .append(t("report.boot.header", "</p><table><thead><tr><th>Spring Boot</th><th>Changement</th><th>Avis corrigés</th>"
-                        + "<th>Restants (gérés par Boot)</th><th>Dépendances hors BOM</th><th>Migration</th></tr></thead><tbody>"));
+        b.append(t("report.boot.title", "<h2>Monter Spring Boot plutôt que chaque dépendance</h2><p>")).append(escape(bootProjection(boot, scan, state)))
+                .append("</p>").append(projectionReserve(state))
+                .append(t("report.boot.table", "<table><thead><tr><th>Spring Boot</th><th>Changement</th><th>Avis initiaux estimés absents</th>"
+                        + "<th>Restants estimés (dont nouveaux)</th><th>Restants (gérés par Boot)</th><th>Dépendances hors BOM</th><th>Migration</th></tr></thead><tbody>"));
         for (Object raw : (List<Object>) boot.get("options")) {
             var o = Json.object(raw);
             String version = Json.string(o.get("version"));
             String tag = version.equals(boot.get("bestSameMajor")) ? t("report.boot.bestSameMajor", " (meilleure option sans changement de version majeure)")
-                    : version.equals(boot.get("fullFixOnBomManaged")) ? t("report.boot.fullFix", " (corrige tout ce que gère Spring Boot)") : "";
+                    : version.equals(boot.get("fullFixOnBomManaged")) ? t("report.boot.noneLeftManaged", " (aucun avis restant estimé sur les dépendances gérées par Spring Boot)") : "";
             b.append("<tr><td>").append(escape(version)).append("<small>").append(escape(tag)).append("</small></td><td>")
                     .append(escape(changeLabel(Json.string(o.get("change"))))).append("</td><td>")
                     .append(o.get("clearedAdvisories")).append(" / ").append(boot.get("totalAdvisories")).append("</td><td>")
+                    .append("COMPLETE".equals(state) ? t("report.boot.left", "{0} (dont {1} nouveau(x))", o.get("remainingAdvisories"), newAdvisories(o, scan))
+                            : t("report.boot.leftPartial", "au moins {0} (dont {1} hors avis initiaux)", o.get("remainingAdvisories"), newAdvisories(o, scan))).append("</td><td>")
                     .append(o.get("remainingOnBomManaged")).append("</td><td>")
                     .append(((List<?>) o.get("outsideBom")).size()).append("</td><td>")
                     .append(escape(Json.string(o.get("migrationNote")))).append("</td></tr>");
@@ -88,7 +156,12 @@ public final class HtmlReport {
         if (!Boolean.TRUE.equals(block.get("incomingChecked"))) return;
         var incoming = Json.arrayOrEmpty(block.get("incoming"));
         var shifted = Json.arrayOrEmpty(block.get("shifted"));
-        if (incoming.isEmpty() && shifted.isEmpty()) b.append(t("report.incoming.none", "<p>Aucune nouvelle dépendance apportée par ces versions.</p>"));
+        boolean complete = Boolean.TRUE.equals(block.get("incomingComplete"));
+        if (incoming.isEmpty() && shifted.isEmpty()) {
+            b.append(complete ? t("report.incoming.noneFound", "<p>Aucune nouvelle dépendance ni version déplacée n'a été relevée dans les POM consultés.</p>")
+                    : t("report.incoming.noneFoundIncomplete", "<p>Aucune nouvelle dépendance ni version déplacée n'a été relevée dans les POM consultés ; certains POM publiés n'ont pas pu être lus : ce constat peut être incomplet.</p>"));
+            return;
+        }
         if (!incoming.isEmpty()) {
             b.append(t("report.incoming.title", "<p><strong>Nouvelles dépendances apportées :</strong></p><ul>"));
             for (Object raw : incoming) {
@@ -111,21 +184,21 @@ public final class HtmlReport {
             }
             b.append("</ul>");
         }
-        if (!Boolean.TRUE.equals(block.get("incomingComplete")))
+        if (!complete)
             b.append(t("report.incoming.incomplete", "<p>Liste possiblement incomplète : certains POM publiés n'ont pas pu être lus pendant l'analyse.</p>"));
     }
 
-    private static void appendOverrides(StringBuilder b, Map<String,Object> overrides) {
+    private static void appendOverrides(StringBuilder b, Map<String,Object> overrides, String state) {
         if (!Boolean.TRUE.equals(overrides.get("available"))) return;
         b.append(t("report.overrides.intro", "<h2>Correctifs prêts à copier</h2><p>Estimation fondée sur les avis OSV des versions installées, des versions "
                 + "cibles, des nouvelles dépendances qu'elles apportent et des versions qu'elles déplacent par effet de bord "
-                + "(POM publiés lus et contrôlés pendant l'analyse). Compiler, tester et relancer l'analyse.</p>"));
+                + "(POM publiés lus et contrôlés pendant l'analyse). Compiler, tester et relancer l'analyse.</p>")).append(projectionReserve(state));
         for (String mode : List.of("compatible", "extended")) {
             var block = Json.objectOrEmpty(overrides.get(mode));
             if (block.isEmpty()) continue;
             b.append("<h3>").append("compatible".equals(mode) ? t("report.overrides.compatible", "Bloc compatible avec la pile actuelle (recommandé)")
                             : t("report.overrides.extended", "Bloc étendu, à tester"))
-             .append(t("report.overrides.estimate", " — estimation après application : {0} avis sur {1}</h3><p>",
+             .append(t("report.overrides.projection", " — projection bornée après application : {0} avis distincts sur {1}</h3><p>",
                      block.get("predictedAdvisoriesAfter"), overrides.get("distinctAdvisories")))
              .append(escape(Json.string(block.get("notice")))).append("</p>");
             for (String key : List.of("maven", "mavenProperties", "gradle", "gradleProperties")) {
@@ -163,13 +236,33 @@ public final class HtmlReport {
                 : String.format(java.util.Locale.UK, "%.1f%%", value * 100);
     }
 
+    /** EPSS at or above the threshold: distinct advisories and occurrences, outside KEV only when the catalogue was read. */
+    static java.util.Optional<String> epssAction(Scan scan) {
+        var hits = scan.vulnerabilities().stream().filter(v -> !v.withdrawn()
+                && KevPriority.exploitTier(v, scan.kevEvidence(), scan.epssEvidence()) == 1).toList();
+        if (hits.isEmpty()) return java.util.Optional.empty();
+        Map<String, Double> components = new java.util.LinkedHashMap<>();
+        for (Vulnerability v : hits) {
+            int colon = v.component().lastIndexOf(':');
+            components.merge((colon >= 0 ? v.component().substring(colon + 1) : v.component()) + " " + v.version(),
+                    KevPriority.epss(v, scan.epssEvidence()).map(ScanModel.EpssScore::epss).orElse(-1.0), Math::max);
+        }
+        List<String> names = components.entrySet().stream()
+                .sorted(Map.Entry.<String, Double>comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey()))
+                .map(Map.Entry::getKey).toList();
+        String listed = String.join(", ", names.subList(0, Math.min(3, names.size()))) + (names.size() > 3 ? " (+" + (names.size() - 3) + ")" : "");
+        long d = distinct(hits.stream());
+        return java.util.Optional.of(scan.kevEvidence().available()
+                ? t("report.action.epss", "EPSS ≥ 10 % : {0} avis distincts hors KEV ({1} occurrences) avec une probabilité élevée d'exploitation sous 30 jours ({2}) ; à traiter juste après les failles KEV.", d, hits.size(), listed)
+                : t("report.action.epssNoKev", "EPSS ≥ 10 % : {0} avis distincts ({1} occurrences) avec une probabilité élevée d'exploitation sous 30 jours ({2}) ; exclusion KEV non évaluée : catalogue indisponible.", d, hits.size(), listed));
+    }
+
     private static List<String> executiveActions(Scan scan) {
         List<String> actions = new ArrayList<>();
         actions.addAll(KevPriority.summaryLines(scan.vulnerabilities(), scan.kevEvidence()));
-        KevPriority.epssSummaryLine(scan.vulnerabilities(), scan.kevEvidence(), scan.epssEvidence())
-                .ifPresent(actions::add);
+        epssAction(scan).ifPresent(actions::add);
         var boot = SpringBootPlan.forScan(scan);
-        if (Boolean.TRUE.equals(boot.get("available"))) actions.add(Json.string(boot.get("summaryLine")));
+        if (Boolean.TRUE.equals(boot.get("available"))) actions.add(bootProjection(boot, scan, coverageState(scan)));
         long severe = scan.vulnerabilities().stream().filter(v -> !v.withdrawn()
                 && ("P0".equals(v.triage()) || "P1".equals(v.triage()))).count();
         long unknown = scan.vulnerabilities().stream().filter(v -> !v.enriched() || v.withdrawn()
@@ -189,8 +282,22 @@ public final class HtmlReport {
         return actions.stream().limit(5).toList();
     }
 
+    /** A header tile: occurrences, their distinct advisories, and what the coverage allows to say of them. */
+    private static String metric(String state, java.util.List<Vulnerability> occurrences, String label) {
+        if ("UNVERIFIED".equals(state))
+            return "<div class='metric'><strong>—</strong>" + label + t("report.metric.notVerified", "<small>non vérifié : aucun composant comparé aux avis OSV</small>") + "</div>";
+        String qualifier = switch (state) {
+            case "PARTIAL" -> t("report.metric.minimumPartial", " · au moins : couverture partielle");
+            case "UNMEASURED" -> t("report.metric.minimumUnmeasured", " · au moins : couverture non mesurée");
+            default -> "";
+        };
+        return "<div class='metric'><strong>" + occurrences.size() + "</strong>" + label
+                + t("report.metric.distinct", "<small>{0} avis distincts{1}</small>", distinct(occurrences.stream()), qualifier) + "</div>";
+    }
+
     public static String render(Scan scan) {
         boolean[] marked = {false};
+        String state = coverageState(scan);
         StringBuilder b = new StringBuilder();
         b.append("<!doctype html><html lang='").append(ReportLanguage.current().code()).append("'><head><meta charset='utf-8'>")
                 .append("<meta name='viewport' content='width=device-width,initial-scale=1'>")
@@ -210,14 +317,14 @@ public final class HtmlReport {
                 .append(t("report.date", " · Analyse du ")).append(escape(scan.createdAt())).append("</p>")
                 .append(t("report.osvStatus", "<p><span class='pill'>Contrôle OSV : ")).append(escape(scan.status())).append("</span></p>")
                 .append("<div class='metric'><strong>").append(scan.components().size()).append("</strong>").append(t("report.metric.components", "Composants")).append("</div>")
-                .append("<div class='metric'><strong>").append(scan.vulnerabilities().size()).append("</strong>").append(t("report.metric.advisories", "Avis OSV")).append("</div>")
-                .append("<div class='metric'><strong>").append(scan.vulnerabilities().stream().filter(v -> !v.withdrawn() && (v.severity().equals("CRITICAL") || v.severity().equals("HIGH"))).count()).append("</strong>")
-                .append(t("report.metric.high", "Avis HIGH/CRITICAL déclarés ou calculés depuis CVSS v3")).append("</div>")
-                .append("<div class='metric'><strong>").append(scan.vulnerabilities().stream().filter(v -> !v.withdrawn() && !v.fixedVersions().isEmpty()).count()).append("</strong>")
-                .append(t("report.metric.fixes", "Avis avec piste de correction")).append("</div>")
-                .append("<div class='metric'><strong>").append(scan.vulnerabilities().stream().filter(v ->
-                        !v.enriched() || v.withdrawn() || v.severity().equals("UNKNOWN") || v.severity().equals("NONE")).count())
-                .append("</strong>").append(t("report.metric.unqualified", "Avis non qualifiés / retirés à examiner")).append("</div>")
+                .append(metric(state, scan.vulnerabilities(), t("report.metric.occurrences", "Occurrences d'avis OSV")))
+                .append(metric(state, scan.vulnerabilities().stream().filter(v -> !v.withdrawn() && (v.severity().equals("CRITICAL") || v.severity().equals("HIGH"))).toList(),
+                        t("report.metric.highOccurrences", "Occurrences HIGH/CRITICAL déclarées ou calculées depuis CVSS v3")))
+                .append(metric(state, scan.vulnerabilities().stream().filter(v -> !v.withdrawn() && !v.fixedVersions().isEmpty()).toList(),
+                        t("report.metric.hintOccurrences", "Occurrences avec version candidate citée par OSV (non vérifiée)")))
+                .append(metric(state, scan.vulnerabilities().stream().filter(v ->
+                        !v.enriched() || v.withdrawn() || v.severity().equals("UNKNOWN") || v.severity().equals("NONE")).toList(),
+                        t("report.metric.unqualifiedOccurrences", "Occurrences non qualifiées / retirées à examiner")))
                 .append(t("report.summary", "<h2>Synthèse dirigeant</h2><p>Un inventaire CycloneDX a été importé. Le résultat de recherche couvre uniquement les composants Maven interrogeables et les données disponibles à la date du scan. "
                         + "Les correspondances OSV nécessitent une qualification humaine de leur exploitabilité et du plan de remédiation. Aucune mise à jour automatique n'a été exécutée.</p>"))
                 .append(t("report.java", "<p>Java : <strong>")).append(escape(nonBlank(scan.javaVersion()))).append(t("report.bootLabel", "</strong> · Spring Boot : <strong>"))
@@ -227,9 +334,11 @@ public final class HtmlReport {
             b.append("<li>").append(escape(action)).append("</li>");
         b.append(t("report.priorities.caveat", "</ol><p class='muted'>Ces décisions sont indicatives : aucune correction ni compatibilité n'a été validée automatiquement.</p></section>"));
         if (scan.kevEvidence().available()) {
-            long kevFindings = scan.vulnerabilities().stream().filter(v -> !kevCve(v, scan).isBlank()).count();
-            b.append(t("report.kev.found", "<p><strong>CISA KEV :</strong> {0} avis OSV associés à une CVE du catalogue publié le {1}. ",
-                    kevFindings, escape(scan.kevEvidence().catalogDate())));
+            var kevHits = scan.vulnerabilities().stream().filter(v -> !kevCve(v, scan).isBlank()).toList();
+            long kevCves = kevHits.stream().map(v -> kevCve(v, scan)).distinct().count();
+            b.append(t("report.kev.occurrences", "<p><strong>CISA KEV :</strong> {0} occurrence(s) d'avis OSV ({1} avis distincts) associée(s) à {2} CVE distincte(s) du catalogue publié le {3}{4}. ",
+                    kevHits.size(), distinct(kevHits.stream()), kevCves, escape(scan.kevEvidence().catalogDate()),
+                    "COMPLETE".equals(state) ? "" : t("report.kev.scope", ", sur les seuls composants interrogés")));
         } else b.append(t("report.kev.notEvaluated", "<p><strong>CISA KEV : non évalué.</strong> "));
         b.append(t("report.kev.caveat", "Une inscription KEV indique une exploitation observée dans la nature, pas nécessairement "
                 + "une exploitation actuelle de cette application. Une absence de correspondance ne garantit pas l'absence d'exploitation.</p>"));
@@ -287,8 +396,8 @@ public final class HtmlReport {
                     .append("</td><td>").append(escape((String)item.get("verification"))).append("</td></tr>");
         }
         b.append("</tbody></table>");
-        appendSpringBoot(b, SpringBootPlan.forScan(scan));
-        appendOverrides(b, OverrideSnippets.forScan(scan));
+        appendSpringBoot(b, SpringBootPlan.forScan(scan), scan, state);
+        appendOverrides(b, OverrideSnippets.forScan(scan), state);
         b.append(t("report.remediation.title", "<h2>Remediation Engine — hypothèses de correction par composant</h2>"))
                 .append(t("report.remediation.notice", "<div class='notice'>Les versions citées ci-dessous sont des INDICES issus des événements fixed OSV, "
                         + "pas des versions validées : vérifier TOUTES les vulnérabilités, compatibilité et tests.</div>"))
@@ -351,7 +460,12 @@ public final class HtmlReport {
                     .append("<td>").append(v.fixedVersions().isEmpty() ? t("report.advisory.noFix", "À déterminer") : escape(String.join(", ", v.fixedVersions()))).append("</td>")
                     .append("<td>").append(escape(v.summary().isBlank() ? t("report.advisory.noSummary", "Fiche source à consulter") : v.summary())).append("</td></tr>");
         });
-        if (scan.vulnerabilities().isEmpty()) b.append(t("report.advisories.none", "<tr><td colspan='5'>Aucun avis répertorié dans le périmètre interrogé (vérifier le statut ci-dessus).</td></tr>"));
+        if (scan.vulnerabilities().isEmpty()) b.append(switch (state) {
+            case "UNVERIFIED" -> t("report.advisories.notVerified", "<tr><td colspan='5'>Aucun avis relevé parce qu'aucun composant n'a été comparé aux avis OSV : ce n'est pas un résultat nul.</td></tr>");
+            case "PARTIAL" -> t("report.advisories.nonePartial", "<tr><td colspan='5'>Aucun avis relevé sur les composants interrogés ; les composants non interrogés n'ont pas été vérifiés.</td></tr>");
+            case "UNMEASURED" -> t("report.advisories.noneUnmeasured", "<tr><td colspan='5'>Aucun avis enregistré ; la couverture de la recherche OSV n'a pas été mesurée.</td></tr>");
+            default -> t("report.advisories.noneKnown", "<tr><td colspan='5'>Aucun avis OSV connu sur les composants interrogés à la date de l'analyse ; cela ne garantit pas l'absence de vulnérabilité.</td></tr>");
+        });
         b.append(t("report.graph.title", "</tbody></table><h2>Graphe de dependances Maven (declarations CycloneDX)</h2>"));
         var graph = DependencyGraph.forScan(scan);
         var counts = Json.object(graph.get("summary"));

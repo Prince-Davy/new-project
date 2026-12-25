@@ -181,10 +181,6 @@ final class ReportCatalog {
         en("report.date", " · Analysis of ");
         en("report.osvStatus", "<p><span class='pill'>OSV check: ");
         en("report.metric.components", "Components");
-        en("report.metric.advisories", "OSV advisories");
-        en("report.metric.high", "HIGH/CRITICAL advisories, declared or computed from CVSS v3");
-        en("report.metric.fixes", "Advisories with potential fixes");
-        en("report.metric.unqualified", "Unqualified or withdrawn advisories to review");
         en("report.summary", "<h2>Executive summary</h2><p>A CycloneDX inventory was imported. The search covers only the Maven components that could be queried and the data available on the date of the scan. "
                 + "OSV matches require a manual assessment of their exploitability and of the remediation plan. No automatic update was performed.</p>");
         en("report.notIdentified", "Not identified in the SBOM");
@@ -201,7 +197,6 @@ final class ReportCatalog {
         en("report.action.boot2", "Plan the Spring Boot 2 to 3 migration study and the regression tests.");
         en("report.action.rebuild", "Plan a build, integration tests, a new SBOM and an OSV check after any change.");
         // KEV and EPSS
-        en("report.kev.found", "<p><strong>CISA KEV:</strong> {0} OSV advisories linked to a CVE in the catalogue published on {1}. ");
         en("report.kev.notEvaluated", "<p><strong>CISA KEV: not evaluated.</strong> ");
         en("report.kev.caveat", "A KEV listing means exploitation has been observed in the wild, not necessarily "
                 + "a current exploitation of this application. No match does not guarantee the absence of exploitation.</p>");
@@ -292,12 +287,44 @@ final class ReportCatalog {
         en("migration.10.title", "Complete a full validation before merging");
         en("migration.10.rationale", "Any change to a dependency or to the runtime can cause regressions.");
         en("migration.10.verification", "Clean build, unit/integration tests, security analyses, code review and a rollback strategy.");
+        // PR 3: projection wording of the technical report (SpringBootPlan.summaryLine stays as it is for the API and the UI)
+        en("report.bootProjection.start", "Spring Boot {0}, bounded projection in distinct advisories: ");
+        en("report.bootProjection.option", "with {0}, {1} of the {2} initial advisories would be absent, but {3} would remain, {4} of them new, brought in by the target versions");
+        en("report.bootProjection.optionPartial", "with {0}, {1} of the {2} initial advisories would be absent, but at least {3} would remain, {4} of them outside the initial advisories (new, or on components not queried)");
+        en("report.bootProjection.full", " (no advisory estimated to remain on dependencies managed by Spring Boot)");
+        en("report.bootProjection.major", ", major migration");
+        en("report.bootProjection.sep", "; ");
+        en("report.bootProjection.outside", "; {0} dependency(ies) outside the BOM to update separately");
+        en("report.bootProjection.end", ". To be checked by build, tests and a comparable new scan.");
+        en("report.projection.partial", "<div class='notice'>Partial OSV coverage: these projections cover only the known advisories of the queried components. The remaining counts are a minimum; components not queried are not counted.</div>");
+        en("report.projection.unmeasured", "<div class='notice'>OSV coverage not measured: these projections cover only the recorded advisories. The remaining counts are a minimum; advisories may be missing.</div>");
+        en("report.boot.table", "<table><thead><tr><th>Spring Boot</th><th>Change</th><th>Initial advisories estimated absent</th>"
+                + "<th>Estimated remaining (new among them)</th><th>Remaining (managed by Boot, estimate)</th><th>Dependencies outside the BOM</th><th>Migration</th></tr></thead><tbody>");
+        en("report.boot.noneLeftManaged", " (no advisory estimated to remain on dependencies managed by Spring Boot)");
+        en("report.boot.left", "{0} ({1} new)");
+        en("report.boot.leftPartial", "at least {0} ({1} outside the initial advisories)");
+        en("report.incoming.noneFound", "<p>No new dependency and no moved version was found in the POMs read.</p>");
+        en("report.incoming.noneFoundIncomplete", "<p>No new dependency and no moved version was found in the POMs read; some published POMs could not be read: this finding may be incomplete.</p>");
+        en("report.overrides.projection", " — bounded projection after applying it: {0} of {1} distinct advisories</h3><p>");
+        en("report.action.epss", "EPSS ≥ 10%: {0} distinct advisories outside KEV ({1} occurrences) with a high probability of exploitation within 30 days ({2}); handle them right after the KEV vulnerabilities.");
+        en("report.action.epssNoKev", "EPSS ≥ 10%: {0} distinct advisories ({1} occurrences) with a high probability of exploitation within 30 days ({2}); KEV exclusion not assessed: catalogue unavailable.");
+        en("report.metric.notVerified", "<small>not verified: no component compared with OSV advisories</small>");
+        en("report.metric.minimumPartial", " · at least: partial coverage");
+        en("report.metric.minimumUnmeasured", " · at least: coverage not measured");
+        en("report.metric.distinct", "<small>{0} distinct advisories{1}</small>");
+        en("report.metric.occurrences", "OSV advisory occurrences");
+        en("report.metric.highOccurrences", "HIGH/CRITICAL occurrences, declared or computed from CVSS v3");
+        en("report.metric.hintOccurrences", "Occurrences with a candidate version cited by OSV (not verified)");
+        en("report.metric.unqualifiedOccurrences", "Unqualified or withdrawn occurrences to review");
+        en("report.kev.occurrences", "<p><strong>CISA KEV:</strong> {0} OSV advisory occurrence(s) ({1} distinct advisories) linked to {2} distinct CVE(s) in the catalogue published on {3}{4}. ");
+        en("report.kev.scope", ", on the queried components only");
+        en("report.advisories.notVerified", "<tr><td colspan='5'>No advisory found because no component was compared with OSV advisories: this is not a nil result.</td></tr>");
+        en("report.advisories.nonePartial", "<tr><td colspan='5'>No advisory found on the queried components; the components not queried were not checked.</td></tr>");
+        en("report.advisories.noneUnmeasured", "<tr><td colspan='5'>No advisory recorded; the coverage of the OSV search was not measured.</td></tr>");
+        en("report.advisories.noneKnown", "<tr><td colspan='5'>No known OSV advisory on the queried components at the date of the analysis; this does not guarantee the absence of vulnerabilities.</td></tr>");
         // Spring Boot plan
         en("report.boot.title", "<h2>Upgrade Spring Boot rather than each dependency</h2><p>");
-        en("report.boot.header", "</p><table><thead><tr><th>Spring Boot</th><th>Change</th><th>Advisories addressed (estimate)</th>"
-                + "<th>Remaining (managed by Boot, estimate)</th><th>Dependencies outside the BOM</th><th>Migration</th></tr></thead><tbody>");
         en("report.boot.bestSameMajor", " (best option without a major version change)");
-        en("report.boot.fullFix", " (estimated to address every advisory on dependencies Spring Boot manages)");
         en("boot.notice", "Managed versions read from the published Spring Boot BOMs (spring-boot-dependencies and imported BOMs). "
                 + "A version set explicitly in your pom.xml is not replaced by the BOM. Compatibility not tested.");
         en("boot.note.sameMajor", "Same major version: follow the release notes of each minor line.");
@@ -320,7 +347,6 @@ final class ReportCatalog {
                 + "(published POMs read and checked during the analysis). Build, test and run the analysis again.</p>");
         en("report.overrides.compatible", "Block compatible with the current stack (recommended)");
         en("report.overrides.extended", "Extended block, to be tested");
-        en("report.overrides.estimate", " — estimate after applying it: {0} of {1} advisories</h3><p>");
         en("report.overrides.beyond", "<p><strong>Not included in this block:</strong></p><ul>");
         en("report.colon", ": ");
         en("snippets.boot.parent", "Spring Boot modules: upgrade the parent version (see the Spring Boot plan), not each module.");
@@ -335,7 +361,6 @@ final class ReportCatalog {
                 + "without guarantee). No major upgrade and no known incompatible threshold; build, test and run the analysis again.");
         en("snippets.notice.compatible", "Block compatible with the current stack: no major upgrade, Spring Boot "
                 + "{0}managed lines kept, known incompatible thresholds not crossed. Build, test and run the analysis again.");
-        en("report.incoming.none", "<p>No new dependency brought in by these versions.</p>");
         en("report.incoming.title", "<p><strong>New dependencies brought in:</strong></p><ul>");
         en("report.incoming.via", ", brought in by ");
         en("report.incoming.noAdvisory", " — no known advisory");
@@ -387,7 +412,6 @@ final class ReportCatalog {
         en("report.advisory.cvss", "<small>CVSS v{0} base: {1}/10 (computed from the OSV vector, not a risk score)</small>");
         en("report.advisory.noFix", "To be determined");
         en("report.advisory.noSummary", "See the source advisory");
-        en("report.advisories.none", "<tr><td colspan='5'>No advisory listed within the scope queried (check the status above).</td></tr>");
         // Dependency graph and inventory
         en("report.graph.title", "</tbody></table><h2>Maven dependency graph (CycloneDX declarations)</h2>");
         en("report.graph.summary", "<div class='notice'>Status: {0} — direct: {1}; transitive: {2}; unclassified: {3}; unknown references: {4}. "
