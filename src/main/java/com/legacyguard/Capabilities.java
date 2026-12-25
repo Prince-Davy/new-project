@@ -132,7 +132,7 @@ public final class Capabilities {
                     "MavenEvidence", "MavenEvidenceStore", "MavenVersion", "MigrationPlanner", "Modules", "OverrideSnippets",
                     "PullRequestConnector", "RemediationPlanner", "ReportCatalog", "ReportExports", "ReportLanguage", "ReportText", "SbomInventory", "SbomParser", "ScanComparison",
                     "ScanModel", "ScanStore", "SpringBootPlan"),
-                    List.of("Tests", "LocalAccessApiTests", "CapabilitiesTests", "ReportI18nTests", "ExecutiveSummaryTests", "ExecutiveSummaryRegressionTests", "ExecutiveSummaryHtmlTests")),
+                    List.of("Tests", "LocalAccessApiTests", "CapabilitiesTests", "ReportI18nTests", "ExecutiveSummaryTests", "ExecutiveSummaryRegressionTests", "ExecutiveSummaryHtmlTests", "TechnicalReportWordingTests")),
             new Module("pom-model", List.of("core"), EnumSet.noneOf(Capability.class), List.of("pom.xml (lecture avec positions)"),
                     "lecture seule, en mémoire", "aucun : composant partagé par java-analysis et java-patch", "aucun",
                     List.of("PomModel"), List.of("ProjectPatcherTests", "IncomingDependenciesTests")),

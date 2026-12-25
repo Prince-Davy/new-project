@@ -1,3 +1,11 @@
+## 3.0 · rapport technique, PR 3 : libellés de projection FR/EN (sur branche, non publié)
+
+- Plan Spring Boot (priorités et section) : « 29 des 142 avis initiaux seraient absents, mais 118 resteraient, dont 5 nouveaux », à vérifier par compilation, tests et nouvelle analyse ; plus d'« Avis corrigés » ni de « corrige tout ce que gère Spring Boot ». `SpringBootPlan.summaryLine` (API, interface) inchangé.
+- Couverture partielle ou non mesurée : restants « au moins », avis hors des avis initiaux jamais dits « apportés », réserve sur les projections. Analyse non vérifiée : « — non vérifié », jamais un résultat nul.
+- Occurrences, avis distincts et CVE distinctes séparés (tuiles, CISA KEV, EPSS) ; EPSS « hors KEV » seulement si le catalogue KEV a été lu ; « Aucune nouvelle dépendance ni version déplacée n'a été relevée dans les POM consultés », avec la réserve de complétude.
+- Tests : `TechnicalReportWordingTests` ; `tests/report_wording_p3.py` (24 rapports face à la référence 9fcf1c0 authentifiée par l'empreinte 8db839c, seules des régions de libellés autorisées ; 96 CSV, 24 synthèses, 12 plans identiques) ; R1 adapté ; R11 : tolérance verticale des boîtes de mots proportionnelle à leur hauteur (un titre en haut de page), contrôle d’encre des marges inchangé. Détails : `docs/RAPPORT_TECHNIQUE_LIBELLES.md`.
+- Contre-audit : couverture partielle présentée comme projection sur les données disponibles (ni complète ni minimum garanti) ; CVE KEV distinctes comptées sur tous les alias d'un avis ; comparateur à grammaire stricte, rapproché du plan, 20 autotests négatifs ; R11 : mesure des quatre bords, test négatif de rognage (6 débordements partiels détectés, témoin non signalé).
+
 ## 3.0 · synthèse dirigeant, PR 2 : document FR/EN (sur branche, non publié)
 
 - `ExecutiveSummaryHtml` : synthèse dirigeant autonome, FR ou EN, imprimable en A4 (1 page sans vérification, 2 sinon), rendue depuis le modèle `ExecutiveSummary`. Styles en ligne, aucun script ni ressource à charger. Rapport technique et 4 CSV inchangés.

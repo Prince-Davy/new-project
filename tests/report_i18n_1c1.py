@@ -177,10 +177,21 @@ def main():
                 json.dump({"source": "main 8db839c, rapports par défaut", "sha256": real}, open(BASELINE, "w"), indent=1, sort_keys=True)
                 print(f"empreintes de référence écrites : {BASELINE} ({len(real)} rapports × {len(ROUTES)} sorties)"); return
             base = json.load(open(BASELINE))["sha256"]
-            diff = [f"{sid[:8]} {r}" for sid in base for r in ROUTES if hashes.get(sid, {}).get(r) != base[sid][r]]
-            record("R1", "rapport et 4 CSV par défaut identiques à main 8db839c (rapport : hors les règles CSS ajoutées, listées dans ADDED_RULES)",
-                   f"{len(base) * len(ROUTES)} sorties identiques (SHA-256)",
-                   diff or f"{len(base) * len(ROUTES)} identiques", not diff, proof="tests/fixtures/report-i18n/baseline-sha256.json")
+            # PR 3 changes the report's wording on purpose. The 4 CSV stay byte for byte; the report must equal the
+            # reference of main 9fcf1c0 (itself authenticated by this 8db839c baseline, see report_wording_p3 W1) except
+            # in the wording regions that PR 3 lists, figures shared by both versions equal. No reference is regenerated.
+            import report_wording_p3 as wording
+            ref_sha, ref = wording.load_reference()
+            stored_scans = wording.load_scans()
+            diff = [f"{sid[:8]} {r}" for sid in base for r in ROUTES if r != "report" and hashes.get(sid, {}).get(r) != base[sid][r]]
+            for sid in base:
+                if hashes.get(sid, {}).get("report") == base[sid]["report"]: continue
+                plan = json.loads(raw_bytes(viewer, sid, "remediations")[1])   # the plan the API serves, for the figures of each region
+                ok_w, _, why = wording.compare(ref["reports"][sid + ".fr"], bodies[sid]["report"].decode("utf-8"), plan, stored_scans[sid])
+                if not ok_w or ref_sha != wording.REFERENCE_SHA256: diff.append(f"{sid[:8]} report : {why[:160]}")
+            record("R1", "4 CSV par défaut identiques à main 8db839c ; rapport identique à la référence 9fcf1c0 aux seules différences de libellés autorisées (PR 3)",
+                   f"{len(base) * len(ROUTES)} sorties conformes",
+                   diff or f"{len(base) * len(ROUTES)} conformes", not diff, proof="tests/fixtures/report-i18n/baseline-sha256.json, tests/fixtures/report-wording/reference-9fcf1c0.json.gz")
             wrong = {sid[:8]: n for sid, n in rule_count.items() if n != [1] * len(ADDED_RULES)}
             record("R1", f"règles CSS ajoutées présentes une fois chacune dans chaque rapport ({len(ADDED_RULES)} règles)", f"{len(bodies)} rapports × {len(ADDED_RULES)}",
                    wrong or f"{len(bodies)}/{len(bodies)}", not wrong)
@@ -341,7 +352,10 @@ def pdf_words(bbox_xml):
 def outside_printable(words):
     """Words reaching beyond any of the four edges of the printable box (page minus margins, tolerance included)."""
     t = EDGE_TOLERANCE_PT
-    return [w for w in words if w[1] < MARGIN_X - t or w[3] > A4_W - MARGIN_X + t or w[2] < MARGIN_Y - t or w[4] > A4_H - MARGIN_Y + t]
+    # Vertically the overshoot grows with the font size: a heading at the top of a page reaches 2.72 pt above the margin
+    # (h2 of 18 pt, box 30.7 pt, PR 3). Hence 10 % of the word's box height when larger; the ink check stays at 1 pt.
+    return [w for w in words if w[1] < MARGIN_X - t or w[3] > A4_W - MARGIN_X + t
+            or w[2] < MARGIN_Y - max(t, 0.1 * (w[4] - w[2])) or w[4] > A4_H - MARGIN_Y + max(t, 0.1 * (w[4] - w[2]))]
 
 
 def unpainted_words(pdf, words, pages, dpi=110):
@@ -380,6 +394,52 @@ def margin_ink(pdf, dpi=60):
                              ("haut", range(width), range(0, yt)), ("bas", range(width), range(yb, height))):
             if any(px[y * width + x] < 200 for y in ys for x in xs): found.append((page, side))
     return found
+
+
+def edge_margins(words):
+    """Per edge, the smallest distance (pt) between a word box and the printable box; negative: the box reaches the margin."""
+    if not words: return {}
+    return {"gauche": round(min(w[1] for w in words) - MARGIN_X, 2), "droite": round(A4_W - MARGIN_X - max(w[3] for w in words), 2),
+            "haut": round(min(w[2] for w in words) - MARGIN_Y, 2), "bas": round(A4_H - MARGIN_Y - max(w[4] for w in words), 2)}
+
+
+# Negative clipping tests (PR 3): print-only elements in a copy of the real report, pushed past an edge of the printable
+# box. Chromium clips what lies in the margins, so a cut word is half drawn: its ink touches the edge and its text-layer
+# box crosses it. Each cut case must first show, on the rendered page, that its ink really touches the edge (precondition,
+# whatever the font), then be caught by the word boxes. Two controls (a heading resting on the top edge, one resting on the
+# bottom edge) must not be flagged, and their measured gap between box and ink must exceed the tolerance: then no ink can
+# be cut by an amount the tolerance would hide, for the font this browser uses.
+CLIP_CASES = {
+    "haut : titre de 18 pt remonté de 2,5 mm (encre coupée)": ("ROGNAGEHAUT", "top", "position:fixed;top:-2.5mm;left:30mm;font-size:18pt;font-weight:700;line-height:1", True),
+    "bas : titre de 18 pt descendu de 2,5 mm (encre coupée)": ("ROGNAGEBASTITRE", "bottom", "position:fixed;bottom:-2.5mm;left:30mm;font-size:18pt;font-weight:700;line-height:1", True),
+    "bas : texte de 9 pt descendu de 1,5 mm (encre coupée)": ("ROGNAGEBAS", "bottom", "position:fixed;bottom:-1.5mm;left:30mm;font-size:9pt;line-height:1", True),
+    "gauche : texte de 9 pt décalé de 1,5 mm (encre coupée)": ("ROGNAGEGAUCHE", "left", "position:fixed;top:120mm;left:-1.5mm;font-size:9pt", True),
+    "droite : texte de 9 pt décalé de 1,5 mm (encre coupée)": ("ROGNAGEDROITE", "right", "position:fixed;top:140mm;right:-1.5mm;font-size:9pt", True),
+    "témoin haut : titre de 18 pt posé sur le bord (non signalé)": ("TEMOINHAUT", "top", "position:fixed;top:0;left:30mm;font-size:18pt;font-weight:700;line-height:1.55", False),
+    "témoin bas : titre de 18 pt posé sur le bord (non signalé)": ("TEMOINBAS", "bottom", "position:fixed;bottom:0;left:30mm;font-size:18pt;font-weight:700;line-height:1.55", False),
+}
+
+
+def ink_extent(pdf, word, dpi=144):
+    """The ink of one word on page 1, in pt: (left, top, right, bottom), read from the rendered page inside its text box."""
+    base = os.path.join(os.path.dirname(pdf), f"encre-{os.path.basename(pdf)}")
+    subprocess.run(["pdftoppm", "-gray", "-r", str(dpi), "-f", "1", "-l", "1", "-singlefile", pdf, base], check=True)
+    raw = open(base + ".pgm", "rb").read()
+    head = re.match(rb"P5\s+(\d+)\s+(\d+)\s+(\d+)\s", raw)
+    width, height, px = int(head.group(1)), int(head.group(2)), raw[head.end():]
+    k = dpi / 72
+    xa, xb = max(0, int(word[1] * k) - 2), min(width, int(word[3] * k) + 3)
+    ya, yb = max(0, int(word[2] * k) - 2), min(height, int(word[4] * k) + 3)
+    dark = [(x, y) for y in range(ya, yb) for x in range(xa, xb) if px[y * width + x] < 128]
+    if not dark: return None
+    return (min(x for x, _ in dark) / k, min(y for _, y in dark) / k, (max(x for x, _ in dark) + 1) / k, (max(y for _, y in dark) + 1) / k)
+
+
+def ink_cut(ink, edge, near=0.75):
+    """True when the ink reaches the edge of the printable box (within near pt): the glyphs are clipped there."""
+    if not ink: return False
+    return {"top": ink[1] <= MARGIN_Y + near, "bottom": ink[3] >= A4_H - MARGIN_Y - near,
+            "left": ink[0] <= MARGIN_X + near, "right": ink[2] >= A4_W - MARGIN_X - near}[edge]
 
 
 def comparator_selftest():
@@ -436,6 +496,11 @@ def browser_checks(jar, scans, ids, work):
             widths = subprocess.run(["pdftotext", "-bbox", pdf, "-"], capture_output=True, text=True).stdout
             words = pdf_words(widths)
             beyond = outside_printable(words)
+            edges = edge_margins([w for w in words if w[5].strip()])
+            tall_top = sorted((round(w[2] - MARGIN_Y, 2), w[0], w[5], round(w[4] - w[2], 1)) for w in words if w[2] < MARGIN_Y)[:3]
+            record("R11", f"impression {lang.upper()} : mesure des quatre bords (boîtes de mots, pt ; négatif = dans la marge)",
+                   "gauche, droite ≥ −2,5 ; haut, bas ≥ −max(2,5 ; 10 % de la hauteur du mot) ; encre des marges contrôlée à 1 pt ci-dessus",
+                   {"bords": edges, "mots au-dessus de la marge haute (écart, page, mot, hauteur)": tall_top}, not beyond)
             # No identifier lost: every advisory id, alias and component coordinate of the scan is in the PDF text, line
             # breaks inside a narrow cell rejoined (a long coordinate may wrap; it must not disappear).
             compact = re.sub(r"\s+", "", subprocess.run(["pdftotext", "-raw", pdf, "-"], capture_output=True, text=True).stdout)
@@ -476,7 +541,7 @@ def browser_checks(jar, scans, ids, work):
             p.close()
         for lang in ("fr", "en"):
             report_l = fetch(s.login("VIEWER"), pc, "report", lang)[1]
-            reference_l = report_l.replace(SCREEN_WRAPPER, "")  # = main 1c3c255 for this report (R1 proves the bytes)
+            reference_l = report_l.replace(SCREEN_WRAPPER, "")  # this report without the screen wrapper of #57 (same text)
             expected = [html.unescape(b) for b in re.findall(r"(?s)<pre>(.*?)</pre>", report_l)]
             reference_blocks = [html.unescape(b) for b in re.findall(r"(?s)<pre>(.*?)</pre>", reference_l)]
             gradle = next(i for i, b in enumerate(expected) if "dependencies {" in b and "implementation(" in b)
@@ -571,7 +636,7 @@ def browser_checks(jar, scans, ids, work):
         # Negative test on a real PDF: the same report without the print rule (main before this PR) must be caught.
         report = fetch(s.login("VIEWER"), pc, "report")[1]
         main_report = report
-        for rule in ADDED_RULES: main_report = main_report.replace(rule, "")  # baseline 8db839c, before #56 (R1 proves it)
+        for rule in ADDED_RULES: main_report = main_report.replace(rule, "")  # this report without the CSS rules of #56 and #57
         p = a4.new_page(); p.set_content(main_report, wait_until="load"); p.emulate_media(media="print")
         neg_over = p.evaluate("() => [...document.querySelectorAll('body *')].filter(e => e.scrollWidth > e.clientWidth + 1).length")
         neg_pdf = os.path.join(work, "rapport-petclinic-sans-regle.pdf")
@@ -597,6 +662,41 @@ def browser_checks(jar, scans, ids, work):
                f"ancien contrôle : {len(old_check)} ligne perdue ; observations : {len(neg_out)} mot hors zone, encre dans les marges {len(neg_ink)}, "
                f"mots non peints {len(neg_unpainted)} (le texte coupé n'est ni dessiné ni présent dans la couche texte)",
                neg_over > 0 and len(neg_lost) > 0 and len(neg_cut) > 0)
+        # PR 3: negative clipping tests, one PDF per case, measured on the rendered page and by the word-box check.
+        clip_results, clip_ok = {}, True
+        for label, (word, edge, style, expected) in CLIP_CASES.items():
+            # A white ground (and a white shadow, which moves nothing) hides the report's own text around the word,
+            # so that the ink measured in the word's box is the word's alone.
+            mutated = report.replace("</body>", f"<div style='{style};background:#fff;box-shadow:0 0 0 12pt #fff'>{word}</div></body>", 1)
+            p = a4.new_page(); p.set_content(mutated, wait_until="load"); p.emulate_media(media="print")
+            clip_pdf = os.path.join(work, f"rognage-{word.lower()}.pdf")
+            p.pdf(path=clip_pdf, format="A4", print_background=True, margin={"top": "15mm", "bottom": "15mm", "left": "12mm", "right": "12mm"})
+            p.close()
+            cw = pdf_words(subprocess.run(["pdftotext", "-bbox", clip_pdf, "-"], capture_output=True, text=True).stdout)
+            mine = next((w for w in cw if w[5] == word and w[0] == 1), None)
+            flagged = any(w[5] == word for w in outside_printable(cw))
+            ink = ink_extent(clip_pdf, mine) if mine else None
+            cut = ink_cut(ink, edge)
+            res = {"attendu": "détecté" if expected else "non signalé", "dans la couche texte": mine is not None,
+                   "encre coupée au bord": cut, "boîte hors zone": flagged, "encre dans les marges": bool(margin_ink(clip_pdf))}
+            if mine:
+                h = mine[4] - mine[2]
+                res["boîte (pt)"] = edge_margins([mine])[{"top": "haut", "bottom": "bas", "left": "gauche", "right": "droite"}[edge]]
+                res["hauteur (pt)"] = round(h, 1)
+                if ink: res["écart boîte-encre (pt)"] = round({"top": ink[1] - mine[2], "bottom": mine[4] - ink[3], "left": ink[0] - mine[1], "right": mine[3] - ink[2]}[edge], 2)
+                res["tolérance (pt)"] = round(max(EDGE_TOLERANCE_PT, 0.1 * h) if edge in ("top", "bottom") else EDGE_TOLERANCE_PT, 2)
+            if expected:
+                good = mine is not None and cut and flagged
+            else:
+                # control: resting on the edge, not cut, not flagged, and a box-to-ink gap above the tolerance
+                good = mine is not None and not flagged and not cut and res.get("écart boîte-encre (pt)", 0) > res.get("tolérance (pt)", 99)
+            res["conforme"] = good
+            clip_ok = clip_ok and good
+            clip_results[label] = res
+        record("R11", "test négatif de rognage aux quatre bords (copie du rapport réel)",
+               "5 cas à encre réellement coupée au bord (mesurée sur le rendu) détectés par les boîtes de mots ; 2 témoins posés au bord haut et bas "
+               "non signalés, avec un écart boîte-encre supérieur à la tolérance (aucune encre coupée ne peut passer sous la tolérance avec cette police)",
+               clip_results, clip_ok)
         if len(PRINT_FACTS) == 2:
             fr, en = PRINT_FACTS["fr"], PRINT_FACTS["en"]
             record("R11", "impression : même échelle de texte en FR et EN", "hauteur médiane des mots identique à 0,2 pt près, mêmes blocs de code",
