@@ -495,6 +495,8 @@ public final class ExecutiveSummary {
             epss.put("scoreDate", scan.epssEvidence().scoreDate());
             epss.put("threshold", EPSS_THRESHOLD);
             epss.put("atOrAboveThreshold", (int) best.values().stream().filter(x -> x >= EPSS_THRESHOLD).count());
+            // Without the KEV catalogue the KEV advisories cannot be set apart: the count then covers every advisory.
+            epss.put("kevExclusion", scan.kevEvidence().available() ? "APPLIED" : "NOT_EVALUATED");
             // An advisory without an EPSS score is counted apart, never as a zero score.
             epss.put("withoutScore", (int) nonKev.stream().filter(id -> !best.containsKey(id)).count());
         }

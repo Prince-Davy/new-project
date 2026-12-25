@@ -39,7 +39,8 @@ public final class ExecutiveSummaryHtml {
         label("cause.QUERY_LIMIT", "limite de requêtes atteinte", "query limit reached");
         label("cause.OSV_RESPONSE_INCOMPLETE", "réponse OSV incomplète ou erreur d’enrichissement", "incomplete OSV response or enrichment error");
         label("cause.INVENTORY_MISMATCH", "compteurs de couverture incohérents avec l’inventaire", "coverage counters inconsistent with the inventory");
-        label("cause.MULTIPLE", "plusieurs causes, détaillées en page 2", "several causes, detailed on page 2");
+        label("cause.MULTIPLE", "plusieurs causes", "several causes");
+        label("cause.MULTIPLE.list", "plusieurs causes : {list}", "several causes: {list}");
         label("cause.UNAVAILABLE", "motif indisponible", "reason unavailable");
         label("cause.NONE", "aucune", "none");
         label("demo", "DÉMONSTRATION SIMULÉE — {note}", "SIMULATED DEMONSTRATION — {note}");
@@ -85,6 +86,8 @@ public final class ExecutiveSummaryHtml {
         label("tile.distOcc", "avis distincts · {o} occ.", "distinct advisories · {o} occ.");
         label("tile.epss", "EPSS ≥ 10 % hors KEV", "EPSS ≥ 10% outside KEV");
         label("tile.epssSub", "avis distincts", "distinct advisories");
+        label("tile.epssAll", "EPSS ≥ 10 % tous avis", "EPSS ≥ 10% all advisories");
+        label("tile.epssAllSub", "avis distincts · exclusion KEV non évaluée", "distinct advisories · KEV exclusion not assessed");
         label("tile.epssUnscored", " · {u} sans score EPSS", " · {u} without EPSS score");
         label("tile.notVerified", "non vérifié", "not verified");
         label("tile.kevNa", "non évalué : catalogue indisponible", "not assessed: catalogue unavailable");
@@ -116,6 +119,10 @@ public final class ExecutiveSummaryHtml {
                 "Have the inconsistency between this summary and the remediation plan reviewed before any quantified decision.|Before deciding|No figure published for the path concerned|Technical team");
         label("d.TEST_CANDIDATE_BLOCK_ON_BRANCH", "Évaluer et tester le bloc candidat sur une branche dédiée : Spring Boot {cur} → {par} et {n} surcharges, sans version majeure.|Immédiat|Projection bornée : {b} avis restants, dont {new} nouveau(x) et {c} critiques ; {kev}|Compilation, tests, nouvelle analyse comparable",
                 "Assess and test the candidate block on a dedicated branch: Spring Boot {cur} → {par} and {n} overrides, no major version.|Now|Bounded projection: {b} advisories left, {new} new and {c} critical; {kev}|Build, tests, comparable new scan");
+        label("d.TEST_OVERRIDES_ONLY", "Évaluer et tester le bloc candidat sur une branche dédiée : {n} surcharges de versions, {parent}, sans version majeure.|Immédiat|Projection bornée : {b} avis restants, dont {new} nouveau(x) et {c} critiques ; {kev}|Compilation, tests, nouvelle analyse comparable",
+                "Assess and test the candidate block on a dedicated branch: {n} version overrides, {parent}, no major version.|Now|Bounded projection: {b} advisories left, {new} new and {c} critical; {kev}|Build, tests, comparable new scan");
+        label("parent.keep", "parent Spring Boot {cur} inchangé", "Spring Boot parent {cur} unchanged");
+        label("parent.none", "sans parent Spring Boot identifié ni changement de parent", "no Spring Boot parent identified and no parent change");
         label("d.PLAN_MAJOR_MIGRATION", "Planifier la migration vers Spring Boot {v} (version majeure).|À planifier|Projection bornée : {r} avis restants, dont {c} critiques{outside} ; dépendances entrantes non évaluées|Projet de migration dédié",
                 "Plan the migration to Spring Boot {v} (major version).|To plan|Bounded projection: {r} advisories left, {c} critical{outside}; incoming dependencies not assessed|Dedicated migration project");
         label("d.outside", ", sur des dépendances hors BOM ({names})", ", on dependencies outside the BOM ({names})");
@@ -146,6 +153,7 @@ public final class ExecutiveSummaryHtml {
                 "Option|Change|Left|of which new|Critical|Unknown severity|Identified KEV left|Projection limits");
         label("path.boot", "Spring Boot {v} seul", "Spring Boot {v} alone");
         label("path.compatible", "Bloc candidat compatible (Spring Boot {par})", "Compatible candidate block (Spring Boot {par})");
+        label("path.compatibleOverrides", "Bloc candidat compatible (surcharges seules)", "Compatible candidate block (overrides only)");
         label("path.extended", "Bloc étendu, à tester", "Extended block, to test");
         label("change.PATCH", "correctifs", "patches");
         label("change.MINOR", "mineure", "minor");
@@ -271,7 +279,7 @@ public final class ExecutiveSummaryHtml {
             + ".proof td{text-align:center}"
             + "ul.lim{margin:0;padding-left:4.5mm;font-size:8.8pt;color:#33425a}ul.lim li{margin-bottom:.6mm}"
             + ".page2{break-before:page}.page2 h2{margin:3mm 0 1.2mm}.page2 table{font-size:8.3pt}.page2 th,.page2 td{padding:.8mm 1.2mm}"
-            + "table.fixed{table-layout:fixed}table.fixed th{font-size:8.3pt}td.coord{overflow-wrap:anywhere}"
+            + "table.fixed{table-layout:auto}table.fixed th{font-size:8.3pt}td.coord{overflow-wrap:anywhere}td.ver{overflow-wrap:break-word}"
             + ".est{font-style:italic}.vocab td{font-size:8.5pt;padding:.6mm 1.5mm}"
             + "h1.p2{font-size:13pt}";
 
@@ -289,7 +297,7 @@ public final class ExecutiveSummaryHtml {
     static String render(Scan scan, Map<String,Object> s, ReportLanguage lang, String demonstration) {
         var cov = (Map<String,Object>) s.get("coverage");
         String state = (String) cov.get("state");
-        String cause = tr(lang, "cause." + cov.get("cause"));
+        String cause = cause(lang, cov);
         int inv = (Integer) cov.get("inventory");
         Integer q = (Integer) cov.get("queried");
         var counts = (Map<String,Object>) s.get("counts");
@@ -367,8 +375,9 @@ public final class ExecutiveSummaryHtml {
             if ("NOT_EVALUATED".equals(epss.get("status"))) tile(o, tr(lang, "tile.epss"), "—", tr(lang, "tile.epssNa"), "epss", "unknown");
             else {
                 int u = (Integer) epss.get("withoutScore");
-                tile(o, tr(lang, "tile.epss"), atLeast + epss.get("atOrAboveThreshold"),
-                        tr(lang, "tile.epssSub") + (u > 0 ? tr(lang, "tile.epssUnscored", "u", u) : ""), "epss", "measured");
+                boolean all = "NOT_EVALUATED".equals(epss.get("kevExclusion"));
+                tile(o, tr(lang, all ? "tile.epssAll" : "tile.epss"), atLeast + epss.get("atOrAboveThreshold"),
+                        tr(lang, all ? "tile.epssAllSub" : "tile.epssSub") + (u > 0 ? tr(lang, "tile.epssUnscored", "u", u) : ""), "epss", "measured");
             }
         }
         o.append("</div>");
@@ -410,8 +419,8 @@ public final class ExecutiveSummaryHtml {
             o.append("</tr></thead><tbody>").append(rows).append("</tbody></table>");
         }
 
-        // Proof
-        if (!"UNVERIFIED".equals(state)) {
+        // Proof: its three findings are written on every document, verified or not.
+        {
             var proof = (Map<String,Object>) s.get("proof");
             o.append("<h2>").append(e(tr(lang, "proof"))).append("</h2><table class=\"proof\" data-proof=\"").append(e(proof.get("rescan") + " " + proof.get("build") + " " + proof.get("tests")))
                     .append("\"><tbody><tr><td><b>").append(e(tr(lang, "proof.rescan"))).append("</b>").append(lang == ReportLanguage.FR ? " : " : ": ")
@@ -450,7 +459,8 @@ public final class ExecutiveSummaryHtml {
             for (var p : paths) {
                 String label = Json.string(p.get("path"));
                 String name = label.startsWith("spring-boot:") ? tr(lang, "path.boot", "v", label.substring("spring-boot:".length()))
-                        : label.equals("compatible") ? tr(lang, "path.compatible", "par", parent) : tr(lang, "path.extended");
+                        : label.equals("compatible") ? (parent.isEmpty() ? tr(lang, "path.compatibleOverrides") : tr(lang, "path.compatible", "par", parent))
+                        : tr(lang, "path.extended");
                 String change = tr(lang, "change." + (Json.string(p.get("change")).isEmpty() ? "NONE" : p.get("change")));
                 o.append("<tr data-path=\"").append(e(label)).append("\" data-nature=\"").append("ESTIMATED".equals(p.get("status")) ? "projection" : "withheld")
                         .append("\"><td>").append(e(name)).append("</td><td>").append(e(change)).append("</td>");
@@ -473,8 +483,8 @@ public final class ExecutiveSummaryHtml {
         o.append("<h2>").append(e(tr(lang, "comps"))).append("</h2>");
         if (priority.isEmpty()) o.append("<p class=\"muted\" data-components=\"none\">").append(e(tr(lang, "comps.none"))).append("</p>");
         else {
-        o.append("<table class=\"fixed\"><colgroup><col style=\"width:31%\"><col style=\"width:14%\">"
-                + "<col style=\"width:11%\"><col style=\"width:9%\"><col style=\"width:6%\"><col style=\"width:17%\"><col style=\"width:12%\"></colgroup><thead><tr>");
+        o.append("<table class=\"fixed\"><colgroup><col style=\"width:29%\"><col style=\"width:16%\">"
+                + "<col style=\"width:11%\"><col style=\"width:9%\"><col style=\"width:7%\"><col style=\"width:16%\"><col style=\"width:12%\"></colgroup><thead><tr>");
         String[] head = tr(lang, "comps.head").split("\\|");
         for (int i = 0; i < head.length; i++) o.append("<th scope=\"col\"").append(i == 2 || i == 6 ? " class=\"n\"" : "").append(">").append(e(head[i])).append("</th>");
         o.append("</tr></thead><tbody>");
@@ -483,7 +493,7 @@ public final class ExecutiveSummaryHtml {
             String kevText = kevFlag == null ? tr(lang, "unknown") : (Boolean) kevFlag ? tr(lang, "yes") : tr(lang, "no");
             String target = Json.string(r.get("compatibleTarget"));
             String remaining = target.isEmpty() ? "" : r.get("remainingAtTarget") == null ? tr(lang, "targetUnverified") : String.valueOf(r.get("remainingAtTarget"));
-            o.append("<tr><td class=\"coord\">").append(e(r.get("coordinate"))).append("</td><td>").append(e(r.get("version"))).append("</td><td class=\"n\">")
+            o.append("<tr><td class=\"coord\">").append(e(r.get("coordinate"))).append("</td><td class=\"ver\">").append(e(r.get("version"))).append("</td><td class=\"n\">")
                     .append(r.get("distinct")).append(" (").append(r.get("occurrences")).append(")</td><td>").append(e(tr(lang, "sev." + r.get("maxSeverity"))))
                     .append("</td><td>").append(e(kevText)).append("</td><td>").append(e(target.isEmpty() ? tr(lang, "none") : target))
                     .append("</td><td class=\"n est\">").append(e(remaining)).append("</td></tr>");
@@ -547,9 +557,18 @@ public final class ExecutiveSummaryHtml {
                         : tr(lang, "kev.left", "kl", k.get("identifiedRemaining"), "k", k.get("identified"))
                           + (Boolean.TRUE.equals(k.get("conclusive")) ? "" : tr(lang, "kev.inconclusive"));
                 int entries = Json.arrayOrEmpty(Json.objectOrEmpty(overrides.get("compatible")).get("entries")).size();
+                String parent = Json.string(overrides.get("springBootParent"));
+                Object critical = ((Map<String,Integer>) p.get("bySeverity")).get("CRITICAL");
+                // No parent target: the block is overrides only; the parent stays as it is, never an invented migration.
+                if (parent.isEmpty()) {
+                    String cur = Json.string(scan.springBootVersion());
+                    yield tr(lang, "d.TEST_OVERRIDES_ONLY", "n", entries,
+                            "parent", cur.isEmpty() ? tr(lang, "parent.none") : tr(lang, "parent.keep", "cur", cur),
+                            "b", p.get("remaining"), "new", p.get("newAdvisories"), "c", critical, "kev", kevText);
+                }
                 yield tr(lang, "d.TEST_CANDIDATE_BLOCK_ON_BRANCH", "cur", blank(scan.springBootVersion(), lang),
-                        "par", Json.string(overrides.get("springBootParent")), "n", entries, "b", p.get("remaining"),
-                        "new", p.get("newAdvisories"), "c", ((Map<String,Integer>) p.get("bySeverity")).get("CRITICAL"), "kev", kevText);
+                        "par", parent, "n", entries, "b", p.get("remaining"),
+                        "new", p.get("newAdvisories"), "c", critical, "kev", kevText);
             }
             case "PLAN_MAJOR_MIGRATION" -> {
                 Map<String,Object> p = null;
@@ -569,6 +588,22 @@ public final class ExecutiveSummaryHtml {
         @SuppressWarnings("unchecked") List<String> comps = ((List<String>) kev.get("components")).stream().map(c -> c.substring(c.indexOf(':') + 1)).toList();
         if (cves == 0) return minimum ? "" : p(tr(lang, "b.kevNone", "date", day(kev.get("catalogDate"))), "measured");
         return p(tr(lang, minimum ? "b.kevMin" : "b.kev", "n", cves, "comps", join(lang, comps)), "measured");
+    }
+
+    /** The cause in words; several causes are listed with their counts, so that page 1 stands alone. */
+    @SuppressWarnings("unchecked")
+    static String cause(ReportLanguage lang, Map<String,Object> cov) {
+        if (!"MULTIPLE".equals(cov.get("cause"))) return tr(lang, "cause." + cov.get("cause"));
+        var reasons = (Map<String,Integer>) cov.get("reasons");
+        if (reasons == null || reasons.isEmpty()) return tr(lang, "cause.MULTIPLE");
+        return tr(lang, "cause.MULTIPLE.list", "list", String.join(", ", reasonCounts(lang, reasons)));
+    }
+
+    static List<String> reasonCounts(ReportLanguage lang, Map<String,Integer> reasons) {
+        List<String> out = new ArrayList<>();
+        reasons.entrySet().stream().sorted((x, y) -> y.getValue() != x.getValue().intValue() ? y.getValue() - x.getValue() : x.getKey().compareTo(y.getKey()))
+                .forEach(en -> out.add(en.getValue() + " × " + (T.containsKey("reason." + en.getKey()) ? tr(lang, "reason." + en.getKey()) : en.getKey())));
+        return out;
     }
 
     private static Map<String,Object> path(List<Map<String,Object>> paths, String name) {

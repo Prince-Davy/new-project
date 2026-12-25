@@ -3,7 +3,8 @@
 - `ExecutiveSummaryHtml` : synthèse dirigeant autonome, FR ou EN, imprimable en A4 (1 page sans vérification, 2 sinon), rendue depuis le modèle `ExecutiveSummary`. Styles en ligne, aucun script ni ressource à charger. Rapport technique et 4 CSV inchangés.
 - Route `GET /api/v1/scans/{id}/summary`, opération `REPORT_EXPORT` (Lecteur), contrat `?lang` strict, 400/404/401 comme le rapport ; lien « Synthèse dirigeant (A4) » dans l'interface, qui suit la langue de rapport.
 - Chaque inconnue, projection bornée, incohérence et absence de preuve est écrite : « — non vérifié », « — non évalué », « au moins », « Projection bornée », trajectoire retenue sans chiffre, trois constats de preuve ; « 0 CVE KEV identifiée restante » n'est jamais présenté comme « 0 vulnérabilité future ».
-- Tests : `ExecutiveSummaryHtmlTests` (contenu des 12 cas FR/EN et route, sans navigateur), `tests/executive_summary_print.py` (24 PDF A4 dans Chrome : pages, identifiant, marges, échelle, polices, contraste, titres, aucune requête externe), cas `ExecutiveSummaryCases`. Détails : `docs/SYNTHESE_DIRIGEANT.md`.
+- Tests : `ExecutiveSummaryHtmlTests` (contenu des 16 cas FR/EN et route, sans navigateur), `tests/executive_summary_print.py` (32 PDF A4 dans Chrome : pages, identifiant, quatre bords, cellules sans chevauchement, échelle, polices, contraste, titres, aucune requête externe), cas `ExecutiveSummaryCases`. Détails : `docs/SYNTHESE_DIRIGEANT.md`.
+- Contre-audit : « EPSS ≥ 10 % tous avis » quand le catalogue KEV manque (exclusion non évaluable) ; bloc candidat sans parent Spring Boot présenté comme surcharges seules ; causes multiples écrites en page 1, sans renvoi à une page absente, et preuve sur chaque document ; tableaux en mise en page automatique (plus de cellule qui déborde sur sa voisine).
 
 ## 3.0 · synthèse dirigeant, PR 1 : modèle de calcul (sur branche, non publié)
 

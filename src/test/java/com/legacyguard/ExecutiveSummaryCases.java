@@ -94,6 +94,18 @@ public final class ExecutiveSummaryCases {
         }, "fixture PetClinic, trajectoire du bloc compatible retenue (désaccord simulé avec le plan)",
                 "PetClinic fixture, compatible block path withheld (simulated disagreement with the plan)"));
         out.put("12-aucun-avis", new Case(variant(NO_ADVISORY, d -> {}), null, null, null));
+        out.put("13-kev-seul-indisponible", new Case(variant(PETCLINIC, d -> d.put("kevEvidence", Map.of("available", false))), null,
+                "fixture PetClinic, catalogue KEV retiré, scores EPSS conservés", "PetClinic fixture, KEV catalogue removed, EPSS scores kept"));
+        out.put("14-sans-parent-boot", new Case(variant(PETCLINIC, d -> { d.remove("bootEvidence"); d.put("springBootVersion", null); }), null,
+                "fixture PetClinic, version et BOM Spring Boot retirés", "PetClinic fixture, Spring Boot version and BOM removed"));
+        out.put("15-boot-connu-sans-parent", new Case(variant(PETCLINIC, d -> d.remove("bootEvidence")), null,
+                "fixture PetClinic, BOM Spring Boot retiré (version 2.6.3 conservée)", "PetClinic fixture, Spring Boot BOM removed (version 2.6.3 kept)"));
+        out.put("16-hors-ligne-causes-multiples", new Case(variant(OFFLINE, d -> {
+            d.put("status", "PARTIAL");
+            @SuppressWarnings("unchecked") var gaps = (List<Map<String,Object>>) ((Map<String,Object>) d.get("osvDiagnostics")).get("gaps");
+            for (int i = 0; i < gaps.size(); i++) gaps.get(i).put("reason", i < 2 ? "OSV_REQUEST_FAILED" : "MISSING_VERSION");
+        }), null, "analyse hors ligne réelle, 2 requêtes OSV en échec et 3 versions absentes simulées",
+                "real offline scan, 2 failed OSV requests and 3 missing versions simulated"));
         return out;
     }
 

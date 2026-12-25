@@ -16,16 +16,19 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Executive summary document (3.0, PR 2), without a browser: content rules on the 12 cases in French and English, and
+ * Executive summary document (3.0, PR 2), without a browser: content rules on the 16 cases in French and English, and
  * the route contract (protected export, strict language, UUID, missing scan, consultation, no external request).
  * Print rules (A4, margins, scale, sizes, contrast) are checked in Chrome by tests/executive_summary_print.py.
  */
 public final class ExecutiveSummaryHtmlTests {
     private static int checks = 0;
+    /** -Dcollect=true lists every failed check instead of stopping at the first (red evidence against an older build). */
+    private static final boolean COLLECT = Boolean.getBoolean("collect");
+    private static final List<String> FAILED = new ArrayList<>();
 
     private static void ok(boolean value, String message) {
         checks++;
-        if (!value) throw new AssertionError(message);
+        if (!value) { if (COLLECT) FAILED.add(message); else throw new AssertionError(message); }
     }
 
     private static void eq(Object expected, Object actual, String message) {
@@ -53,6 +56,10 @@ public final class ExecutiveSummaryHtmlTests {
         specificCases(cases);
         escaping();
         api();
+        if (!FAILED.isEmpty()) {
+            FAILED.forEach(f -> System.out.println("FAIL " + f));
+            throw new AssertionError(FAILED.size() + " of " + checks + " checks failed");
+        }
         System.out.println("ExecutiveSummaryHtmlTests: " + checks + " checks passed");
     }
 
@@ -121,10 +128,21 @@ public final class ExecutiveSummaryHtmlTests {
                     ok(!lower.contains(w), tag + ": no reassuring word \u201c" + w.trim() + "\u201d");
             for (String pct : all(text, "(.{0,12}\\d+ ?%)"))
                 ok(pct.contains("EPSS"), tag + ": percentage only for the EPSS threshold: " + pct);
-            // Proof is never asserted.
-            if (!state.equals("UNVERIFIED"))
+            // Proof is never asserted, and its three findings are written even when nothing was verified.
+            ok(html.contains("<table class=\"proof\"") || html.contains("class=\"proof\""), tag + ": proof findings present");
+            if (true)
                 ok(lang == ReportLanguage.FR ? text.contains("Nouvelle analyse comparable : non documentée")
                         : text.replace(" :", ":").contains("Comparable new scan: not documented"), tag + ": proof not documented");
+            // No reference to a page the document does not have; no empty parent or dangling arrow in a sentence.
+            if (!html.contains("class=\"page2\""))
+                ok(!text.contains("page 2"), tag + ": no reference to a missing page 2");
+            for (String bad : List.of("→ et ", "→ and ", "Spring Boot )", "Spring Boot )", "non identifiée →", "not identified →", "Spring Boot  "))
+                ok(!text.contains(bad), tag + ": no empty parent \u201c" + bad + "\u201d");
+            // EPSS outside KEV only when KEV was evaluated.
+            if ("MEASURED".equals(epss.get("status")) && "NOT_EVALUATED".equals(kev.get("status"))) {
+                ok(!text.contains("hors KEV") && !text.contains("outside KEV"), tag + ": no \u201coutside KEV\u201d without KEV");
+                ok(text.contains(lang == ReportLanguage.FR ? "EPSS ≥ 10 % tous avis" : "EPSS ≥ 10% all advisories"), tag + ": EPSS on all advisories, named");
+            }
             // Every decision of the model is written, in the model's order.
             List<String> decisions = all(html, "data-decision=\"([A-Z_]+)\"");
             eq(summary.get("decisions"), decisions, tag + ": decisions");
@@ -132,7 +150,9 @@ public final class ExecutiveSummaryHtmlTests {
                     + String.join(" ", all(html, "<td class=\"n[^\"]*\">([^<]*)</td>")));
         }
         // S8: same figures in French and English.
-        eq(numbers.get(0).replace("au moins ", ""), numbers.get(1).replace("at least ", ""), name + ": same figures FR/EN");
+        // Only the figures are compared: words (« au moins », « non évalué ») are translated.
+        eq(numbers.get(0).replaceAll("[^0-9()|/ ]", "").replaceAll("\\s+", " "), numbers.get(1).replaceAll("[^0-9()|/ ]", "").replaceAll("\\s+", " "),
+                name + ": same figures FR/EN");
     }
 
     static void specificCases(Map<String, ExecutiveSummaryCases.Case> cases) throws Exception {
@@ -169,6 +189,31 @@ public final class ExecutiveSummaryHtmlTests {
         ok(!cases.get("12-aucun-avis").html(ReportLanguage.FR).contains("<tbody></tbody>"), "no empty table body");
         String noneEn = text(cases.get("12-aucun-avis").html(ReportLanguage.EN));
         ok(noneEn.contains("does not guarantee the absence of vulnerabilities") && noneEn.contains("No path to project"), "no advisory EN");
+        String kevOff = text(cases.get("13-kev-seul-indisponible").html(ReportLanguage.FR));
+        ok(kevOff.contains("EPSS ≥ 10 % tous avis 17 avis distincts · exclusion KEV non évaluée"), "KEV alone unavailable: EPSS on all advisories (17), named: " + snippet(kevOff, "EPSS ≥"));
+        String kevOffEn = text(cases.get("13-kev-seul-indisponible").html(ReportLanguage.EN));
+        ok(kevOffEn.contains("EPSS ≥ 10% all advisories 17 distinct advisories · KEV exclusion not assessed"), "KEV alone unavailable EN: " + snippet(kevOffEn, "EPSS ≥"));
+        String ref = text(cases.get("01-petclinic").html(ReportLanguage.FR));
+        ok(ref.contains("EPSS ≥ 10 % hors KEV 14 avis distincts"), "reference EPSS outside KEV: 14");
+        String noParent = text(cases.get("14-sans-parent-boot").html(ReportLanguage.FR));
+        ok(noParent.contains("Évaluer et tester le bloc candidat sur une branche dédiée : 28 surcharges de versions, sans parent Spring Boot identifié ni changement de parent, sans version majeure."),
+                "no Boot parent: block of overrides only: " + snippet(noParent, "Évaluer"));
+        ok(noParent.contains("Bloc candidat compatible (surcharges seules)") && !noParent.contains("Spring Boot  seul"), "no Boot parent: path label");
+        String noParentEn = text(cases.get("14-sans-parent-boot").html(ReportLanguage.EN));
+        ok(noParentEn.contains("28 version overrides, no Spring Boot parent identified and no parent change, no major version.")
+                && noParentEn.contains("Compatible candidate block (overrides only)"), "no Boot parent EN: " + snippet(noParentEn, "Assess"));
+        String keep = text(cases.get("15-boot-connu-sans-parent").html(ReportLanguage.FR));
+        ok(keep.contains("28 surcharges de versions, parent Spring Boot 2.6.3 inchangé, sans version majeure."), "Boot known, no parent candidate: " + snippet(keep, "Évaluer"));
+        String keepEn = text(cases.get("15-boot-connu-sans-parent").html(ReportLanguage.EN));
+        ok(keepEn.contains("28 version overrides, Spring Boot parent 2.6.3 unchanged, no major version."), "Boot known, no parent candidate EN: " + snippet(keepEn, "Assess"));
+        var multi = cases.get("16-hors-ligne-causes-multiples");
+        var mcov = (Map<String,Object>) multi.summary().get("coverage");
+        ok("UNVERIFIED".equals(mcov.get("state")) && "MULTIPLE".equals(mcov.get("cause")), "multiple causes: model unchanged (UNVERIFIED/MULTIPLE)");
+        String m = text(multi.html(ReportLanguage.FR));
+        ok(m.contains("plusieurs causes : 3 × version absente, 2 × requête OSV en échec") && !m.contains("page 2"), "multiple causes on page 1: " + snippet(m, "plusieurs"));
+        ok(m.contains("Nouvelle analyse comparable : non documentée") && m.contains("Compilation : non vérifiée") && m.contains("Tests applicatifs : non vérifiés"), "proof on a one-page document");
+        String mEn = text(multi.html(ReportLanguage.EN)).replace(" :", ":");
+        ok(mEn.contains("several causes: 3 × missing version, 2 × OSV request failed") && !mEn.contains("page 2") && mEn.contains("Comparable new scan: not documented"), "multiple causes EN");
         // Every stored report of the earlier versions renders, in both languages (an API 500 otherwise).
         try (var files = java.nio.file.Files.walk(java.nio.file.Path.of("tests/fixtures/reports-1b"))) {
             for (var f : files.filter(x -> x.toString().contains("/scans/") && x.toString().endsWith(".json")).toList()) {
@@ -180,6 +225,8 @@ public final class ExecutiveSummaryHtmlTests {
             }
         }
     }
+
+    static String snippet(String text, String from) { int i = Math.max(0, text.indexOf(from)); return text.substring(i, Math.min(text.length(), i + 200)); }
 
     static void escaping() throws Exception {
         Scan scan = ExecutiveSummaryTests.variant(ExecutiveSummaryCases.PETCLINIC, d -> d.put("project", "<script>alert(1)</script> & \"x\""));
