@@ -1,3 +1,12 @@
+## 3.0 · synthèse dirigeant, PR 1 : modèle de calcul (sur branche, non publié)
+
+- `ExecutiveSummary`, calcul pur et déterministe depuis le scan enregistré et les plans existants (`SpringBootPlan`, `OverrideSnippets`) : sans réseau, sans fichier, sans texte. Aucune route, aucun bouton, aucun HTML, aucune nouvelle sortie ; rapports et CSV inchangés.
+- Couverture décidée sur l'inventaire réel : aucune recherche OSV, même archivée sans mesure, donne « non vérifié » sans aucune valeur ; compteurs incohérents avec l'inventaire inutilisables (inconnus, valeurs brutes à part, jamais 0 ni négatifs) ; couverture partielle ou non mesurée en « au moins » ; KEV et EPSS indisponibles « non évalués », jamais zéro.
+- Trajectoires en projections bornées, seulement en couverture complète : versions effectives par paire installée (une coordonnée en plusieurs versions n'est jamais descendue), cibles du BOM comprises et dédupliquées ; avis restants identiques au plan, sinon trajectoire retenue sans chiffre ; gravité lue sur la coordonnée et la version retenues, sinon inconnue ; KEV limité aux CVE identifiées, alias connus conservés, CVE non évaluées, avis sans enregistrement et nouveaux avis sans CVE signalés.
+- Lignes composants calculées sur leurs propres occurrences ; KEV inconnu sans catalogue.
+- Preuve de correction en trois constats indépendants, jamais déduits. Une nouvelle analyse de même nom sans filiation établie ou de périmètre différent n'est pas comparable.
+- Tests : `ExecutiveSummaryTests` (186 vérifications) et `ExecutiveSummaryRegressionTests` (10 contre-exemples du contre-audit, 55 vérifications ; 9 échouent sur `4ba1351`), fixture simulée `tests/fixtures/executive-summary/` reproductible, contenu JSON canonique identique après régénération (`tests/test_executive_summary_fixtures.py`). Détails : `docs/SYNTHESE_DIRIGEANT_MODELE.md`.
+
 ## 3.0 · affichage écran des rapports (sur branche, non publié)
 
 - À l'écran, un bloc de code large défile dans sa propre boîte et la page reste à la largeur de l'écran : 360 px sur téléphone au lieu de 1 566 px, 1 280 px au lieu de 1 642 px (`@media screen{pre{overflow-x:auto;max-width:100%}li{overflow-wrap:anywhere}}`) ; les longues coordonnées Maven des listes peuvent se couper si nécessaire. Code non replié et identique ; impression strictement inchangée (styles calculés identiques à 1c3c255).
