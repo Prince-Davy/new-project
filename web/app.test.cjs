@@ -67,6 +67,8 @@ test('all 23 OSV advisories displayed in two collapsible component groups, not s
   assert.equal((html.match(/href="https:\/\/osv.dev\/vulnerability\//g)||[]).length,23);
   assert.match(html,/GHSA-demo-0022/);
   assert.match(html,/Export CSV/);
+  // 3.0 PR 2: the executive summary is offered next to the technical report, with the same report language.
+  assert.match(html,/data-report-base="[^"]*\/summary" href="[^"]*\/summary" download>↧ Synthèse dirigeant \(A4\)<\/a>/);
   assert.match(html,/Rechercher un avis/);
   assert.match(html,/ni un score CVSS/);
 });

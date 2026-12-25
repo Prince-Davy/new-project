@@ -611,9 +611,11 @@ def browser_checks(jar, scans, ids, work):
             page.select_option("#report-lang", "en")
             links = page.eval_on_selector_all(".report-actions a", "as => as.map(a => a.getAttribute('href'))")
         ui_fr = page.text_content("#detail-panel") or ""
-        record("R12", "interface : langue du rapport choisie à côté des téléchargements", "sélecteur ; 5 liens en ?lang=en ; interface restée en français",
-               f"sélecteur {'présent' if has else 'absent'}, liens {sum(1 for l in links if l and l.endswith('?lang=en'))}/5",
-               has and len(links) == 5 and all(l.endswith("?lang=en") for l in links) and "Détail du rapport" in ui_fr)
+        # 3.0 PR 2: six downloads, the executive summary first, all following the chosen report language.
+        record("R12", "interface : langue du rapport choisie à côté des téléchargements", "sélecteur ; 6 liens en ?lang=en, synthèse dirigeant comprise ; interface restée en français",
+               f"sélecteur {'présent' if has else 'absent'}, liens {sum(1 for l in links if l and l.endswith('?lang=en'))}/6",
+               has and len(links) == 6 and all(l.endswith("?lang=en") for l in links) and links[0].endswith("/summary?lang=en")
+               and "Détail du rapport" in ui_fr)
         browser.close()
 
 

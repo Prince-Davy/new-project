@@ -1,3 +1,10 @@
+## 3.0 · synthèse dirigeant, PR 2 : document FR/EN (sur branche, non publié)
+
+- `ExecutiveSummaryHtml` : synthèse dirigeant autonome, FR ou EN, imprimable en A4 (1 page sans vérification, 2 sinon), rendue depuis le modèle `ExecutiveSummary`. Styles en ligne, aucun script ni ressource à charger. Rapport technique et 4 CSV inchangés.
+- Route `GET /api/v1/scans/{id}/summary`, opération `REPORT_EXPORT` (Lecteur), contrat `?lang` strict, 400/404/401 comme le rapport ; lien « Synthèse dirigeant (A4) » dans l'interface, qui suit la langue de rapport.
+- Chaque inconnue, projection bornée, incohérence et absence de preuve est écrite : « — non vérifié », « — non évalué », « au moins », « Projection bornée », trajectoire retenue sans chiffre, trois constats de preuve ; « 0 CVE KEV identifiée restante » n'est jamais présenté comme « 0 vulnérabilité future ».
+- Tests : `ExecutiveSummaryHtmlTests` (contenu des 12 cas FR/EN et route, sans navigateur), `tests/executive_summary_print.py` (24 PDF A4 dans Chrome : pages, identifiant, marges, échelle, polices, contraste, titres, aucune requête externe), cas `ExecutiveSummaryCases`. Détails : `docs/SYNTHESE_DIRIGEANT.md`.
+
 ## 3.0 · synthèse dirigeant, PR 1 : modèle de calcul (sur branche, non publié)
 
 - `ExecutiveSummary`, calcul pur et déterministe depuis le scan enregistré et les plans existants (`SpringBootPlan`, `OverrideSnippets`) : sans réseau, sans fichier, sans texte. Aucune route, aucun bouton, aucun HTML, aucune nouvelle sortie ; rapports et CSV inchangés.
