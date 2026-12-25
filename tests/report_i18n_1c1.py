@@ -402,19 +402,43 @@ def edge_margins(words):
             "haut": round(min(w[2] for w in words) - MARGIN_Y, 2), "bas": round(A4_H - MARGIN_Y - max(w[4] for w in words), 2)}
 
 
-# Negative clipping tests (PR 3): print-only elements in a copy of the real report, partly pushed past an edge of the
-# printable box. Chromium clips what lies in the margins: the word is then half drawn and its text-layer box crosses the
-# edge. Each such case must be caught by the word boxes, so the proportional vertical tolerance cannot hide a real cut.
-# A control case (the same 18 pt heading resting exactly on the top edge) must not be flagged: the tolerance is needed.
+# Negative clipping tests (PR 3): print-only elements in a copy of the real report, pushed past an edge of the printable
+# box. Chromium clips what lies in the margins, so a cut word is half drawn: its ink touches the edge and its text-layer
+# box crosses it. Each cut case must first show, on the rendered page, that its ink really touches the edge (precondition,
+# whatever the font), then be caught by the word boxes. Two controls (a heading resting on the top edge, one resting on the
+# bottom edge) must not be flagged, and their measured gap between box and ink must exceed the tolerance: then no ink can
+# be cut by an amount the tolerance would hide, for the font this browser uses.
 CLIP_CASES = {
-    "haut : titre de 18 pt remonté de 0,5 mm": ("ROGNAGEHAUTA", "position:fixed;top:-0.5mm;left:30mm;font-size:18pt;font-weight:700;line-height:1.55", True),
-    "haut : titre de 18 pt remonté de 1,5 mm": ("ROGNAGEHAUTB", "position:fixed;top:-1.5mm;left:30mm;font-size:18pt;font-weight:700;line-height:1.55", True),
-    "bas : titre de 18 pt descendu de 0,5 mm": ("ROGNAGEBASA", "position:fixed;bottom:-0.5mm;left:30mm;font-size:18pt;font-weight:700;line-height:1.55", True),
-    "bas : texte de 9 pt descendu de 1,5 mm": ("ROGNAGEBASB", "position:fixed;bottom:-1.5mm;left:30mm;font-size:9pt", True),
-    "gauche : texte de 9 pt décalé de 1,5 mm": ("ROGNAGEGAUCHE", "position:fixed;top:120mm;left:-1.5mm;font-size:9pt", True),
-    "droite : texte de 9 pt décalé de 1,5 mm": ("ROGNAGEDROITE", "position:fixed;top:140mm;right:-1.5mm;font-size:9pt", True),
-    "témoin : titre de 18 pt posé sur le bord haut (non signalé)": ("TEMOINHAUT", "position:fixed;top:0;left:30mm;font-size:18pt;font-weight:700;line-height:1.55", False),
+    "haut : titre de 18 pt remonté de 2,5 mm (encre coupée)": ("ROGNAGEHAUT", "top", "position:fixed;top:-2.5mm;left:30mm;font-size:18pt;font-weight:700;line-height:1", True),
+    "bas : titre de 18 pt descendu de 2,5 mm (encre coupée)": ("ROGNAGEBASTITRE", "bottom", "position:fixed;bottom:-2.5mm;left:30mm;font-size:18pt;font-weight:700;line-height:1", True),
+    "bas : texte de 9 pt descendu de 1,5 mm (encre coupée)": ("ROGNAGEBAS", "bottom", "position:fixed;bottom:-1.5mm;left:30mm;font-size:9pt;line-height:1", True),
+    "gauche : texte de 9 pt décalé de 1,5 mm (encre coupée)": ("ROGNAGEGAUCHE", "left", "position:fixed;top:120mm;left:-1.5mm;font-size:9pt", True),
+    "droite : texte de 9 pt décalé de 1,5 mm (encre coupée)": ("ROGNAGEDROITE", "right", "position:fixed;top:140mm;right:-1.5mm;font-size:9pt", True),
+    "témoin haut : titre de 18 pt posé sur le bord (non signalé)": ("TEMOINHAUT", "top", "position:fixed;top:0;left:30mm;font-size:18pt;font-weight:700;line-height:1.55", False),
+    "témoin bas : titre de 18 pt posé sur le bord (non signalé)": ("TEMOINBAS", "bottom", "position:fixed;bottom:0;left:30mm;font-size:18pt;font-weight:700;line-height:1.55", False),
 }
+
+
+def ink_extent(pdf, word, dpi=144):
+    """The ink of one word on page 1, in pt: (left, top, right, bottom), read from the rendered page inside its text box."""
+    base = os.path.join(os.path.dirname(pdf), f"encre-{os.path.basename(pdf)}")
+    subprocess.run(["pdftoppm", "-gray", "-r", str(dpi), "-f", "1", "-l", "1", "-singlefile", pdf, base], check=True)
+    raw = open(base + ".pgm", "rb").read()
+    head = re.match(rb"P5\s+(\d+)\s+(\d+)\s+(\d+)\s", raw)
+    width, height, px = int(head.group(1)), int(head.group(2)), raw[head.end():]
+    k = dpi / 72
+    xa, xb = max(0, int(word[1] * k) - 2), min(width, int(word[3] * k) + 3)
+    ya, yb = max(0, int(word[2] * k) - 2), min(height, int(word[4] * k) + 3)
+    dark = [(x, y) for y in range(ya, yb) for x in range(xa, xb) if px[y * width + x] < 128]
+    if not dark: return None
+    return (min(x for x, _ in dark) / k, min(y for _, y in dark) / k, (max(x for x, _ in dark) + 1) / k, (max(y for _, y in dark) + 1) / k)
+
+
+def ink_cut(ink, edge, near=0.75):
+    """True when the ink reaches the edge of the printable box (within near pt): the glyphs are clipped there."""
+    if not ink: return False
+    return {"top": ink[1] <= MARGIN_Y + near, "bottom": ink[3] >= A4_H - MARGIN_Y - near,
+            "left": ink[0] <= MARGIN_X + near, "right": ink[2] >= A4_W - MARGIN_X - near}[edge]
 
 
 def comparator_selftest():
@@ -637,24 +661,40 @@ def browser_checks(jar, scans, ids, work):
                f"ancien contrôle : {len(old_check)} ligne perdue ; observations : {len(neg_out)} mot hors zone, encre dans les marges {len(neg_ink)}, "
                f"mots non peints {len(neg_unpainted)} (le texte coupé n'est ni dessiné ni présent dans la couche texte)",
                neg_over > 0 and len(neg_lost) > 0 and len(neg_cut) > 0)
-        # PR 3: negative clipping tests, one PDF per case, all detectors as they run on the real report.
-        clip_results = {}
-        for label, (word, style, expected) in CLIP_CASES.items():
-            mutated = report.replace("</body>", f"<div style='{style}'>{word}</div></body>", 1)
+        # PR 3: negative clipping tests, one PDF per case, measured on the rendered page and by the word-box check.
+        clip_results, clip_ok = {}, True
+        for label, (word, edge, style, expected) in CLIP_CASES.items():
+            # A white ground (and a white shadow, which moves nothing) hides the report's own text around the word,
+            # so that the ink measured in the word's box is the word's alone.
+            mutated = report.replace("</body>", f"<div style='{style};background:#fff;box-shadow:0 0 0 12pt #fff'>{word}</div></body>", 1)
             p = a4.new_page(); p.set_content(mutated, wait_until="load"); p.emulate_media(media="print")
             clip_pdf = os.path.join(work, f"rognage-{word.lower()}.pdf")
             p.pdf(path=clip_pdf, format="A4", print_background=True, margin={"top": "15mm", "bottom": "15mm", "left": "12mm", "right": "12mm"})
             p.close()
             cw = pdf_words(subprocess.run(["pdftotext", "-bbox", clip_pdf, "-"], capture_output=True, text=True).stdout)
-            mine = [w for w in cw if w[5] == word and w[0] == 1]
-            caught_box = any(w[5] == word for w in outside_printable(cw))
-            clip_results[label] = {"attendu": "détecté" if expected else "non signalé", "dans la couche texte": bool(mine),
-                                   "boîte hors zone": caught_box, "encre dans les marges": bool(margin_ink(clip_pdf)),
-                                   "bords (pt)": edge_margins(mine), "hauteur (pt)": round(mine[0][4] - mine[0][2], 1) if mine else None}
-        clip_ok = all(r["dans la couche texte"] and r["boîte hors zone"] == (r["attendu"] == "détecté") for r in clip_results.values())
+            mine = next((w for w in cw if w[5] == word and w[0] == 1), None)
+            flagged = any(w[5] == word for w in outside_printable(cw))
+            ink = ink_extent(clip_pdf, mine) if mine else None
+            cut = ink_cut(ink, edge)
+            res = {"attendu": "détecté" if expected else "non signalé", "dans la couche texte": mine is not None,
+                   "encre coupée au bord": cut, "boîte hors zone": flagged, "encre dans les marges": bool(margin_ink(clip_pdf))}
+            if mine:
+                h = mine[4] - mine[2]
+                res["boîte (pt)"] = edge_margins([mine])[{"top": "haut", "bottom": "bas", "left": "gauche", "right": "droite"}[edge]]
+                res["hauteur (pt)"] = round(h, 1)
+                if ink: res["écart boîte-encre (pt)"] = round({"top": ink[1] - mine[2], "bottom": mine[4] - ink[3], "left": ink[0] - mine[1], "right": mine[3] - ink[2]}[edge], 2)
+                res["tolérance (pt)"] = round(max(EDGE_TOLERANCE_PT, 0.1 * h) if edge in ("top", "bottom") else EDGE_TOLERANCE_PT, 2)
+            if expected:
+                good = mine is not None and cut and flagged
+            else:
+                # control: resting on the edge, not cut, not flagged, and a box-to-ink gap above the tolerance
+                good = mine is not None and not flagged and not cut and res.get("écart boîte-encre (pt)", 0) > res.get("tolérance (pt)", 99)
+            res["conforme"] = good
+            clip_ok = clip_ok and good
+            clip_results[label] = res
         record("R11", "test négatif de rognage aux quatre bords (copie du rapport réel)",
-               "6 débordements partiels (haut, bas, gauche, droite ; titres de 18 pt et texte de 9 pt) détectés par les boîtes de mots ; "
-               "le même titre posé sur le bord haut non signalé ; encre des marges rapportée (Chromium découpe au bord de la zone)",
+               "5 cas à encre réellement coupée au bord (mesurée sur le rendu) détectés par les boîtes de mots ; 2 témoins posés au bord haut et bas "
+               "non signalés, avec un écart boîte-encre supérieur à la tolérance (aucune encre coupée ne peut passer sous la tolérance avec cette police)",
                clip_results, clip_ok)
         if len(PRINT_FACTS) == 2:
             fr, en = PRINT_FACTS["fr"], PRINT_FACTS["en"]

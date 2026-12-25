@@ -95,10 +95,15 @@ technique et la synthèse dirigeant qualifient donc les mêmes chiffres de la m�
   (3,07 pt pour ce titre). La tolérance horizontale ne change pas. Le contrôle d'encre dans les marges reste strict
   (1 pt) et ne relève aucune encre. R11 enregistre la mesure des quatre bords pour le PDF FR et le PDF EN.
 
-  Un test négatif de rognage s'y ajoute, sur une copie du vrai rapport. On y injecte cinq éléments imprimés : un
-  titre de 18 pt remonté dans la marge haute, un texte descendu dans la marge basse, un texte à gauche, un texte à
-  droite et un texte dessiné sous un découpage. Chaque cas doit être détecté. Le haut et le bas doivent l'être à la
-  fois par la boîte des mots et par l'encre des marges.
+  Un test négatif de rognage s'y ajoute, sur une copie du vrai rapport. Il ne dépend pas de la police du navigateur :
+
+  - **cinq cas coupés** (haut, bas avec un titre de 18 pt et avec un texte de 9 pt, gauche, droite) : chacun doit
+    d'abord montrer sur le rendu que son encre touche le bord, donc qu'elle est réellement rognée, puis être détecté
+    par les boîtes de mots ;
+  - **deux témoins** (un titre de 18 pt posé exactement sur le bord haut, un autre sur le bord bas) : ils ne doivent
+    pas être signalés, et l'écart mesuré entre leur boîte et leur encre doit dépasser la tolérance. Sur un titre qui
+    touche le bord, la boîte franchit alors la tolérance avant que l'encre n'atteigne la marge : aucun rognage d'encre
+    ne peut passer sous la tolérance avec la police utilisée.
 
 ## Recensement des autres formulations
 
