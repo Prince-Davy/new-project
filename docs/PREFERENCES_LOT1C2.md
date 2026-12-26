@@ -5,7 +5,7 @@ Base : main `1bf3e76`. Cette PR ne contient que le serveur. L'interface (catalog
 ## Fichier `preferences.json`
 
 - **Emplacement :** dans le dossier qui contient le dossier des rapports (`~/.legacyguard/preferences.json` pour le JAR livré). `PreferencesStore` reçoit ce dossier de `ApiServer` et ne lit jamais l'environnement.
-- **Format strict :** `{"schema":1,"interfaceLanguage":"fr"|"en","reportLanguage":"fr"|"en"}`, en UTF-8 sans BOM, 1 Kio au plus, sans autre clé. Sont aussi refusés les clés en double, les séquences d'échappement et tout contenu après l'objet.
+- **Format strict :** `{"schema":1,"interfaceLanguage":"fr"|"en","reportLanguage":"fr"|"en"}`, en UTF-8 sans BOM, 1 Kio au plus, sans autre clé. Le nombre `schema` ne s'écrit qu'avec les chiffres ASCII 0-9, sans zéro en tête. Sont aussi refusés les clés en double, les séquences d'échappement et tout contenu après l'objet.
 - **Fichier absent :** français / français (`DEFAULT_MISSING`), et rien n'est écrit.
 - **Fichier invalide :** français / français (`DEFAULT_INVALID`). Le fichier n'est ni réécrit, ni migré, ni supprimé, et un avertissement sans contenu s'affiche une fois.
 - **Écriture :** fichier temporaire dans le même dossier (droits 600 quand le système le permet), vidé sur disque, puis remplacé par un déplacement atomique (`ATOMIC_MOVE`). Si le système ne sait pas faire ce remplacement atomiquement, l'écriture est refusée et l'ancien fichier reste intact. Il n'y a jamais de repli non atomique.
@@ -18,7 +18,7 @@ Base : main `1bf3e76`. Cette PR ne contient que le serveur. L'interface (catalog
 |---|---|
 | `GET /api/v1/preferences/display` (public) | `{"interfaceLanguage":"fr"\|"en"}` et rien d'autre ; `fr` si le fichier est invalide ; aucune session lue ni créée, aucun cookie ; autres méthodes : 405 |
 | `GET /api/v1/preferences` (session) | `{"schema":1,"interfaceLanguage":…,"reportLanguage":…,"source":"FILE"\|"DEFAULT_MISSING"\|"DEFAULT_INVALID"}`, jamais de chemin |
-| `PUT /api/v1/preferences` | Contrôles dans cet ordre : session (401) ; opération `PREFERENCES_WRITE` (403, `UNAVAILABLE` si la capacité manque) ; même origine et `X-CSRF-Token` (403) ; `Content-Type: application/json` (415) ; 1 Kio au plus (413) ; corps exact avec les deux clés (400). Tous ces refus ont lieu avant toute écriture. En cas d'échec d'écriture : 500, réglages précédents conservés. En cas de succès : 200 avec la valeur relue |
+| `PUT /api/v1/preferences` | Contrôles dans cet ordre : session (401) ; opération `PREFERENCES_WRITE` (403, `UNAVAILABLE` si la capacité manque) ; même origine et `X-CSRF-Token` (403) ; un seul en-tête `Content-Type` égal à `application/json`, avec au plus le paramètre `charset=utf-8` (nu ou entre guillemets ; casse ASCII libre ; espaces ou tabulations seulement autour de `;`), sinon 415 ; 1 Kio au plus (413) ; corps exact avec les deux clés (400). Tous ces refus ont lieu avant toute écriture. En cas d'échec d'écriture : 500, réglages précédents conservés. En cas de succès : 200 avec la valeur relue |
 
 L'opération `PREFERENCES_WRITE` est ouverte au rôle Lecteur, donc à tous les rôles connectés (décision D3). Elle utilise la capacité `PREFERENCES` du module core, présente dans les trois distributions et dans toutes les missions. Les 16 opérations existantes gardent toutes leurs décisions (`tests/fixtures/preferences-1c2/operations-1bf3e76.txt`, contrôlé par `CapabilitiesTests` C2-1).
 

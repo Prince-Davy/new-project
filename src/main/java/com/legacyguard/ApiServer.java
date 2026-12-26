@@ -66,6 +66,17 @@ public final class ApiServer implements AutoCloseable {
     InetSocketAddress address() { return server.getAddress(); }
     /** Tests point the GitHub client at a local fake API. */
     void githubForTests(PullRequestConnector client) { this.github = client; }
+    /**
+     * 3.0, lot 1C-2: the Content-Type of PUT /api/v1/preferences, read as a media type (RFC 9110): exactly one header,
+     * {@code application/json}, optionally one parameter {@code charset=utf-8} (bare or quoted), type and charset
+     * case-insensitive (ASCII), optional spaces or tabs around ";" only. No space inside the type, around "=" or in the
+     * value; any other type, parameter or repetition: refused (415) before the body is read.
+     */
+    static boolean jsonContentType(java.util.List<String> values) {
+        return values != null && values.size() == 1 && JSON_CONTENT_TYPE.matcher(values.get(0)).matches();
+    }
+    private static final java.util.regex.Pattern JSON_CONTENT_TYPE = java.util.regex.Pattern.compile(
+            "[ \\t]*application/json(?:[ \\t]*;[ \\t]*charset=(?:utf-8|\"utf-8\"))?[ \\t]*", java.util.regex.Pattern.CASE_INSENSITIVE);
     /** Tests make the preferences write fail (injected mover) on the same folder. */
     void preferencesForTests(PreferencesStore store) { this.preferences = store; }
     /** Tests count the patch generators' calls through their own module instance. */
@@ -196,8 +207,7 @@ public final class ApiServer implements AutoCloseable {
             if (path.equals("/api/v1/preferences")) {
                 if (method.equals("GET")) { json(exchange, 200, preferences.read().toMap()); return; }
                 if (!method.equals("PUT")) { error(exchange, 405, "Method not allowed"); return; }
-                String type = String.valueOf(exchange.getRequestHeaders().getFirst("Content-Type")).toLowerCase(java.util.Locale.ROOT).replace(" ", "");
-                if (!type.equals("application/json") && !type.equals("application/json;charset=utf-8")) {
+                if (!jsonContentType(exchange.getRequestHeaders().get("Content-Type"))) {
                     error(exchange, 415, "Content-Type must be application/json"); return;
                 }
                 byte[] bytes;

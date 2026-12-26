@@ -77,6 +77,13 @@ public final class PreferencesStoreTests {
                 "{\"schema\":1.0,\"interfaceLanguage\":\"en\",\"reportLanguage\":\"fr\"}",
                 "{\"schema\":01,\"interfaceLanguage\":\"en\",\"reportLanguage\":\"fr\"}",
                 "{\"schema\":-1,\"interfaceLanguage\":\"en\",\"reportLanguage\":\"fr\"}",
+                // R1 (contre-audit #61): only ASCII 0-9 are JSON digits; Arabic-Indic, full-width and other Unicode digits are not.
+                "{\"schema\":\u0661,\"interfaceLanguage\":\"en\",\"reportLanguage\":\"fr\"}",
+                "{\"schema\":\uFF11,\"interfaceLanguage\":\"en\",\"reportLanguage\":\"fr\"}",
+                "{\"schema\":\u0660\u0661,\"interfaceLanguage\":\"en\",\"reportLanguage\":\"fr\"}",
+                "{\"schema\":\u06F1,\"interfaceLanguage\":\"en\",\"reportLanguage\":\"fr\"}",
+                "{\"schema\":\u0967,\"interfaceLanguage\":\"en\",\"reportLanguage\":\"fr\"}",
+                "{\"schema\":1\u0660,\"interfaceLanguage\":\"en\",\"reportLanguage\":\"fr\"}",
                 "{\"interfaceLanguage\":\"en\",\"reportLanguage\":\"fr\"}",
                 "{\"schema\":1,\"interfaceLanguage\":\"en\",\"reportLanguage\":\"fr\",\"theme\":\"dark\"}",
                 "{\"schema\":1,\"interfaceLanguage\":\"en\",\"reportLanguage\":\"fr\",\"session\":\"x\"}",

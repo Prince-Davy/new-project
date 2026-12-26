@@ -230,7 +230,8 @@ final class PreferencesStore {
     }
     private static Long number(String s, int[] i) {
         int start = i[0];
-        while (i[0] < s.length() && Character.isDigit(s.charAt(i[0]))) i[0]++;
+        // ASCII 0-9 only: Character.isDigit would also take Arabic-Indic, full-width and other Unicode digits.
+        while (i[0] < s.length() && s.charAt(i[0]) >= '0' && s.charAt(i[0]) <= '9') i[0]++;
         if (start == i[0] || i[0] - start > 9 || (i[0] - start > 1 && s.charAt(start) == '0')
                 || (i[0] < s.length() && ".eE+-".indexOf(s.charAt(i[0])) >= 0))
             throw new IllegalArgumentException("Préférences : nombre invalide.");

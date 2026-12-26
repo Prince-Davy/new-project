@@ -132,6 +132,33 @@ public final class PreferencesApiTests {
                 check(digest(root).equals(before), "N4 nothing written " + bad);
             }
 
+            // R2 (contre-audit #61): Content-Type parsed as media type + parameters (RFC 9110), never by removing spaces.
+            // Malformed or other types: 415, nothing written.
+            for (String type : List.of("application /json", "application/ json", "app lication/json", "application/js on",
+                    "application/json charset=utf-8", "application/json;charset=latin-1", "application/json; charset = utf-8",
+                    "application/json; charset =utf-8", "application/json; charset= utf-8", "application/jsonx", "application/json5",
+                    "application/json;charset=utf-8;charset=utf-8", "application/json; foo=bar", "application/json;",
+                    "application/json;;charset=utf-8", "text/json", "text/plain", "application/json, text/plain", "*/*",
+                    "application/*", "application/json;charset=\"utf-8", "application/json;charset=utf-8\"", "application/x-json")) {
+                var r = send(signed(base, admin, "/api/v1/preferences").header("Content-Type", type).PUT(body(OK_BODY)));
+                expect(415, r, "R2 type " + type);
+                check(digest(root).equals(before), "R2 nothing written for " + type);
+            }
+            var twoTypes = send(signed(base, admin, "/api/v1/preferences").header("Content-Type", "application/json")
+                    .header("Content-Type", "application/json").PUT(body(OK_BODY)));
+            expect(415, twoTypes, "R2 two Content-Type headers");
+            check(digest(root).equals(before), "R2 nothing written for two headers");
+            // Legitimate JSON types (case-insensitive type and charset, optional whitespace around ";", quoted value) stay accepted.
+            for (String type : List.of("application/json", "Application/JSON", "application/json;charset=utf-8",
+                    "application/json; charset=utf-8", "application/json ;charset=UTF-8", "application/json\t;\tcharset=Utf-8",
+                    "application/json;charset=\"utf-8\"", "APPLICATION/JSON; CHARSET=UTF-8")) {
+                var r = send(signed(base, viewer, "/api/v1/preferences").header("Content-Type", type)
+                        .PUT(body("{\"interfaceLanguage\":\"fr\",\"reportLanguage\":\"fr\"}")));
+                expect(200, r, "R2 legitimate type " + type);
+            }
+            Files.deleteIfExists(prefs);
+            check(digest(root).equals(before), "back to the initial folder");
+
             // D3: every signed-in role may write; the answer is the value read back.
             for (Session s : List.of(viewer, reviewer, admin)) {
                 var r = send(signed(base, s, "/api/v1/preferences").header("Content-Type", "application/json; charset=utf-8")
