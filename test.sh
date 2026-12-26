@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
+# 3.0 lot 1C-2 (P1): the real ~/.legacyguard/preferences.json is recorded now and must be unchanged at the end.
+if command -v python3 >/dev/null 2>&1; then python3 tests/preferences_1c2.py --sentinel start; fi
 mkdir -p build/classes build/test-classes
 find src/main/java -name '*.java' -print0 | xargs -0 javac --release 21 -encoding UTF-8 -d build/classes
 find src/test/java -name '*.java' -print0 | xargs -0 javac --release 21 -encoding UTF-8 -cp build/classes -d build/test-classes
@@ -23,6 +25,9 @@ java -ea -cp build/classes:build/test-classes com.legacyguard.ExecutiveSummaryTe
 java -ea -cp build/classes:build/test-classes com.legacyguard.ExecutiveSummaryRegressionTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.ExecutiveSummaryHtmlTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.TechnicalReportWordingTests
+# 3.0 lot 1C-2, PR A: display preferences (temporary folders only), routes, refusals, ?lang on the JSON reads.
+LEGACYGUARD_TEST_ISOLATION=1 java -ea -cp build/classes:build/test-classes com.legacyguard.PreferencesStoreTests
+LEGACYGUARD_TEST_ISOLATION=1 java -ea -cp build/classes:build/test-classes com.legacyguard.PreferencesApiTests
 LEGACYGUARD_DATA_DIR="$(mktemp -d)/scans" java -ea -cp build/classes:build/test-classes com.legacyguard.ProjectInitTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.GitHubPullRequestTests
 java -ea -cp build/classes:build/test-classes com.legacyguard.IncomingDependenciesTests
@@ -47,3 +52,6 @@ if command -v jdeps >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then 
 if command -v jar >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then python3 tests/report_i18n_1c1.py --no-browser; fi
 # PR 3: the technical report, compared with main 9fcf1c0 under the listed wording changes (CSV, summaries, plans identical).
 if command -v python3 >/dev/null 2>&1; then python3 tests/report_wording_p3.py; fi
+# 3.0 lot 1C-2, PR A: preferences and ?lang on the three packaged JARs, against main 1bf3e76 (J1-J5, S, P1, P2, T4).
+if command -v jar >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then python3 tests/preferences_1c2.py; fi
+if command -v python3 >/dev/null 2>&1; then python3 tests/preferences_1c2.py --sentinel end; fi

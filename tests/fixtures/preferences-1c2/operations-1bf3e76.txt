@@ -1,0 +1,388 @@
+# Décisions de main 1bf3e76 : distribution mission opération rôle motif message (16 opérations × 4 rôles, missions possibles).
+standard standard SERVE - ALLOWED 
+standard standard SERVE VIEWER ALLOWED 
+standard standard SERVE REVIEWER ALLOWED 
+standard standard SERVE ADMIN ALLOWED 
+standard standard REPORT_READ - ALLOWED 
+standard standard REPORT_READ VIEWER ALLOWED 
+standard standard REPORT_READ REVIEWER ALLOWED 
+standard standard REPORT_READ ADMIN ALLOWED 
+standard standard REPORT_EXPORT - ALLOWED 
+standard standard REPORT_EXPORT VIEWER ALLOWED 
+standard standard REPORT_EXPORT REVIEWER ALLOWED 
+standard standard REPORT_EXPORT ADMIN ALLOWED 
+standard standard SBOM_INVENTORY - ALLOWED 
+standard standard SBOM_INVENTORY VIEWER ALLOWED 
+standard standard SBOM_INVENTORY REVIEWER ALLOWED 
+standard standard SBOM_INVENTORY ADMIN ALLOWED 
+standard standard SBOM_ANALYSE_ONLINE - ALLOWED 
+standard standard SBOM_ANALYSE_ONLINE VIEWER ALLOWED 
+standard standard SBOM_ANALYSE_ONLINE REVIEWER ALLOWED 
+standard standard SBOM_ANALYSE_ONLINE ADMIN ALLOWED 
+standard standard SBOM_IMPORT - ALLOWED 
+standard standard SBOM_IMPORT VIEWER ROLE Insufficient local role
+standard standard SBOM_IMPORT REVIEWER ROLE Insufficient local role
+standard standard SBOM_IMPORT ADMIN ALLOWED 
+standard standard SBOM_IMPORT_ONLINE - ALLOWED 
+standard standard SBOM_IMPORT_ONLINE VIEWER ROLE Insufficient local role
+standard standard SBOM_IMPORT_ONLINE REVIEWER ROLE Insufficient local role
+standard standard SBOM_IMPORT_ONLINE ADMIN ALLOWED 
+standard standard MAVEN_EVIDENCE_IMPORT - ALLOWED 
+standard standard MAVEN_EVIDENCE_IMPORT VIEWER ROLE Insufficient local role
+standard standard MAVEN_EVIDENCE_IMPORT REVIEWER ROLE Insufficient local role
+standard standard MAVEN_EVIDENCE_IMPORT ADMIN ALLOWED 
+standard standard EVIDENCE_REVIEW - ALLOWED 
+standard standard EVIDENCE_REVIEW VIEWER ROLE Insufficient local role
+standard standard EVIDENCE_REVIEW REVIEWER ALLOWED 
+standard standard EVIDENCE_REVIEW ADMIN ALLOWED 
+standard standard TARGET_VERIFY - ALLOWED 
+standard standard TARGET_VERIFY VIEWER ROLE Insufficient local role
+standard standard TARGET_VERIFY REVIEWER ALLOWED 
+standard standard TARGET_VERIFY ADMIN ALLOWED 
+standard standard PATCH_POM - ALLOWED 
+standard standard PATCH_POM VIEWER ROLE Insufficient local role
+standard standard PATCH_POM REVIEWER ALLOWED 
+standard standard PATCH_POM ADMIN ALLOWED 
+standard standard PATCH_PROJECT - ALLOWED 
+standard standard PATCH_PROJECT VIEWER ROLE Insufficient local role
+standard standard PATCH_PROJECT REVIEWER ALLOWED 
+standard standard PATCH_PROJECT ADMIN ALLOWED 
+standard standard GITHUB_PR - ALLOWED 
+standard standard GITHUB_PR VIEWER ROLE Insufficient local role
+standard standard GITHUB_PR REVIEWER ALLOWED 
+standard standard GITHUB_PR ADMIN ALLOWED 
+standard standard REPORT_DELETE - ALLOWED 
+standard standard REPORT_DELETE VIEWER ROLE Insufficient local role
+standard standard REPORT_DELETE REVIEWER ROLE Insufficient local role
+standard standard REPORT_DELETE ADMIN ALLOWED 
+standard standard INIT - ALLOWED 
+standard standard INIT VIEWER ALLOWED 
+standard standard INIT REVIEWER ALLOWED 
+standard standard INIT ADMIN ALLOWED 
+standard standard INIT_ONLINE - ALLOWED 
+standard standard INIT_ONLINE VIEWER ALLOWED 
+standard standard INIT_ONLINE REVIEWER ALLOWED 
+standard standard INIT_ONLINE ADMIN ALLOWED 
+standard consultation SERVE - ALLOWED 
+standard consultation SERVE VIEWER ALLOWED 
+standard consultation SERVE REVIEWER ALLOWED 
+standard consultation SERVE ADMIN ALLOWED 
+standard consultation REPORT_READ - ALLOWED 
+standard consultation REPORT_READ VIEWER ALLOWED 
+standard consultation REPORT_READ REVIEWER ALLOWED 
+standard consultation REPORT_READ ADMIN ALLOWED 
+standard consultation REPORT_EXPORT - ALLOWED 
+standard consultation REPORT_EXPORT VIEWER ALLOWED 
+standard consultation REPORT_EXPORT REVIEWER ALLOWED 
+standard consultation REPORT_EXPORT ADMIN ALLOWED 
+standard consultation SBOM_INVENTORY - ALLOWED 
+standard consultation SBOM_INVENTORY VIEWER ALLOWED 
+standard consultation SBOM_INVENTORY REVIEWER ALLOWED 
+standard consultation SBOM_INVENTORY ADMIN ALLOWED 
+standard consultation SBOM_ANALYSE_ONLINE - UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : analyse en ligne (OSV, CISA KEV, EPSS, Maven Central).
+standard consultation SBOM_ANALYSE_ONLINE VIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : analyse en ligne (OSV, CISA KEV, EPSS, Maven Central).
+standard consultation SBOM_ANALYSE_ONLINE REVIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : analyse en ligne (OSV, CISA KEV, EPSS, Maven Central).
+standard consultation SBOM_ANALYSE_ONLINE ADMIN UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : analyse en ligne (OSV, CISA KEV, EPSS, Maven Central).
+standard consultation SBOM_IMPORT - UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : enregistrement de rapports et de preuves.
+standard consultation SBOM_IMPORT VIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : enregistrement de rapports et de preuves.
+standard consultation SBOM_IMPORT REVIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : enregistrement de rapports et de preuves.
+standard consultation SBOM_IMPORT ADMIN UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : enregistrement de rapports et de preuves.
+standard consultation SBOM_IMPORT_ONLINE - UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : enregistrement de rapports et de preuves, analyse en ligne (OSV, CISA KEV, EPSS, Maven Central).
+standard consultation SBOM_IMPORT_ONLINE VIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : enregistrement de rapports et de preuves, analyse en ligne (OSV, CISA KEV, EPSS, Maven Central).
+standard consultation SBOM_IMPORT_ONLINE REVIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : enregistrement de rapports et de preuves, analyse en ligne (OSV, CISA KEV, EPSS, Maven Central).
+standard consultation SBOM_IMPORT_ONLINE ADMIN UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : enregistrement de rapports et de preuves, analyse en ligne (OSV, CISA KEV, EPSS, Maven Central).
+standard consultation MAVEN_EVIDENCE_IMPORT - UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : enregistrement de rapports et de preuves.
+standard consultation MAVEN_EVIDENCE_IMPORT VIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : enregistrement de rapports et de preuves.
+standard consultation MAVEN_EVIDENCE_IMPORT REVIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : enregistrement de rapports et de preuves.
+standard consultation MAVEN_EVIDENCE_IMPORT ADMIN UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : enregistrement de rapports et de preuves.
+standard consultation EVIDENCE_REVIEW - ALLOWED 
+standard consultation EVIDENCE_REVIEW VIEWER ROLE Insufficient local role
+standard consultation EVIDENCE_REVIEW REVIEWER ALLOWED 
+standard consultation EVIDENCE_REVIEW ADMIN ALLOWED 
+standard consultation TARGET_VERIFY - UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : analyse en ligne (OSV, CISA KEV, EPSS, Maven Central).
+standard consultation TARGET_VERIFY VIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : analyse en ligne (OSV, CISA KEV, EPSS, Maven Central).
+standard consultation TARGET_VERIFY REVIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : analyse en ligne (OSV, CISA KEV, EPSS, Maven Central).
+standard consultation TARGET_VERIFY ADMIN UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : analyse en ligne (OSV, CISA KEV, EPSS, Maven Central).
+standard consultation PATCH_POM - UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : génération de patch Maven ou Gradle.
+standard consultation PATCH_POM VIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : génération de patch Maven ou Gradle.
+standard consultation PATCH_POM REVIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : génération de patch Maven ou Gradle.
+standard consultation PATCH_POM ADMIN UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : génération de patch Maven ou Gradle.
+standard consultation PATCH_PROJECT - UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : génération de patch Maven ou Gradle.
+standard consultation PATCH_PROJECT VIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : génération de patch Maven ou Gradle.
+standard consultation PATCH_PROJECT REVIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : génération de patch Maven ou Gradle.
+standard consultation PATCH_PROJECT ADMIN UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : génération de patch Maven ou Gradle.
+standard consultation GITHUB_PR - UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : génération de patch Maven ou Gradle, ouverture de pull request GitHub.
+standard consultation GITHUB_PR VIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : génération de patch Maven ou Gradle, ouverture de pull request GitHub.
+standard consultation GITHUB_PR REVIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : génération de patch Maven ou Gradle, ouverture de pull request GitHub.
+standard consultation GITHUB_PR ADMIN UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : génération de patch Maven ou Gradle, ouverture de pull request GitHub.
+standard consultation REPORT_DELETE - UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : suppression de rapports.
+standard consultation REPORT_DELETE VIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : suppression de rapports.
+standard consultation REPORT_DELETE REVIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : suppression de rapports.
+standard consultation REPORT_DELETE ADMIN UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : suppression de rapports.
+standard consultation INIT - UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : enregistrement de rapports et de preuves, lancement du build Maven ou Gradle du projet, génération de patch Maven ou Gradle.
+standard consultation INIT VIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : enregistrement de rapports et de preuves, lancement du build Maven ou Gradle du projet, génération de patch Maven ou Gradle.
+standard consultation INIT REVIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : enregistrement de rapports et de preuves, lancement du build Maven ou Gradle du projet, génération de patch Maven ou Gradle.
+standard consultation INIT ADMIN UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : enregistrement de rapports et de preuves, lancement du build Maven ou Gradle du projet, génération de patch Maven ou Gradle.
+standard consultation INIT_ONLINE - UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : enregistrement de rapports et de preuves, lancement du build Maven ou Gradle du projet, analyse en ligne (OSV, CISA KEV, EPSS, Maven Central), génération de patch Maven ou Gradle.
+standard consultation INIT_ONLINE VIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : enregistrement de rapports et de preuves, lancement du build Maven ou Gradle du projet, analyse en ligne (OSV, CISA KEV, EPSS, Maven Central), génération de patch Maven ou Gradle.
+standard consultation INIT_ONLINE REVIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : enregistrement de rapports et de preuves, lancement du build Maven ou Gradle du projet, analyse en ligne (OSV, CISA KEV, EPSS, Maven Central), génération de patch Maven ou Gradle.
+standard consultation INIT_ONLINE ADMIN UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « standard ») : enregistrement de rapports et de preuves, lancement du build Maven ou Gradle du projet, analyse en ligne (OSV, CISA KEV, EPSS, Maven Central), génération de patch Maven ou Gradle.
+standard java-patch SERVE - ALLOWED 
+standard java-patch SERVE VIEWER ALLOWED 
+standard java-patch SERVE REVIEWER ALLOWED 
+standard java-patch SERVE ADMIN ALLOWED 
+standard java-patch REPORT_READ - ALLOWED 
+standard java-patch REPORT_READ VIEWER ALLOWED 
+standard java-patch REPORT_READ REVIEWER ALLOWED 
+standard java-patch REPORT_READ ADMIN ALLOWED 
+standard java-patch REPORT_EXPORT - ALLOWED 
+standard java-patch REPORT_EXPORT VIEWER ALLOWED 
+standard java-patch REPORT_EXPORT REVIEWER ALLOWED 
+standard java-patch REPORT_EXPORT ADMIN ALLOWED 
+standard java-patch SBOM_INVENTORY - ALLOWED 
+standard java-patch SBOM_INVENTORY VIEWER ALLOWED 
+standard java-patch SBOM_INVENTORY REVIEWER ALLOWED 
+standard java-patch SBOM_INVENTORY ADMIN ALLOWED 
+standard java-patch SBOM_ANALYSE_ONLINE - ALLOWED 
+standard java-patch SBOM_ANALYSE_ONLINE VIEWER ALLOWED 
+standard java-patch SBOM_ANALYSE_ONLINE REVIEWER ALLOWED 
+standard java-patch SBOM_ANALYSE_ONLINE ADMIN ALLOWED 
+standard java-patch SBOM_IMPORT - ALLOWED 
+standard java-patch SBOM_IMPORT VIEWER ROLE Insufficient local role
+standard java-patch SBOM_IMPORT REVIEWER ROLE Insufficient local role
+standard java-patch SBOM_IMPORT ADMIN ALLOWED 
+standard java-patch SBOM_IMPORT_ONLINE - ALLOWED 
+standard java-patch SBOM_IMPORT_ONLINE VIEWER ROLE Insufficient local role
+standard java-patch SBOM_IMPORT_ONLINE REVIEWER ROLE Insufficient local role
+standard java-patch SBOM_IMPORT_ONLINE ADMIN ALLOWED 
+standard java-patch MAVEN_EVIDENCE_IMPORT - ALLOWED 
+standard java-patch MAVEN_EVIDENCE_IMPORT VIEWER ROLE Insufficient local role
+standard java-patch MAVEN_EVIDENCE_IMPORT REVIEWER ROLE Insufficient local role
+standard java-patch MAVEN_EVIDENCE_IMPORT ADMIN ALLOWED 
+standard java-patch EVIDENCE_REVIEW - ALLOWED 
+standard java-patch EVIDENCE_REVIEW VIEWER ROLE Insufficient local role
+standard java-patch EVIDENCE_REVIEW REVIEWER ALLOWED 
+standard java-patch EVIDENCE_REVIEW ADMIN ALLOWED 
+standard java-patch TARGET_VERIFY - ALLOWED 
+standard java-patch TARGET_VERIFY VIEWER ROLE Insufficient local role
+standard java-patch TARGET_VERIFY REVIEWER ALLOWED 
+standard java-patch TARGET_VERIFY ADMIN ALLOWED 
+standard java-patch PATCH_POM - ALLOWED 
+standard java-patch PATCH_POM VIEWER ROLE Insufficient local role
+standard java-patch PATCH_POM REVIEWER ALLOWED 
+standard java-patch PATCH_POM ADMIN ALLOWED 
+standard java-patch PATCH_PROJECT - ALLOWED 
+standard java-patch PATCH_PROJECT VIEWER ROLE Insufficient local role
+standard java-patch PATCH_PROJECT REVIEWER ALLOWED 
+standard java-patch PATCH_PROJECT ADMIN ALLOWED 
+standard java-patch GITHUB_PR - UNAVAILABLE Fonction non activée pour la mission « java-patch » (distribution « standard ») : ouverture de pull request GitHub.
+standard java-patch GITHUB_PR VIEWER UNAVAILABLE Fonction non activée pour la mission « java-patch » (distribution « standard ») : ouverture de pull request GitHub.
+standard java-patch GITHUB_PR REVIEWER UNAVAILABLE Fonction non activée pour la mission « java-patch » (distribution « standard ») : ouverture de pull request GitHub.
+standard java-patch GITHUB_PR ADMIN UNAVAILABLE Fonction non activée pour la mission « java-patch » (distribution « standard ») : ouverture de pull request GitHub.
+standard java-patch REPORT_DELETE - ALLOWED 
+standard java-patch REPORT_DELETE VIEWER ROLE Insufficient local role
+standard java-patch REPORT_DELETE REVIEWER ROLE Insufficient local role
+standard java-patch REPORT_DELETE ADMIN ALLOWED 
+standard java-patch INIT - ALLOWED 
+standard java-patch INIT VIEWER ALLOWED 
+standard java-patch INIT REVIEWER ALLOWED 
+standard java-patch INIT ADMIN ALLOWED 
+standard java-patch INIT_ONLINE - ALLOWED 
+standard java-patch INIT_ONLINE VIEWER ALLOWED 
+standard java-patch INIT_ONLINE REVIEWER ALLOWED 
+standard java-patch INIT_ONLINE ADMIN ALLOWED 
+consultation standard REFUSED
+consultation consultation SERVE - ALLOWED 
+consultation consultation SERVE VIEWER ALLOWED 
+consultation consultation SERVE REVIEWER ALLOWED 
+consultation consultation SERVE ADMIN ALLOWED 
+consultation consultation REPORT_READ - ALLOWED 
+consultation consultation REPORT_READ VIEWER ALLOWED 
+consultation consultation REPORT_READ REVIEWER ALLOWED 
+consultation consultation REPORT_READ ADMIN ALLOWED 
+consultation consultation REPORT_EXPORT - ALLOWED 
+consultation consultation REPORT_EXPORT VIEWER ALLOWED 
+consultation consultation REPORT_EXPORT REVIEWER ALLOWED 
+consultation consultation REPORT_EXPORT ADMIN ALLOWED 
+consultation consultation SBOM_INVENTORY - ALLOWED 
+consultation consultation SBOM_INVENTORY VIEWER ALLOWED 
+consultation consultation SBOM_INVENTORY REVIEWER ALLOWED 
+consultation consultation SBOM_INVENTORY ADMIN ALLOWED 
+consultation consultation SBOM_ANALYSE_ONLINE - UNAVAILABLE Fonction non disponible dans la distribution « consultation » : analyse en ligne (OSV, CISA KEV, EPSS, Maven Central).
+consultation consultation SBOM_ANALYSE_ONLINE VIEWER UNAVAILABLE Fonction non disponible dans la distribution « consultation » : analyse en ligne (OSV, CISA KEV, EPSS, Maven Central).
+consultation consultation SBOM_ANALYSE_ONLINE REVIEWER UNAVAILABLE Fonction non disponible dans la distribution « consultation » : analyse en ligne (OSV, CISA KEV, EPSS, Maven Central).
+consultation consultation SBOM_ANALYSE_ONLINE ADMIN UNAVAILABLE Fonction non disponible dans la distribution « consultation » : analyse en ligne (OSV, CISA KEV, EPSS, Maven Central).
+consultation consultation SBOM_IMPORT - UNAVAILABLE Fonction non disponible dans la distribution « consultation » : enregistrement de rapports et de preuves.
+consultation consultation SBOM_IMPORT VIEWER UNAVAILABLE Fonction non disponible dans la distribution « consultation » : enregistrement de rapports et de preuves.
+consultation consultation SBOM_IMPORT REVIEWER UNAVAILABLE Fonction non disponible dans la distribution « consultation » : enregistrement de rapports et de preuves.
+consultation consultation SBOM_IMPORT ADMIN UNAVAILABLE Fonction non disponible dans la distribution « consultation » : enregistrement de rapports et de preuves.
+consultation consultation SBOM_IMPORT_ONLINE - UNAVAILABLE Fonction non disponible dans la distribution « consultation » : enregistrement de rapports et de preuves, analyse en ligne (OSV, CISA KEV, EPSS, Maven Central).
+consultation consultation SBOM_IMPORT_ONLINE VIEWER UNAVAILABLE Fonction non disponible dans la distribution « consultation » : enregistrement de rapports et de preuves, analyse en ligne (OSV, CISA KEV, EPSS, Maven Central).
+consultation consultation SBOM_IMPORT_ONLINE REVIEWER UNAVAILABLE Fonction non disponible dans la distribution « consultation » : enregistrement de rapports et de preuves, analyse en ligne (OSV, CISA KEV, EPSS, Maven Central).
+consultation consultation SBOM_IMPORT_ONLINE ADMIN UNAVAILABLE Fonction non disponible dans la distribution « consultation » : enregistrement de rapports et de preuves, analyse en ligne (OSV, CISA KEV, EPSS, Maven Central).
+consultation consultation MAVEN_EVIDENCE_IMPORT - UNAVAILABLE Fonction non disponible dans la distribution « consultation » : enregistrement de rapports et de preuves.
+consultation consultation MAVEN_EVIDENCE_IMPORT VIEWER UNAVAILABLE Fonction non disponible dans la distribution « consultation » : enregistrement de rapports et de preuves.
+consultation consultation MAVEN_EVIDENCE_IMPORT REVIEWER UNAVAILABLE Fonction non disponible dans la distribution « consultation » : enregistrement de rapports et de preuves.
+consultation consultation MAVEN_EVIDENCE_IMPORT ADMIN UNAVAILABLE Fonction non disponible dans la distribution « consultation » : enregistrement de rapports et de preuves.
+consultation consultation EVIDENCE_REVIEW - ALLOWED 
+consultation consultation EVIDENCE_REVIEW VIEWER ROLE Insufficient local role
+consultation consultation EVIDENCE_REVIEW REVIEWER ALLOWED 
+consultation consultation EVIDENCE_REVIEW ADMIN ALLOWED 
+consultation consultation TARGET_VERIFY - UNAVAILABLE Fonction non disponible dans la distribution « consultation » : analyse en ligne (OSV, CISA KEV, EPSS, Maven Central).
+consultation consultation TARGET_VERIFY VIEWER UNAVAILABLE Fonction non disponible dans la distribution « consultation » : analyse en ligne (OSV, CISA KEV, EPSS, Maven Central).
+consultation consultation TARGET_VERIFY REVIEWER UNAVAILABLE Fonction non disponible dans la distribution « consultation » : analyse en ligne (OSV, CISA KEV, EPSS, Maven Central).
+consultation consultation TARGET_VERIFY ADMIN UNAVAILABLE Fonction non disponible dans la distribution « consultation » : analyse en ligne (OSV, CISA KEV, EPSS, Maven Central).
+consultation consultation PATCH_POM - UNAVAILABLE Fonction non disponible dans la distribution « consultation » : génération de patch Maven ou Gradle.
+consultation consultation PATCH_POM VIEWER UNAVAILABLE Fonction non disponible dans la distribution « consultation » : génération de patch Maven ou Gradle.
+consultation consultation PATCH_POM REVIEWER UNAVAILABLE Fonction non disponible dans la distribution « consultation » : génération de patch Maven ou Gradle.
+consultation consultation PATCH_POM ADMIN UNAVAILABLE Fonction non disponible dans la distribution « consultation » : génération de patch Maven ou Gradle.
+consultation consultation PATCH_PROJECT - UNAVAILABLE Fonction non disponible dans la distribution « consultation » : génération de patch Maven ou Gradle.
+consultation consultation PATCH_PROJECT VIEWER UNAVAILABLE Fonction non disponible dans la distribution « consultation » : génération de patch Maven ou Gradle.
+consultation consultation PATCH_PROJECT REVIEWER UNAVAILABLE Fonction non disponible dans la distribution « consultation » : génération de patch Maven ou Gradle.
+consultation consultation PATCH_PROJECT ADMIN UNAVAILABLE Fonction non disponible dans la distribution « consultation » : génération de patch Maven ou Gradle.
+consultation consultation GITHUB_PR - UNAVAILABLE Fonction non disponible dans la distribution « consultation » : génération de patch Maven ou Gradle, ouverture de pull request GitHub.
+consultation consultation GITHUB_PR VIEWER UNAVAILABLE Fonction non disponible dans la distribution « consultation » : génération de patch Maven ou Gradle, ouverture de pull request GitHub.
+consultation consultation GITHUB_PR REVIEWER UNAVAILABLE Fonction non disponible dans la distribution « consultation » : génération de patch Maven ou Gradle, ouverture de pull request GitHub.
+consultation consultation GITHUB_PR ADMIN UNAVAILABLE Fonction non disponible dans la distribution « consultation » : génération de patch Maven ou Gradle, ouverture de pull request GitHub.
+consultation consultation REPORT_DELETE - UNAVAILABLE Fonction non disponible dans la distribution « consultation » : suppression de rapports.
+consultation consultation REPORT_DELETE VIEWER UNAVAILABLE Fonction non disponible dans la distribution « consultation » : suppression de rapports.
+consultation consultation REPORT_DELETE REVIEWER UNAVAILABLE Fonction non disponible dans la distribution « consultation » : suppression de rapports.
+consultation consultation REPORT_DELETE ADMIN UNAVAILABLE Fonction non disponible dans la distribution « consultation » : suppression de rapports.
+consultation consultation INIT - UNAVAILABLE Fonction non disponible dans la distribution « consultation » : enregistrement de rapports et de preuves, lancement du build Maven ou Gradle du projet, génération de patch Maven ou Gradle.
+consultation consultation INIT VIEWER UNAVAILABLE Fonction non disponible dans la distribution « consultation » : enregistrement de rapports et de preuves, lancement du build Maven ou Gradle du projet, génération de patch Maven ou Gradle.
+consultation consultation INIT REVIEWER UNAVAILABLE Fonction non disponible dans la distribution « consultation » : enregistrement de rapports et de preuves, lancement du build Maven ou Gradle du projet, génération de patch Maven ou Gradle.
+consultation consultation INIT ADMIN UNAVAILABLE Fonction non disponible dans la distribution « consultation » : enregistrement de rapports et de preuves, lancement du build Maven ou Gradle du projet, génération de patch Maven ou Gradle.
+consultation consultation INIT_ONLINE - UNAVAILABLE Fonction non disponible dans la distribution « consultation » : enregistrement de rapports et de preuves, lancement du build Maven ou Gradle du projet, analyse en ligne (OSV, CISA KEV, EPSS, Maven Central), génération de patch Maven ou Gradle.
+consultation consultation INIT_ONLINE VIEWER UNAVAILABLE Fonction non disponible dans la distribution « consultation » : enregistrement de rapports et de preuves, lancement du build Maven ou Gradle du projet, analyse en ligne (OSV, CISA KEV, EPSS, Maven Central), génération de patch Maven ou Gradle.
+consultation consultation INIT_ONLINE REVIEWER UNAVAILABLE Fonction non disponible dans la distribution « consultation » : enregistrement de rapports et de preuves, lancement du build Maven ou Gradle du projet, analyse en ligne (OSV, CISA KEV, EPSS, Maven Central), génération de patch Maven ou Gradle.
+consultation consultation INIT_ONLINE ADMIN UNAVAILABLE Fonction non disponible dans la distribution « consultation » : enregistrement de rapports et de preuves, lancement du build Maven ou Gradle du projet, analyse en ligne (OSV, CISA KEV, EPSS, Maven Central), génération de patch Maven ou Gradle.
+consultation java-patch REFUSED
+java-patch standard REFUSED
+java-patch consultation SERVE - ALLOWED 
+java-patch consultation SERVE VIEWER ALLOWED 
+java-patch consultation SERVE REVIEWER ALLOWED 
+java-patch consultation SERVE ADMIN ALLOWED 
+java-patch consultation REPORT_READ - ALLOWED 
+java-patch consultation REPORT_READ VIEWER ALLOWED 
+java-patch consultation REPORT_READ REVIEWER ALLOWED 
+java-patch consultation REPORT_READ ADMIN ALLOWED 
+java-patch consultation REPORT_EXPORT - ALLOWED 
+java-patch consultation REPORT_EXPORT VIEWER ALLOWED 
+java-patch consultation REPORT_EXPORT REVIEWER ALLOWED 
+java-patch consultation REPORT_EXPORT ADMIN ALLOWED 
+java-patch consultation SBOM_INVENTORY - ALLOWED 
+java-patch consultation SBOM_INVENTORY VIEWER ALLOWED 
+java-patch consultation SBOM_INVENTORY REVIEWER ALLOWED 
+java-patch consultation SBOM_INVENTORY ADMIN ALLOWED 
+java-patch consultation SBOM_ANALYSE_ONLINE - UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : analyse en ligne (OSV, CISA KEV, EPSS, Maven Central).
+java-patch consultation SBOM_ANALYSE_ONLINE VIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : analyse en ligne (OSV, CISA KEV, EPSS, Maven Central).
+java-patch consultation SBOM_ANALYSE_ONLINE REVIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : analyse en ligne (OSV, CISA KEV, EPSS, Maven Central).
+java-patch consultation SBOM_ANALYSE_ONLINE ADMIN UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : analyse en ligne (OSV, CISA KEV, EPSS, Maven Central).
+java-patch consultation SBOM_IMPORT - UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : enregistrement de rapports et de preuves.
+java-patch consultation SBOM_IMPORT VIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : enregistrement de rapports et de preuves.
+java-patch consultation SBOM_IMPORT REVIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : enregistrement de rapports et de preuves.
+java-patch consultation SBOM_IMPORT ADMIN UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : enregistrement de rapports et de preuves.
+java-patch consultation SBOM_IMPORT_ONLINE - UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : enregistrement de rapports et de preuves, analyse en ligne (OSV, CISA KEV, EPSS, Maven Central).
+java-patch consultation SBOM_IMPORT_ONLINE VIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : enregistrement de rapports et de preuves, analyse en ligne (OSV, CISA KEV, EPSS, Maven Central).
+java-patch consultation SBOM_IMPORT_ONLINE REVIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : enregistrement de rapports et de preuves, analyse en ligne (OSV, CISA KEV, EPSS, Maven Central).
+java-patch consultation SBOM_IMPORT_ONLINE ADMIN UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : enregistrement de rapports et de preuves, analyse en ligne (OSV, CISA KEV, EPSS, Maven Central).
+java-patch consultation MAVEN_EVIDENCE_IMPORT - UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : enregistrement de rapports et de preuves.
+java-patch consultation MAVEN_EVIDENCE_IMPORT VIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : enregistrement de rapports et de preuves.
+java-patch consultation MAVEN_EVIDENCE_IMPORT REVIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : enregistrement de rapports et de preuves.
+java-patch consultation MAVEN_EVIDENCE_IMPORT ADMIN UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : enregistrement de rapports et de preuves.
+java-patch consultation EVIDENCE_REVIEW - ALLOWED 
+java-patch consultation EVIDENCE_REVIEW VIEWER ROLE Insufficient local role
+java-patch consultation EVIDENCE_REVIEW REVIEWER ALLOWED 
+java-patch consultation EVIDENCE_REVIEW ADMIN ALLOWED 
+java-patch consultation TARGET_VERIFY - UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : analyse en ligne (OSV, CISA KEV, EPSS, Maven Central).
+java-patch consultation TARGET_VERIFY VIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : analyse en ligne (OSV, CISA KEV, EPSS, Maven Central).
+java-patch consultation TARGET_VERIFY REVIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : analyse en ligne (OSV, CISA KEV, EPSS, Maven Central).
+java-patch consultation TARGET_VERIFY ADMIN UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : analyse en ligne (OSV, CISA KEV, EPSS, Maven Central).
+java-patch consultation PATCH_POM - UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : génération de patch Maven ou Gradle.
+java-patch consultation PATCH_POM VIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : génération de patch Maven ou Gradle.
+java-patch consultation PATCH_POM REVIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : génération de patch Maven ou Gradle.
+java-patch consultation PATCH_POM ADMIN UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : génération de patch Maven ou Gradle.
+java-patch consultation PATCH_PROJECT - UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : génération de patch Maven ou Gradle.
+java-patch consultation PATCH_PROJECT VIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : génération de patch Maven ou Gradle.
+java-patch consultation PATCH_PROJECT REVIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : génération de patch Maven ou Gradle.
+java-patch consultation PATCH_PROJECT ADMIN UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : génération de patch Maven ou Gradle.
+java-patch consultation GITHUB_PR - UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : génération de patch Maven ou Gradle, ouverture de pull request GitHub.
+java-patch consultation GITHUB_PR VIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : génération de patch Maven ou Gradle, ouverture de pull request GitHub.
+java-patch consultation GITHUB_PR REVIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : génération de patch Maven ou Gradle, ouverture de pull request GitHub.
+java-patch consultation GITHUB_PR ADMIN UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : génération de patch Maven ou Gradle, ouverture de pull request GitHub.
+java-patch consultation REPORT_DELETE - UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : suppression de rapports.
+java-patch consultation REPORT_DELETE VIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : suppression de rapports.
+java-patch consultation REPORT_DELETE REVIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : suppression de rapports.
+java-patch consultation REPORT_DELETE ADMIN UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : suppression de rapports.
+java-patch consultation INIT - UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : enregistrement de rapports et de preuves, lancement du build Maven ou Gradle du projet, génération de patch Maven ou Gradle.
+java-patch consultation INIT VIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : enregistrement de rapports et de preuves, lancement du build Maven ou Gradle du projet, génération de patch Maven ou Gradle.
+java-patch consultation INIT REVIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : enregistrement de rapports et de preuves, lancement du build Maven ou Gradle du projet, génération de patch Maven ou Gradle.
+java-patch consultation INIT ADMIN UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : enregistrement de rapports et de preuves, lancement du build Maven ou Gradle du projet, génération de patch Maven ou Gradle.
+java-patch consultation INIT_ONLINE - UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : enregistrement de rapports et de preuves, lancement du build Maven ou Gradle du projet, analyse en ligne (OSV, CISA KEV, EPSS, Maven Central), génération de patch Maven ou Gradle.
+java-patch consultation INIT_ONLINE VIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : enregistrement de rapports et de preuves, lancement du build Maven ou Gradle du projet, analyse en ligne (OSV, CISA KEV, EPSS, Maven Central), génération de patch Maven ou Gradle.
+java-patch consultation INIT_ONLINE REVIEWER UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : enregistrement de rapports et de preuves, lancement du build Maven ou Gradle du projet, analyse en ligne (OSV, CISA KEV, EPSS, Maven Central), génération de patch Maven ou Gradle.
+java-patch consultation INIT_ONLINE ADMIN UNAVAILABLE Fonction non activée pour la mission « consultation » (distribution « java-patch ») : enregistrement de rapports et de preuves, lancement du build Maven ou Gradle du projet, analyse en ligne (OSV, CISA KEV, EPSS, Maven Central), génération de patch Maven ou Gradle.
+java-patch java-patch SERVE - ALLOWED 
+java-patch java-patch SERVE VIEWER ALLOWED 
+java-patch java-patch SERVE REVIEWER ALLOWED 
+java-patch java-patch SERVE ADMIN ALLOWED 
+java-patch java-patch REPORT_READ - ALLOWED 
+java-patch java-patch REPORT_READ VIEWER ALLOWED 
+java-patch java-patch REPORT_READ REVIEWER ALLOWED 
+java-patch java-patch REPORT_READ ADMIN ALLOWED 
+java-patch java-patch REPORT_EXPORT - ALLOWED 
+java-patch java-patch REPORT_EXPORT VIEWER ALLOWED 
+java-patch java-patch REPORT_EXPORT REVIEWER ALLOWED 
+java-patch java-patch REPORT_EXPORT ADMIN ALLOWED 
+java-patch java-patch SBOM_INVENTORY - ALLOWED 
+java-patch java-patch SBOM_INVENTORY VIEWER ALLOWED 
+java-patch java-patch SBOM_INVENTORY REVIEWER ALLOWED 
+java-patch java-patch SBOM_INVENTORY ADMIN ALLOWED 
+java-patch java-patch SBOM_ANALYSE_ONLINE - ALLOWED 
+java-patch java-patch SBOM_ANALYSE_ONLINE VIEWER ALLOWED 
+java-patch java-patch SBOM_ANALYSE_ONLINE REVIEWER ALLOWED 
+java-patch java-patch SBOM_ANALYSE_ONLINE ADMIN ALLOWED 
+java-patch java-patch SBOM_IMPORT - ALLOWED 
+java-patch java-patch SBOM_IMPORT VIEWER ROLE Insufficient local role
+java-patch java-patch SBOM_IMPORT REVIEWER ROLE Insufficient local role
+java-patch java-patch SBOM_IMPORT ADMIN ALLOWED 
+java-patch java-patch SBOM_IMPORT_ONLINE - ALLOWED 
+java-patch java-patch SBOM_IMPORT_ONLINE VIEWER ROLE Insufficient local role
+java-patch java-patch SBOM_IMPORT_ONLINE REVIEWER ROLE Insufficient local role
+java-patch java-patch SBOM_IMPORT_ONLINE ADMIN ALLOWED 
+java-patch java-patch MAVEN_EVIDENCE_IMPORT - ALLOWED 
+java-patch java-patch MAVEN_EVIDENCE_IMPORT VIEWER ROLE Insufficient local role
+java-patch java-patch MAVEN_EVIDENCE_IMPORT REVIEWER ROLE Insufficient local role
+java-patch java-patch MAVEN_EVIDENCE_IMPORT ADMIN ALLOWED 
+java-patch java-patch EVIDENCE_REVIEW - ALLOWED 
+java-patch java-patch EVIDENCE_REVIEW VIEWER ROLE Insufficient local role
+java-patch java-patch EVIDENCE_REVIEW REVIEWER ALLOWED 
+java-patch java-patch EVIDENCE_REVIEW ADMIN ALLOWED 
+java-patch java-patch TARGET_VERIFY - ALLOWED 
+java-patch java-patch TARGET_VERIFY VIEWER ROLE Insufficient local role
+java-patch java-patch TARGET_VERIFY REVIEWER ALLOWED 
+java-patch java-patch TARGET_VERIFY ADMIN ALLOWED 
+java-patch java-patch PATCH_POM - ALLOWED 
+java-patch java-patch PATCH_POM VIEWER ROLE Insufficient local role
+java-patch java-patch PATCH_POM REVIEWER ALLOWED 
+java-patch java-patch PATCH_POM ADMIN ALLOWED 
+java-patch java-patch PATCH_PROJECT - ALLOWED 
+java-patch java-patch PATCH_PROJECT VIEWER ROLE Insufficient local role
+java-patch java-patch PATCH_PROJECT REVIEWER ALLOWED 
+java-patch java-patch PATCH_PROJECT ADMIN ALLOWED 
+java-patch java-patch GITHUB_PR - UNAVAILABLE Fonction non disponible dans la distribution « java-patch » : ouverture de pull request GitHub.
+java-patch java-patch GITHUB_PR VIEWER UNAVAILABLE Fonction non disponible dans la distribution « java-patch » : ouverture de pull request GitHub.
+java-patch java-patch GITHUB_PR REVIEWER UNAVAILABLE Fonction non disponible dans la distribution « java-patch » : ouverture de pull request GitHub.
+java-patch java-patch GITHUB_PR ADMIN UNAVAILABLE Fonction non disponible dans la distribution « java-patch » : ouverture de pull request GitHub.
+java-patch java-patch REPORT_DELETE - ALLOWED 
+java-patch java-patch REPORT_DELETE VIEWER ROLE Insufficient local role
+java-patch java-patch REPORT_DELETE REVIEWER ROLE Insufficient local role
+java-patch java-patch REPORT_DELETE ADMIN ALLOWED 
+java-patch java-patch INIT - ALLOWED 
+java-patch java-patch INIT VIEWER ALLOWED 
+java-patch java-patch INIT REVIEWER ALLOWED 
+java-patch java-patch INIT ADMIN ALLOWED 
+java-patch java-patch INIT_ONLINE - ALLOWED 
+java-patch java-patch INIT_ONLINE VIEWER ALLOWED 
+java-patch java-patch INIT_ONLINE REVIEWER ALLOWED 
+java-patch java-patch INIT_ONLINE ADMIN ALLOWED 

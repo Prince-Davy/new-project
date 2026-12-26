@@ -24,6 +24,7 @@ MavenVersion.java
 MigrationPlanner.java
 Modules.java
 OverrideSnippets.java
+PreferencesStore.java
 PullRequestConnector.java
 RemediationPlanner.java
 ReportCatalog.java

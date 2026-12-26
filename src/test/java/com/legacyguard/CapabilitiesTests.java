@@ -14,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
@@ -48,6 +49,7 @@ public final class CapabilitiesTests {
         cli();
         init();
         api();
+        preferences();
         if (!failures.isEmpty()) throw new AssertionError(failures.size() + " cas en échec : " + failures);
         System.out.println("CapabilitiesTests OK");
     }
@@ -106,7 +108,7 @@ public final class CapabilitiesTests {
         run("R7 descripteur de distribution : lu, invalide refusé, absent = standard", () -> {
             Path dir = Files.createTempDirectory("lg-dist-");
             var standard = Capabilities.load(dir, Map.of(), null);
-            descriptor(dir, "consultation", "REPORT_READ,REPORT_EXPORT,SBOM_INVENTORY,EVIDENCE_REVIEW");
+            descriptor(dir, "consultation", "REPORT_READ,REPORT_EXPORT,SBOM_INVENTORY,EVIDENCE_REVIEW,PREFERENCES"); // the full list of consultation (PREFERENCES: lot 1C-2)
             var consult = Capabilities.load(dir, Map.of(), null);
             descriptor(dir, "consultation", "REPORT_READ,PATCH_GENERATE");
             var narrowed = Capabilities.load(dir, Map.of(), null);
@@ -487,5 +489,52 @@ public final class CapabilitiesTests {
         } finally {
             osv.stop(0);
         }
+    }
+
+    // ------------------------------------------------------------------ 3.0, lot 1C-2 (PR A)
+
+    /**
+     * The 16 operations of main 1bf3e76 keep every decision (distribution × mission × role, reason and message),
+     * read from tests/fixtures/preferences-1c2/operations-1bf3e76.txt, written once from main's classes. The only
+     * addition is PREFERENCES_WRITE: allowed to every signed-in role in every distribution and mission, refused without
+     * a session role; a missing PREFERENCES capability makes it UNAVAILABLE, never a role refusal.
+     */
+    static void preferences() throws Exception {
+        List<String> frozen = Files.readAllLines(Path.of("tests/fixtures/preferences-1c2/operations-1bf3e76.txt")).stream()
+                .filter(l -> !l.startsWith("#")).toList();
+        List<String> now = new ArrayList<>();
+        List<String> added = new ArrayList<>();
+        for (Profile d : Profile.values()) for (Profile m : Profile.values()) {
+            Capabilities c;
+            try { c = Capabilities.of(d, d.capabilities(), m.id(), x -> true); }
+            catch (Capabilities.Refused ex) { now.add(d.id() + " " + m.id() + " REFUSED"); continue; }
+            for (Operation op : Operation.values()) {
+                List<LocalAccess.Role> roles = new ArrayList<>(); roles.add(null); roles.addAll(List.of(LocalAccess.Role.values()));
+                for (LocalAccess.Role r : roles) {
+                    var dec = c.decide(op, r);
+                    String line = d.id() + " " + m.id() + " " + op.name() + " " + (r == null ? "-" : r.name()) + " " + dec.reason() + " " + dec.message();
+                    if (op == Operation.PREFERENCES_WRITE) added.add(line); else now.add(line);
+                }
+            }
+        }
+        check("C2-1 les 16 opérations de main 1bf3e76 : décisions identiques (" + frozen.size() + " lignes)", now.equals(frozen),
+                now.size() + " lignes ; premières différences : " + java.util.stream.IntStream.range(0, Math.min(now.size(), frozen.size()))
+                        .filter(i -> !now.get(i).equals(frozen.get(i))).limit(3).mapToObj(i -> now.get(i) + " ≠ " + frozen.get(i)).toList());
+        check("C2-2 une seule opération ajoutée : PREFERENCES_WRITE", Operation.values().length == 17
+                && Arrays.stream(Operation.values()).filter(o -> frozen.stream().noneMatch(l -> l.split(" ")[2].equals(o.name()))).toList()
+                        .equals(List.of(Operation.PREFERENCES_WRITE)), Arrays.toString(Operation.values()));
+        boolean allAllowed = added.stream().filter(l -> !l.split(" ")[3].equals("-")).allMatch(l -> l.split(" ")[4].equals("ALLOWED"));
+        check("C2-3 PREFERENCES_WRITE autorisée aux 3 rôles dans toutes les distributions et missions",
+                allAllowed && added.stream().filter(l -> !l.split(" ")[3].equals("-")).count() == 3L * 6, added);
+        check("C2-4 PREFERENCES_WRITE : rôle Lecteur requis, capacité PREFERENCES seule",
+                Operation.PREFERENCES_WRITE.role() == LocalAccess.Role.VIEWER && Operation.PREFERENCES_WRITE.uses().equals(EnumSet.of(Capability.PREFERENCES)), "");
+        for (Profile p : Profile.values())
+            check("C2-5 capacité PREFERENCES dans " + p.id(), p.capabilities().contains(Capability.PREFERENCES), p.capabilities());
+        var without = EnumSet.allOf(Capability.class); without.remove(Capability.PREFERENCES);
+        var dec = Capabilities.of(Profile.STANDARD, without, null, x -> true).decide(Operation.PREFERENCES_WRITE, LocalAccess.Role.ADMIN);
+        check("C2-6 capacité absente : UNAVAILABLE, jamais un refus de rôle", !dec.allowed() && dec.reason() == Capabilities.Reason.UNAVAILABLE, dec);
+        check("C2-7 PreferencesStore dans le module core (registre et modules/core.txt)",
+                Capabilities.module("core").classes().contains("PreferencesStore")
+                        && Files.readAllLines(Path.of("modules/core.txt")).contains("PreferencesStore.java"), "");
     }
 }
