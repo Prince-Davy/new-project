@@ -34,6 +34,9 @@ public final class ApiServer implements AutoCloseable {
     private final LocalAccess localAccess = new LocalAccess();
     private final Path root;
     private final Capabilities capabilities;
+    /** 3.0, lot 1C-2: display preferences, in the folder that holds the reports folder (never read from the environment). */
+    private volatile PreferencesStore preferences;
+    private static final int MAX_PREFERENCES_BYTES = PreferencesStore.MAX_BYTES;
 
     public ApiServer(int port, Path root, Path data, Modules.Analyzer engine) throws IOException {
         this(port, root, data, engine, null);
@@ -50,6 +53,10 @@ public final class ApiServer implements AutoCloseable {
         this.engine = engine;
         this.store = new ScanStore(data);
         this.mavenEvidenceStore = new MavenEvidenceStore(data.resolveSibling("maven-evidence"));
+        Path preferencesDir = data.toAbsolutePath().normalize().getParent();
+        // Test runs (LEGACYGUARD_TEST_ISOLATION=1) never start on the user's real folder.
+        PreferencesStore.checkIsolation(preferencesDir, System.getenv(), System.getProperty("user.home"));
+        this.preferences = new PreferencesStore(preferencesDir);
         this.server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 32);
         server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
         server.createContext("/", this::route);
@@ -59,6 +66,19 @@ public final class ApiServer implements AutoCloseable {
     InetSocketAddress address() { return server.getAddress(); }
     /** Tests point the GitHub client at a local fake API. */
     void githubForTests(PullRequestConnector client) { this.github = client; }
+    /**
+     * 3.0, lot 1C-2: the Content-Type of PUT /api/v1/preferences, read as a media type (RFC 9110): exactly one header,
+     * {@code application/json}, optionally one parameter {@code charset=utf-8} (bare or quoted), type and charset
+     * case-insensitive (ASCII), optional spaces or tabs around ";" only. No space inside the type, around "=" or in the
+     * value; any other type, parameter or repetition: refused (415) before the body is read.
+     */
+    static boolean jsonContentType(java.util.List<String> values) {
+        return values != null && values.size() == 1 && JSON_CONTENT_TYPE.matcher(values.get(0)).matches();
+    }
+    private static final java.util.regex.Pattern JSON_CONTENT_TYPE = java.util.regex.Pattern.compile(
+            "[ \\t]*application/json(?:[ \\t]*;[ \\t]*charset=(?:utf-8|\"utf-8\"))?[ \\t]*", java.util.regex.Pattern.CASE_INSENSITIVE);
+    /** Tests make the preferences write fail (injected mover) on the same folder. */
+    void preferencesForTests(PreferencesStore store) { this.preferences = store; }
     /** Tests count the patch generators' calls through their own module instance. */
     void patchesForTests(Modules.Patches patches) { this.patches = patches; }
     public void printAccessCodes() { System.out.println(localAccess.consoleHelp()); }
@@ -89,6 +109,8 @@ public final class ApiServer implements AutoCloseable {
     static Capabilities.Operation operation(String method, String path, URI uri) {
         if (path.equals("/api/v1/evidence-review")) return method.equals("POST") ? Capabilities.Operation.EVIDENCE_REVIEW : null;
         if (path.equals("/api/v1/capabilities")) return method.equals("GET") ? Capabilities.Operation.REPORT_READ : null;
+        // 3.0, lot 1C-2: the write is its own operation (never the fallback); GET needs a session only, like /session.
+        if (path.equals("/api/v1/preferences")) return method.equals("PUT") ? Capabilities.Operation.PREFERENCES_WRITE : null;
         if (path.equals("/api/v1/scans")) {
             if (method.equals("GET")) return Capabilities.Operation.REPORT_READ;
             if (method.equals("POST")) return "true".equalsIgnoreCase(queryValue(uri, "online"))
@@ -120,6 +142,11 @@ public final class ApiServer implements AutoCloseable {
             String path = exchange.getRequestURI().getPath();
             String method = exchange.getRequestMethod();
             if (path.equals("/api/v1/health") && method.equals("GET")) { json(exchange, 200, Map.of("status", "UP", "mode", "localhost-only")); return; }
+            // 3.0, lot 1C-2: before sign-in, the interface language only (validated code), never a session, path or source.
+            if (path.equals("/api/v1/preferences/display")) {
+                if (!method.equals("GET")) { error(exchange, 405, "Method not allowed"); return; }
+                json(exchange, 200, Map.of("interfaceLanguage", preferences.read().interfaceLanguage().code())); return;
+            }
             if (path.equals("/api/v1/session")) {
                 if (method.equals("POST")) {
                     if (!LocalAccess.sameOrigin(exchange, port())) { error(exchange, 403, "Same-origin login required"); return; }
@@ -174,6 +201,26 @@ public final class ApiServer implements AutoCloseable {
                 if (!"GET".equals(method) && (!LocalAccess.sameOrigin(exchange,port()) || !LocalAccess.csrf(exchange,signed))) {
                     error(exchange,403,"Invalid session CSRF proof"); return;
                 }
+            }
+            // 3.0, lot 1C-2: display preferences. The session, the PREFERENCES_WRITE decision, same origin and CSRF were
+            // checked just above (in that order); then the type, the size and the strict body, all before any write.
+            if (path.equals("/api/v1/preferences")) {
+                if (method.equals("GET")) { json(exchange, 200, preferences.read().toMap()); return; }
+                if (!method.equals("PUT")) { error(exchange, 405, "Method not allowed"); return; }
+                if (!jsonContentType(exchange.getRequestHeaders().get("Content-Type"))) {
+                    error(exchange, 415, "Content-Type must be application/json"); return;
+                }
+                byte[] bytes;
+                try (InputStream input = exchange.getRequestBody()) { bytes = input.readNBytes(MAX_PREFERENCES_BYTES + 1); }
+                if (bytes.length > MAX_PREFERENCES_BYTES) { error(exchange, 413, "Preferences exceed 1 KiB"); return; }
+                ReportLanguage[] wanted = PreferencesStore.parseRequest(bytes);
+                try {
+                    json(exchange, 200, preferences.write(wanted[0], wanted[1]).toMap());
+                } catch (IOException ex) {
+                    System.err.println("Préférences d'affichage non enregistrées : écriture impossible, réglages précédents conservés.");
+                    error(exchange, 500, "Preferences not saved; previous settings kept");
+                }
+                return;
             }
             // V1.0: bounded, non-persistent, read-only review of public CI evidence.
             if (path.equals("/api/v1/evidence-review")) {
@@ -255,7 +302,8 @@ public final class ApiServer implements AutoCloseable {
                 if (parts.length == 6 && "dependencies".equals(parts[5]) && method.equals("GET")) {
                     var found = store.find(id);
                     if (found.isEmpty()) { error(exchange, 404, "Scan not found"); return; }
-                    json(exchange, 200, DependencyGraph.forScan(found.get())); return;
+                    ReportLanguage language = reportLanguage(exchange);
+                    json(exchange, 200, ReportLanguage.render(language, () -> DependencyGraph.forScan(found.get()))); return;
                 }
                 if (parts.length == 6 && "dependencies.csv".equals(parts[5]) && method.equals("GET")) {
                     var found = store.find(id);
@@ -289,7 +337,8 @@ public final class ApiServer implements AutoCloseable {
                 if (parts.length == 6 && "remediations".equals(parts[5]) && method.equals("GET")) {
                     var found = store.find(id);
                     if (found.isEmpty()) { error(exchange, 404, "Scan not found"); return; }
-                    json(exchange, 200, RemediationPlanner.forScan(found.get())); return;
+                    ReportLanguage language = reportLanguage(exchange);
+                    json(exchange, 200, ReportLanguage.render(language, () -> RemediationPlanner.forScan(found.get()))); return;
                 }
                 if (parts.length == 6 && "verify-candidate".equals(parts[5]) && method.equals("POST")) {
                     var found = store.find(id);
@@ -389,7 +438,9 @@ public final class ApiServer implements AutoCloseable {
                 if (parts.length == 5 && method.equals("GET")) {
                     var found = store.find(id);
                     if (found.isEmpty()) { error(exchange, 404, "Scan not found"); return; }
-                    json(exchange, 200, found.get().toMap(true)); return;
+                    // 3.0, lot 1C-2: ?lang as for the exports; only the producers' texts follow it (26 listed paths).
+                    ReportLanguage language = reportLanguage(exchange);
+                    json(exchange, 200, ReportLanguage.render(language, () -> found.get().toMap(true))); return;
                 }
                 if (parts.length == 5 && method.equals("DELETE")) {
                     if (!store.delete(id)) { error(exchange, 404, "Scan not found"); return; }

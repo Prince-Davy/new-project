@@ -24,6 +24,7 @@ jobs:
           path: |
             build/isolation-1b.json
             build/report-wording-p3.json
+            build/preferences-1c2.json
           if-no-files-found: ignore
   browser:
     # 3.0 lot 1B, P10: the interface in Chrome for the 6 allowed distribution × mission pairs and the 3 roles.

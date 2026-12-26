@@ -44,7 +44,9 @@ public final class Capabilities {
         PROJECT_BUILD("lancement du build Maven ou Gradle du projet"),
         ANALYSIS_ONLINE("analyse en ligne (OSV, CISA KEV, EPSS, Maven Central)"),
         PATCH_GENERATE("génération de patch Maven ou Gradle"),
-        GITHUB_PR("ouverture de pull request GitHub");
+        GITHUB_PR("ouverture de pull request GitHub"),
+        /** 3.0, lot 1C-2: display preferences of this workstation (interface and report languages); no business right. */
+        PREFERENCES("préférences d'affichage du poste (langues de l'interface et des rapports)");
 
         final String label;
         Capability(String label) { this.label = label; }
@@ -55,7 +57,7 @@ public final class Capabilities {
     public enum Profile {
         STANDARD("standard", EnumSet.allOf(Capability.class)),
         CONSULTATION("consultation", EnumSet.of(Capability.REPORT_READ, Capability.REPORT_EXPORT, Capability.SBOM_INVENTORY,
-                Capability.EVIDENCE_REVIEW)),
+                Capability.EVIDENCE_REVIEW, Capability.PREFERENCES)),
         JAVA_PATCH("java-patch", EnumSet.complementOf(EnumSet.of(Capability.GITHUB_PR)));
 
         final String id;
@@ -93,7 +95,9 @@ public final class Capabilities {
         GITHUB_PR(LocalAccess.Role.REVIEWER, Capability.PATCH_GENERATE, Capability.GITHUB_PR),
         REPORT_DELETE(LocalAccess.Role.ADMIN, Capability.REPORT_DELETE),
         INIT(null, Capability.PROJECT_BUILD, Capability.REPORT_WRITE, Capability.PATCH_GENERATE),
-        INIT_ONLINE(null, Capability.PROJECT_BUILD, Capability.REPORT_WRITE, Capability.PATCH_GENERATE, Capability.ANALYSIS_ONLINE);
+        INIT_ONLINE(null, Capability.PROJECT_BUILD, Capability.REPORT_WRITE, Capability.PATCH_GENERATE, Capability.ANALYSIS_ONLINE),
+        /** 3.0, lot 1C-2: PUT /api/v1/preferences. Every signed-in role (D3): it changes the display only. */
+        PREFERENCES_WRITE(LocalAccess.Role.VIEWER, Capability.PREFERENCES);
 
         final LocalAccess.Role role;
         final Set<Capability> uses;
@@ -123,16 +127,16 @@ public final class Capabilities {
 
     static final List<Module> MODULES = List.of(
             new Module("core", List.of(), EnumSet.of(Capability.REPORT_READ, Capability.REPORT_EXPORT, Capability.SBOM_INVENTORY,
-                    Capability.EVIDENCE_REVIEW, Capability.REPORT_WRITE, Capability.REPORT_DELETE),
+                    Capability.EVIDENCE_REVIEW, Capability.REPORT_WRITE, Capability.REPORT_DELETE, Capability.PREFERENCES),
                     List.of("CycloneDX JSON (SBOM)", "rapports LegacyGuard JSON", "HTML", "CSV"),
                     "SBOM de 2 Mo au plus ; 500 rapports conservés",
                     "lecture du SBOM fourni ; écriture des rapports dans le dossier de données local uniquement",
                     "aucun", List.of("ApiServer", "AppInfo", "Capabilities", "ConsoleText", "Coordinates", "CvssV3", "DependencyGraph",
                     "EvidenceBundleReview", "ExecutiveSummary", "ExecutiveSummaryHtml", "HtmlReport", "InventoryReconciliation", "Json", "KevPriority", "Launch", "LocalAccess", "Main",
                     "MavenEvidence", "MavenEvidenceStore", "MavenVersion", "MigrationPlanner", "Modules", "OverrideSnippets",
-                    "PullRequestConnector", "RemediationPlanner", "ReportCatalog", "ReportExports", "ReportLanguage", "ReportText", "SbomInventory", "SbomParser", "ScanComparison",
+                    "PreferencesStore", "PullRequestConnector", "RemediationPlanner", "ReportCatalog", "ReportExports", "ReportLanguage", "ReportText", "SbomInventory", "SbomParser", "ScanComparison",
                     "ScanModel", "ScanStore", "SpringBootPlan"),
-                    List.of("Tests", "LocalAccessApiTests", "CapabilitiesTests", "ReportI18nTests", "ExecutiveSummaryTests", "ExecutiveSummaryRegressionTests", "ExecutiveSummaryHtmlTests", "TechnicalReportWordingTests")),
+                    List.of("Tests", "LocalAccessApiTests", "CapabilitiesTests", "ReportI18nTests", "ExecutiveSummaryTests", "ExecutiveSummaryRegressionTests", "ExecutiveSummaryHtmlTests", "TechnicalReportWordingTests", "PreferencesStoreTests", "PreferencesApiTests")),
             new Module("pom-model", List.of("core"), EnumSet.noneOf(Capability.class), List.of("pom.xml (lecture avec positions)"),
                     "lecture seule, en mémoire", "aucun : composant partagé par java-analysis et java-patch", "aucun",
                     List.of("PomModel"), List.of("ProjectPatcherTests", "IncomingDependenciesTests")),

@@ -1,3 +1,11 @@
+## 3.0 · lot 1C-2, PR A : préférences d'affichage, serveur (sur branche, non publié)
+
+- Fichier versionné `preferences.json` à côté du dossier des rapports (`PreferencesStore`). Format strict : schema 1, deux langues `fr`/`en`, 1 Kio, aucune clé en double. Un fichier absent ou invalide donne français / français et n'est jamais réécrit. L'écriture passe par un fichier temporaire suivi d'un déplacement atomique ; si ce déplacement atomique est impossible, elle est refusée et l'ancien fichier reste intact.
+- Routes : `GET /api/v1/preferences/display` (public, langue d'interface seule), `GET /api/v1/preferences` (session), `PUT /api/v1/preferences` (session, opération `PREFERENCES_WRITE`, même origine, CSRF, `Content-Type` lu comme type de média, JSON strict à chiffres ASCII, tous les refus avant écriture). Nouvelle capacité `PREFERENCES` (module core, trois distributions) ; les 16 opérations existantes gardent toutes leurs décisions.
+- `?lang` strict sur `GET /api/v1/scans/{id}`, `/remediations` et `/dependencies` : seuls 26 chemins changent avec la langue. Sans `?lang`, la réponse reste celle de main. Les préférences ne changent aucune réponse ni aucun export.
+- Isolation des tests (`LEGACYGUARD_TEST_ISOLATION=1`, chemin réel, `user.home`) ; `test.sh` vérifie que le vrai `~/.legacyguard/preferences.json` est inchangé.
+- Tests : `PreferencesStoreTests`, `PreferencesApiTests`, `CapabilitiesTests` C2-1 à C2-7, `tests/preferences_1c2.py` (J1–J5, S, P1, P2, T4 sur les trois JAR, contre la référence authentifiée de main 1bf3e76). Détails : `docs/PREFERENCES_LOT1C2.md`.
+
 ## 3.0 · rapport technique, PR 3 : libellés de projection FR/EN (sur branche, non publié)
 
 - Plan Spring Boot (priorités et section) : « 29 des 142 avis initiaux seraient absents, mais 118 resteraient, dont 5 nouveaux », à vérifier par compilation, tests et nouvelle analyse ; plus d'« Avis corrigés » ni de « corrige tout ce que gère Spring Boot ». `SpringBootPlan.summaryLine` (API, interface) inchangé.
